@@ -15,34 +15,47 @@ function agentSummary(e){
     ${a.status!=='matched'?'<p>원문에서 필수 절차와 선택 사항을 확인하세요.</p>':''}
   </div>`;
 }
+function googlePanel(e,compact=false){
+  if(!e.lookup||directLink(e))return '';
+  const {phrase,ai,links}=e.lookup;
+  const states={empty:'원문에 직접 주소 없음',unavailable:'원문 연결 실패',multiple:'원문 주소 여러 개',
+    invalid:'원문 주소 확인 필요',mismatch:'원문 정보 불일치',blocked:'원문 자동 확인 제한'};
+  const state=states[e.analysis?.original]||'공식 링크 미확인';
+  return `<div class="googlePanel">
+    <div class="googleTitle"><b>${icon('search',15)} Google에서 공식 글 찾기</b><small>${esc(state)}</small></div>
+    <p><span>${ai?'Ollama 추천':'기본 검색어'}</span> ${esc(phrase)}</p>
+    <div class="googleLinks">${links.map(([label,url])=>external(url,label,'outline')).join('')}</div>
+    ${compact?'':'<small>선택한 검색어만 새 탭에서 열립니다. 공식 글을 확인한 뒤 아래에 주소를 저장하세요.</small>'}
+  </div>`;
+}
 function agentLinks(e){
   const a=e.analysis;
   if(e.source!=='프리티켓')return '';
   if(e.directUrl){
     return external(e.directUrl,entryLabel(e.directUrl),'agentDirect');
   }
-  if(!a?.links.length)return `<span class="agentMuted">${a?.search==='error'?'네이버 검색 실패':
-    a?.search==='empty'?'일치하는 검색 결과 없음':'공식 링크 미확인'}</span>`;
-  return `<div class="agentLinks"><b>검색 후보 · 원문을 먼저 확인하세요</b>
+  const panel=googlePanel(e,true);
+  if(!a?.links.length)return panel+(a?.search==='error'?'<span class="agentMuted">네이버 검색 실패</span>':'');
+  return panel+`<div class="agentLinks"><b>검색 후보 · 원문을 먼저 확인하세요</b>
     ${a.links.map((c,i)=>`<div>${external(c.url,(a.selected===i+1?'AI 추천 · ':'')+c.title)}
       <small>${esc(new URL(c.url).hostname)}</small>
       <button class="outline" data-agent="use" data-id="${e.id}" data-index="${i}">이 링크 사용</button></div>`).join('')}</div>`;
 }
 function agentRow(e){
   const a=e.analysis;
-  const state=!a?'대기 중':needsCheck(e)?'검토 필요':'분석 완료';
+  const state=!e.end?'수동 검색':!a?'대기 중':needsCheck(e)?'검토 필요':'분석 완료';
   return `<article class="agentRow">
     <div class="agentTitle">
       <span class="agentState ${!a?'pending':needsCheck(e)?'review':'ready'}">${state}</span>
       <button data-action="detail" data-id="${e.id}">${esc(e.host)} <span>·</span> ${esc(e.title)}</button>
-      <small>${e.days===0?'오늘 마감':mmdd(e.end)+' 마감'} · ${esc(e.source)}</small>
+      <small>${!e.end?'마감일 미정':e.days===0?'오늘 마감':mmdd(e.end)+' 마감'} · ${esc(e.source)}</small>
     </div>
     <div class="agentText">${esc(e.steps||e.details?.slice(0,180)||'응모 절차는 원문에서 확인하세요.')}</div>
     ${a?agentSummary(e):e.cues?.length?`<p class="agentCues">원문 단서 · ${esc(e.cues.join(' → '))}</p>`:''}
     <div class="agentFoot">${agentLinks(e)}
-      <div class="agentButtons"><button data-action="detail" data-id="${e.id}">상세 보기 ${icon('right',14)}</button>
-      <button class="outline" data-agent="run" data-id="${e.id}" ${data.agent.running?'disabled':''}>
-      ${icon('sparkles',15)}${a?'다시 분석':'개별 분석'}</button></div>
+      <div class="agentButtons"><button data-action="${e.lookup?'editLink':'detail'}" data-id="${e.id}">${e.lookup?'응모 링크 저장':'상세 보기'} ${icon('right',14)}</button>
+      ${e.end?`<button class="outline" data-agent="run" data-id="${e.id}" ${data.agent.running?'disabled':''}>
+      ${icon('sparkles',15)}${a?'다시 분석':'개별 분석'}</button>`:''}</div>
     </div></article>`;
 }
 function renderAgent(){
@@ -51,8 +64,9 @@ function renderAgent(){
   const queue=items.filter(e=>!e.analysis);
   const review=items.filter(needsCheck);
   const direct=items.filter(e=>e.source==='프리티켓'&&e.directUrl);
-  const views={all:items,waiting:queue,review,direct};
-  const filters=[['all','전체'],['waiting','분석 대기'],['review','검토 필요'],['direct','프리티켓 바로가기']];
+  const lookup=data.events.filter(e=>e.lookup);
+  const views={all:items,waiting:queue,review,lookup,direct};
+  const filters=[['all','전체'],['waiting','분석 대기'],['review','검토 필요'],['lookup','링크 찾기'],['direct','프리티켓 바로가기']];
   const checked=items.length-queue.length;
   const note=a.running?(a.stopping?'현재 분석을 중지하고 있습니다.':a.total?`${esc(a.current||'준비 중')} · ${a.done} / ${a.total}건`:'분석할 공지를 확인하고 있습니다.'):
     a.finished?`${mmdd(a.finished.slice(0,10))} ${a.finished.slice(11,16)} · ${esc(a.message)} (${a.done}건)`:'아직 분석을 실행하지 않았습니다.';
@@ -72,7 +86,7 @@ function renderAgent(){
         <small>미분석·변경 공지 우선 · 한 번에 최대 ${a.limit}건</small>
         <div><button data-agent="model" title="Ollama 연결 다시 확인" class="agentService">
           <i class="${agentView.model?.ready?'on':''}"></i>Ollama ${agentView.model?(agentView.model.ready?esc(a.model):'연결 대기'):'확인 중'} ${icon('refresh',13)}</button>
-          <button data-agent="naver" class="agentService"><i class="${a.naver==='ready'?'on':''}"></i>네이버 검색 · ${a.naver==='ready'?'키 설정됨':a.naver==='invalid'?'설정 오류':'키 설정'} ${icon('right',14)}</button></div>
+          <button data-agent="naver" class="agentService"><i class="${a.naver==='ready'?'on':''}"></i>네이버 검색 · ${a.naver==='ready'?'키 설정됨':a.naver==='invalid'?'설정 오류':'선택 사항'} ${icon('right',14)}</button></div>
       </div>
     </div>
     <div class="agentBar"><div class="tabs">${filters.map(([id,label])=>`<button data-agent="tab" data-filter="${id}" aria-pressed="${agentView.tab===id}">${label} ${views[id].length}</button>`).join('')}</div>

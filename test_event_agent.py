@@ -61,7 +61,7 @@ class AgentTests(unittest.TestCase):
         self.hit = {"title":self.text, "link":self.url, "description":"인스타그램 댓글"}
         for name, target, value in [
             ("model","event_agent.rag.ready",True),
-            ("decide","event_agent.ai.decide",(1, ["팔로우","댓글"])),
+            ("decide","event_agent.ai.assess",(1, ["팔로우","댓글"], [])),
             ("search","event_agent.ai.naver_items",[self.hit]),
         ]:
             hook = patch(target, return_value=value)
@@ -99,7 +99,7 @@ class AgentTests(unittest.TestCase):
         self.assertNotIn("analysis", changed)
 
     def test_no_keys_then_configured(self):
-        self.decide.return_value = (0, ["공유"])
+        self.decide.return_value = (0, ["공유"], [])
         agent.run(self.db)
         self.search.assert_not_called()
         event = self.db.events()[0]
@@ -148,7 +148,7 @@ class AgentTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 agent.run(Desk(self.db.path))
             agent.control(self.db, {"action":"stop"})
-            return 0, ["댓글"]
+            return 0, ["댓글"], []
         self.decide.side_effect=cancel
         agent.run(self.db,self.key)
         self.assertFalse(agent.status(self.db)["running"])
@@ -159,7 +159,7 @@ class AgentTests(unittest.TestCase):
     def test_provider_error_does_not_interrupt_local_work(self):
         self.config()
         self.search.side_effect=OSError("mock-api-secret")
-        self.decide.return_value=(0,["팔로우","댓글"])
+        self.decide.return_value=(0,["팔로우","댓글"],[])
         self.db.update_feed(TICKET,[dict(self.row,key=str(i)) for i in range(8)])
         agent.run(self.db,scheduled=True)
         self.assertEqual(self.search.call_count,1)
@@ -170,7 +170,7 @@ class AgentTests(unittest.TestCase):
     def test_changed_while_running(self):
         def update(*args, **kwargs):
             self.db.update_feed(TICKET,[dict(self.row,steps="새로운 참여 조건")])
-            return 0, ["댓글"]
+            return 0, ["댓글"], []
         self.decide.side_effect=update
         agent.run(self.db,self.key)
         self.assertNotIn("analysis",self.db.events()[0])

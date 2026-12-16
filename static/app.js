@@ -104,7 +104,7 @@ function entryPanel(e) {
   const label=direct?entryLabel(direct):e.closed?'원문 열기':ticket?'프리티켓 원문 열기':
     e.source==='직접 등록'?'등록한 링크 열기':'응모 페이지 열기';
   const hint=ticket&&!direct?'원문에서 ‘공식 페이지에서 참여’를 눌러 주세요.':
-    esc(new URL(target).hostname)+(saved?' · 내가 저장한 링크':'')+' · 새 탭에서 열립니다.';
+    esc(new URL(target).hostname)+(saved?' · 내가 저장한 링크':e.directKind==='detail'?' · 프리티켓 원문에 표시된 주소':'')+' · 새 탭에서 열립니다.';
   const forward=ticket&&!direct&&e.until;
   return `<div class="entryLink">
     ${forward?`<div class="ticketForward">
@@ -114,6 +114,7 @@ function entryPanel(e) {
     </div>`:''}
     <div class="entryTarget">${external(target,label,'primary')}<small>${hint}</small></div>
     ${e.relatedLinks?.length?`<div class="relatedLinks">${e.relatedLinks.map(([label,url])=>external(url,label,'outline')).join('')}</div>`:''}
+    ${ticket&&!direct?googlePanel(e):''}
     ${ticket?`<details class="linkEditor"><summary>${saved?'바로가기 수정':direct?'다른 응모 링크 지정':'응모 링크 저장'}</summary>
       <form id="destination" class="form" data-id="${e.id}" data-end="${esc(e.end)}">
         <label>게시물 또는 응모 페이지 주소<input type="url" name="url" maxlength="2048" required
@@ -475,6 +476,11 @@ async function click(event) {
   const id=d.id||d.row, e=eventById(id);
   if(d.nav)go(d.nav);
   else if(d.agent)await agentAction(d,btn);
+  else if(d.action==='editLink'){
+    details(e);
+    const editor=modal.querySelector('.linkEditor');
+    if(editor){editor.open=true;editor.querySelector('input').focus()}
+  }
   else if(d.action==='resetLink')await saveDestination(btn.form,'');
   else if(d.social)socialPanel(d.social);
   else if(d.action==='logout'){await api('logout',{});history.replaceState(null,'','/');location.reload()}

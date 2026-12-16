@@ -12,7 +12,8 @@ import uuid
 
 import agent_tools as ai
 import destinations
-from collect import SOURCES, TICKET, now
+from collect import SOURCES, TICKET, TicketDetails, now
+import discovery
 import rag
 
 SCHEMA = """
@@ -55,14 +56,21 @@ def eligible(event):
 
 def attach(event, row):
     if not eligible(event):
+        if (event["source"] == TICKET and event["state"] == "open"
+                and not event["closed"] and not event.get("directUrl")):
+            event["lookup"] = discovery.lookup(event)
         return
     event["cues"] = ai.source_steps(event["steps"])
-    if not row["analysis"] or row["fingerprint"] != fingerprint(event):
+    if row["analysis"] and row["fingerprint"] == fingerprint(event):
+        event["analysis"] = json.loads(row["analysis"])
+    if event["source"] != TICKET or event.get("directUrl"):
         return
-    result = json.loads(row["analysis"])
-    event["analysis"] = result
-    if event["source"] == TICKET and not event.get("directUrl") and result.get("verified"):
-        event.update(directUrl=result["verified"], directKind="agent")
+    result = event.get("analysis", {})
+    if result.get("verified"):
+        kind = "detail" if result.get("original") == "found" else "agent"
+        event.update(directUrl=result["verified"], directKind=kind)
+    else:
+        event["lookup"] = discovery.lookup(event)
 
 
 def settings(db):
@@ -136,12 +144,16 @@ def search(event, creds, trusted):
     return sorted(hits.values(), key=lambda x: not x["trusted"])[:5]
 
 
-def analyze(event, config, model_ready, timeout=50):
+def analyze(event, config, model_ready, timeout=50, *, details=None):
     creds, trusted, config_state = config
     candidates, search_state, selected = [], "skip", 0
-    if event["source"] == TICKET and (not event.get("directUrl") or event.get("directKind") == "agent"):
-        search_state = config_state
-        if creds:
+    source_state, verified, terms, keywords = "skip", "", [], []
+    if event["source"] == TICKET and (not event.get("directUrl") or event.get("directKind") in ("agent", "detail")):
+        source_state, verified = discovery.original(event, details or TicketDetails())
+        if not verified:
+            terms = discovery.options(event)
+            search_state = config_state
+        if not verified and creds:
             try:
                 candidates = search(event, creds, trusted)
                 search_state = "found" if candidates else "empty"
@@ -151,16 +163,18 @@ def analyze(event, config, model_ready, timeout=50):
     labels, status = [], "offline"
     if model_ready:
         try:
-            selected, labels = ai.decide(event, candidates, timeout=timeout)
+            selected, labels, keywords = ai.assess(event, candidates, timeout=timeout, terms=terms)
             status = "matched" if cues == labels and cues and "기타" not in labels else "review"
         except ERRORS:
             status = "error"
     matches = [i for i, c in enumerate(candidates, 1) if c["trusted"]]
-    verified = candidates[selected-1]["url"] if selected and matches == [selected] and status == "matched" else ""
+    if selected and matches == [selected] and status == "matched" and source_state not in ("multiple", "mismatch", "invalid"):
+        verified = candidates[selected-1]["url"]
     # Keep only the candidate title, URL and decision. No body, credentials or model text.
     links = [dict(title=c["title"], url=c["url"]) for c in candidates]
     return dict(checked=now().isoformat(timespec="seconds"), status=status, labels=labels,
-                search=search_state, links=links, selected=selected, verified=verified)
+                search=search_state, links=links, selected=selected, verified=verified,
+                original=source_state, keywords=keywords if not verified else [])
 
 
 def status(db):
@@ -193,6 +207,10 @@ def worklist(db, key, config, model_ready):
         result = e.get("analysis")
         if not result:
             return 0
+        if e.get("lookup") and "original" not in result:
+            return 1
+        if e.get("lookup") and result.get("original") == "unavailable" and result["checked"][:10] < now().date().isoformat():
+            return 3
         if config[0] and result["search"] in ("missing", "invalid", "error"):
             return 1
         if model_ready and result["status"] in ("offline", "error"):
@@ -232,6 +250,7 @@ def run(db, key="", *, scheduled=False, background=False, budget=180):
         try:
             config, online = settings(db), rag.ready()
             todo = worklist(db, key, config, online)
+            details = TicketDetails()
             with db.connect() as conn:
                 conn.execute("UPDATE agent_state SET total=? WHERE token=?", (len(todo), token))
             for event in todo:
@@ -243,7 +262,8 @@ def run(db, key="", *, scheduled=False, background=False, budget=180):
                         WHERE token=? AND stopping=0""", (event["host"][:56], token)).rowcount:
                         message = "사용자가 분석을 중지했습니다."
                         break
-                result = analyze(event, config, online, min(50, max(2, int(deadline-time.monotonic()))))
+                result = analyze(event, config, online, min(50, max(2, int(deadline-time.monotonic()))),
+                                 details=details)
                 with db.connect() as conn:
                     conn.execute("BEGIN IMMEDIATE")
                     if not conn.execute("SELECT 1 FROM agent_state WHERE token=? AND stopping=0", (token,)).fetchone():

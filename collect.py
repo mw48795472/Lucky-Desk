@@ -1,9 +1,10 @@
-"""Only fixed public listings are fetched, never an event's target URL."""
+"""Fixed public listings and permitted FreeTicket details only. Never visit entry targets."""
 from datetime import date, datetime, timedelta, timezone
 from html import unescape
 from html.parser import HTMLParser
+from http.client import HTTPException
 import re
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.robotparser import RobotFileParser
@@ -56,28 +57,39 @@ class SameSiteRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def fetch(url):
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def fetch(url, *, detail=False):
     req = Request(url, headers={"User-Agent": AGENT, "Accept": "text/html, text/plain"})
     # The survey homepage can spend more than 15 seconds rendering the list.
     timeout = 45 if url == SOURCES[SURVEY] else 15
-    with build_opener(SameSiteRedirect).open(req, timeout=timeout) as response:
+    handler = NoRedirect if detail else SameSiteRedirect
+    with build_opener(handler).open(req, timeout=6 if detail else timeout) as response:
         data = response.read(2_000_001)
         if len(data) > 2_000_000:
             raise ValueError("목록 크기가 제한을 초과했습니다.")
         return data.decode("utf-8", "replace")
 
 
-def download(source):
-    url = LISTINGS.get(source, SOURCES[source])
+def robots(url, *, detail=False):
     policy = RobotFileParser()
     try:
-        rules = fetch(urljoin(url, "/robots.txt"))
+        address = urljoin(url, "/robots.txt")
+        rules = fetch(address, detail=True) if detail else fetch(address)
     except HTTPError as exc:
         if exc.code not in (404, 410):
             raise
         rules = ""
     policy.parse(rules.splitlines())
-    if not policy.can_fetch(AGENT, url):
+    return policy
+
+
+def download(source):
+    url = LISTINGS.get(source, SOURCES[source])
+    if not robots(url).can_fetch(AGENT, url):
         raise ValueError("사이트에서 자동 수집을 제한합니다.")
     return parse(source, fetch(url), now().date())
 
@@ -134,22 +146,79 @@ class EntryLinks(HTMLParser):
         self.anchor = None
 
     def handle_starttag(self, tag, attrs):
-        if tag == "a":
-            attr = dict(attrs)
-            self.anchor = None if "data-go-for" in attr else attr.get("href")
-            self.label = ""
+        if tag not in ("a", "button"):
+            return
+        attr = dict(attrs)
+        self.tag = tag
+        self.anchor = None
+        if any(k in attr for k in ("data-go-for", "data-share", "hidden")):
+            return
+        self.anchor = next((attr[k] for k in ("data-official-url", "data-entry-url", "href", "data-url")
+                            if attr.get(k)), None)
+        self.label = ""
+        self.fallback = attr.get("aria-label") or ""
 
     def handle_data(self, data):
         if self.anchor:
             self.label += data
 
     def handle_endtag(self, tag):
-        if tag == "a" and self.anchor:
-            label = re.sub(r"[\s↗→›]", "", self.label)
-            if label in ("공식페이지에서참여", "공식페이지에서참여하기", "공식응모페이지", "응모하기"):
+        if self.anchor and tag == self.tag:
+            label = re.sub(r"[\s↗→›]", "", self.label.strip() or self.fallback)
+            if label in ("공식페이지에서참여", "공식페이지에서참여하기", "공식응모페이지", "응모하기",
+                         "공식페이지로이동", "이벤트참여하기", "응모페이지바로가기"):
                 if self.anchor.startswith("https://") and public_link(self.anchor):
                     self.links.add(self.anchor)
             self.anchor = None
+
+
+def detail_links(page, slug, until):
+    """Require the correct deal and exclusive deadline, ignoring neighboring promotions."""
+    found = []
+    for tag, content in re.findall(r"(<article\b[^>]*>)(.*?)</article>", page, re.S | re.I):
+        parser = Attributes()
+        parser.feed(tag)
+        attrs = parser.attrs
+        if "detail" not in (attrs.get("class") or "").split() or attrs.get("data-deal") != slug:
+            continue
+        if datetime.fromisoformat(attrs.get("data-ends", "")) != datetime.fromisoformat(until):
+            return None
+        links = EntryLinks()
+        links.feed(content)
+        if attrs.get("data-official-url"):
+            links.links.add(attrs["data-official-url"])
+        found.append(links.links)
+    return found[0] if len(found) == 1 else None
+
+
+class TicketDetails:
+    """A single robots check per batch. Do not follow /go/, APIs or redirects."""
+    def __init__(self):
+        self.policy = None
+        self.failed = False
+
+    def lookup(self, event):
+        url, until = event.get("url", ""), event.get("until")
+        if event.get("source") != TICKET or not until:
+            return "skip", set()
+        match = re.fullmatch(r"https://freeticket\.co\.kr/deal/([a-zA-Z0-9%_-]{1,1200})/", url)
+        slug = unquote(match[1]) if match else ""
+        if not re.fullmatch(r"[\w-]+", slug) or self.failed:
+            return "unavailable", set()
+        try:
+            if self.policy is None:
+                self.policy = robots(SOURCES[TICKET], detail=True)
+            if not self.policy.can_fetch(AGENT, url):
+                return "blocked", set()
+            links = detail_links(fetch(url, detail=True), slug, until)
+            if links is None:
+                return "mismatch", set()
+            return ("found" if links else "empty"), links
+        except HTTPError as exc:
+            self.failed = self.policy is None or exc.code in (403, 429) or exc.code >= 500
+        except (OSError, HTTPException, ValueError, TypeError):
+            self.failed = True
+        return "unavailable", set()
 
 
 def tickets(html, today):

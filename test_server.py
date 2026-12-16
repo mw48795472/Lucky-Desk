@@ -89,13 +89,16 @@ class WebTests(unittest.TestCase):
         for bad in [None, {}, "javascript:alert(0)", "http://example.org", "https://user@host.com/",
                     "https://127.0.0.1/", "https://a.localhost/a", "https://www.freeticket.co.kr/deal/a/",
                     "https://www.instagram.com/accounts/login/", "https://instagram.com/another/",
+                    "https://www.google.com/search?q=example",
                     "https://facebook.com/messages/a", "https://example.com/?token=test"]:
             self.call("destination", dict(data, url=bad), status=400)
         self.call("destination", data)
         after = self.call("data")["events"][0]
         self.assertEqual(after.pop("directUrl"), "https://www.instagram.com/p/abcdef")
         self.assertEqual(after.pop("directKind"), "saved")
-        self.assertEqual(before, after)
+        self.assertNotIn("lookup", after)
+        self.assertTrue(before["lookup"]["links"])
+        self.assertEqual({k:v for k,v in before.items() if k != "lookup"}, after)
         self.call("destination", dict(data, url=""))
         self.assertEqual(before, self.call("data")["events"][0])
 

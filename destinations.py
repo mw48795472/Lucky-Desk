@@ -50,6 +50,9 @@ def normalize(value):
             or host == "freeticket.co.kr" or host.endswith(".freeticket.co.kr")
             or re.search(r"[\x00-\x20\x7f\\]", value)):
         raise ValueError("프리티켓을 거치지 않는 외부 https 주소를 입력하세요.")
+    if (host in ("google.com", "www.google.com", "google.co.kr", "www.google.co.kr")
+            and parts.path.rstrip("/") in ("/search", "/url")):
+        raise ValueError("검색 결과 대신 주최사의 게시물 주소를 입력하세요.")
     if any(host == d or host.endswith("." + d) for _, domains in PLATFORMS.values() for d in domains):
         provider, url = link_info(value)
         if provider == "instagram" and not re.fullmatch(
