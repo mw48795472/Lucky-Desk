@@ -1,0 +1,142 @@
+"""Integration checks for scheduled analysis. All provider calls use test doubles."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import event_agent as agent
+from collect import TICKET, listing
+from desk import Desk
+
+
+class AgentTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Desk(Path(tmp.name) / "test.db")
+        self.row = dict(listing(TICKET, "a", "꽃축제 문화상품권", "2099-05-28", host="축제재단",
+                                steps="인스타그램 팔로우 → 게시물 댓글 남기기",
+                                winners=30, link="/deal/a/"),
+                        source=TICKET, platform="인스타그램", sns=True)
+        self.db.update_feed(TICKET, [self.row])
+        self.key = self.db.events()[0]["id"]
+        self.url = "https://www.instagram.com/festival/p/abc123"
+        self.prefix = "https://www.instagram.com/festival/p/"
+        self.text = "축제재단 꽃축제 문화상품권 30명 마감 2099.05.28"
+        self.hit = {"title":self.text, "link":self.url, "description":"인스타그램 댓글"}
+        for name, target, value in [
+            ("model","event_agent.rag.ready",True),
+            ("decide","event_agent.ai.decide",(1, ["팔로우","댓글"])),
+            ("search","event_agent.ai.naver_items",[self.hit]),
+        ]:
+            hook = patch(target, return_value=value)
+            setattr(self, name, hook.start())
+            self.addCleanup(hook.stop)
+        clean_env = patch.dict("os.environ", {"LUCKY_NAVER_ID":"", "LUCKY_NAVER_SECRET":""})
+        clean_env.start()
+        self.addCleanup(clean_env.stop)
+
+    def config(self, official=True):
+        path = self.db.path.parent / "naver.json"
+        path.write_text(json.dumps(dict(client_id="mock-app-id", client_secret="mock-api-secret",
+            official={"축제재단":[self.prefix]} if official else {})), encoding="utf8")
+
+    def test_automatic_link_and_override(self):
+        self.config()
+        self.db.mark(dict(id=self.key, state="open", memo="내 메모", saved=True))
+        agent.run(self.db, scheduled=True)
+        event = self.db.events()[0]
+        self.assertEqual(event["directKind"], "agent")
+        self.assertEqual(event["directUrl"], self.url)
+        self.assertEqual(event["analysis"]["status"], "matched")
+        self.assertEqual(event["memo"], "내 메모")
+        self.assertTrue(event["saved"] and event["unread"])
+        self.assertEqual(event["state"], "open")
+        self.assertNotIn("mock-api-secret", str((event, agent.status(self.db))))
+        self.assertEqual(self.search.call_count, 2)
+        agent.run(Desk(self.db.path), scheduled=True)
+        self.assertEqual(self.decide.call_count, 1)
+        self.db.set_destination(dict(id=self.key, end=event["end"], url="https://example.org/form"))
+        self.assertEqual(self.db.events()[0]["directKind"],"saved")
+        self.db.update_feed(TICKET,[dict(self.row, end="2099-05-29")])
+        changed = self.db.events()[0]
+        self.assertNotIn("directUrl", changed)
+        self.assertNotIn("analysis", changed)
+
+    def test_no_keys_then_configured(self):
+        self.decide.return_value = (0, ["공유"])
+        agent.run(self.db)
+        self.search.assert_not_called()
+        event = self.db.events()[0]
+        self.assertEqual(event["cues"],["팔로우","댓글"])
+        self.assertEqual(event["analysis"]["status"],"review")
+        self.assertEqual(event["analysis"]["search"], "missing")
+        self.config(official=False)
+        agent.run(self.db)
+        event = self.db.events()[0]
+        self.assertEqual(len(event["analysis"]["links"]),1)
+        self.assertNotIn("directUrl",event)
+
+    def test_insufficient_or_conflicting_evidence(self):
+        self.config()
+        for hit in [dict(self.hit, title=self.text.replace("30명","130명")),
+                    dict(self.hit, title=self.text.replace("05.28","05.27")),
+                    dict(self.hit, link="https://www.instagram.com/festival_fake/p/abc123"),
+                    dict(self.hit, title=self.text+" 당첨자 명단"),
+                    dict(self.hit, link="javascript:alert(1)")]:
+            self.search.return_value=[hit]
+            agent.run(self.db,self.key)
+            self.assertNotIn("directUrl",self.db.events()[0])
+        self.search.return_value=[self.hit,dict(self.hit,link=self.prefix+"def456")]
+        agent.run(self.db,self.key)
+        self.assertNotIn("directUrl",self.db.events()[0])
+
+    def test_manual_items_and_closed_entries_never_sent(self):
+        self.db.mark(dict(id=self.key,state="entered"))
+        self.db.write_manual(dict(title="개인 공지", method="댓글", end="2099-05-28"))
+        self.db.update_feed(TICKET,[dict(self.row,key="old",end="2000-05-28")])
+        agent.run(self.db)
+        self.decide.assert_not_called()
+        self.search.assert_not_called()
+        with self.assertRaises(ValueError):
+            agent.run(self.db,self.key)
+
+    def test_reschedule_offline_error_and_stop(self):
+        self.model.return_value=False
+        agent.run(self.db)
+        self.assertEqual(self.db.events()[0]["analysis"]["status"],"offline")
+        self.model.return_value=True
+        self.decide.side_effect=ValueError("model")
+        agent.run(self.db)
+        self.assertEqual(self.db.events()[0]["analysis"]["status"],"error")
+        def cancel(*args, **kwargs):
+            with self.assertRaises(ValueError):
+                agent.run(Desk(self.db.path))
+            agent.control(self.db, {"action":"stop"})
+            return 0, ["댓글"]
+        self.decide.side_effect=cancel
+        agent.run(self.db,self.key)
+        self.assertFalse(agent.status(self.db)["running"])
+        self.assertEqual(agent.status(self.db)["done"],0)
+        agent.control(self.db,{"action":"auto","enabled":False})
+        self.assertFalse(agent.run(self.db,scheduled=True))
+
+    def test_provider_error_does_not_interrupt_local_work(self):
+        self.config()
+        self.search.side_effect=OSError("mock-api-secret")
+        self.decide.return_value=(0,["팔로우","댓글"])
+        self.db.update_feed(TICKET,[dict(self.row,key=str(i)) for i in range(8)])
+        agent.run(self.db,scheduled=True)
+        self.assertEqual(self.search.call_count,1)
+        self.assertEqual(self.decide.call_count,agent.LIMIT)
+        self.assertNotIn("mock-api-secret",str(agent.status(self.db)))
+        self.assertEqual(agent.status(self.db)["done"],agent.LIMIT)
+
+    def test_changed_while_running(self):
+        def update(*args, **kwargs):
+            self.db.update_feed(TICKET,[dict(self.row,steps="새로운 참여 조건")])
+            return 0, ["댓글"]
+        self.decide.side_effect=update
+        agent.run(self.db,self.key)
+        self.assertNotIn("analysis",self.db.events()[0])
