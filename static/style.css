@@ -138,6 +138,12 @@ h1{font-size:clamp(24px,2.3vw,32px);font-weight:760;color:#113c2a;letter-spacing
 @keyframes spin{to{transform:rotate(360deg)}}
 .refresh:disabled svg{animation:spin 1s infinite linear}
 .toolbar{margin:17px 0 15px}
+.listScope{display:flex;align-items:center;gap:12px;max-width:100%;min-width:0}
+.listScope:has(#mineFilter:not([hidden])){flex-wrap:wrap;gap:8px}
+.listScope .scopeCount{font-size:.9em;opacity:.85;font-variant-numeric:tabular-nums}
+#mineFilter{font-size:13px;height:37px;border-radius:20px}
+#mineFilter select{padding-right:31px}
+#mineFilter:has(option:checked:not([value=""])){background:var(--mint);border-color:#b4dfce;color:#096543}
 .tabs{gap:6px}
 .tabs button{padding:8px 15px;height:37px;border-radius:22px;color:#58625d;font-size:14px;background:white;border:1px solid #dfe5e2;font-weight:500}
 .tabs button[aria-pressed=true]{background:#203d31;color:#fff;border-color:#203d31;font-weight:600}
@@ -329,6 +335,7 @@ html[data-ticket-forward="ready"] .ticketForward+.entryTarget{display:none}
  .refresh{font-size:12px}.toolbar{gap:11px;margin:12px 0}
  .tabs{max-width:100%;overflow:auto;scrollbar-width:none}
  .tabs button{height:32px;padding:5px 10px}
+ #mineFilter{height:32px;font-size:12px}
  .controls,.rowActions .outline{font-size:12px}
  .controls .outline,.keyword,.sort{height:36px}
  .controls .outline,.keyword{padding:0 9px}

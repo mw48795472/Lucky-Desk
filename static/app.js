@@ -28,7 +28,7 @@ document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML=icon(el.datase
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels = {open:'미응모',entered:'응모 완료',won:'당첨',lost:'미당첨'};
 const blank = () => ({method:'',source:'',sns:'',winners:'',time:''});
-const ui = {view:'home',tab:'active',filter:blank(),sort:'end',page:1,query:null,day:'',month:'',busy:false};
+const ui = {view:'home',tab:'active',mineStatus:'',filter:blank(),sort:'end',page:1,query:null,day:'',month:'',busy:false};
 let data = {events:[],today:'',feeds:[],methods:[]}, toastTimer;
 const eventById = id=>data.events.find(e=>e.id===id);
 const byDate = (d,year=false)=>d ? d.slice(year?0:5).replaceAll('-','.') : '미정';
@@ -175,23 +175,32 @@ function counters() {
   $('#stats').innerHTML=values.map(([img,label,key,count])=>`<button data-stat="${key}">
     <span class="statIcon ${key}">${icon(img,24)}</span><span class="statText">${label}<b>${count.toLocaleString()}<small>건</small></b></span>${icon('right',16)}</button>`).join('');
 }
+// Bookmarks and entry states are independent. Filter one list so overlaps appear once.
+const mineScopes={
+  all:e=>e.saved||e.state!=='open',
+  saved:e=>e.saved,
+  entered:e=>e.state!=='open'
+};
+const mineStates=[['','모든 상태'],['new','미응모'],['pending','발표 대기'],['won','당첨'],['lost','미당첨'],['closed','마감']];
+function availableStates(tab){
+  return mineStates.filter(([key])=>tab!=='entered'||key!=='new');
+}
 function tabs() {
   if(ui.query) return [['all','검색 결과'],['new','미응모'],['saved','보관함']];
-  if(ui.view==='history') return [['entered','전체'],['pending','발표 대기'],['won','당첨'],['lost','미당첨']];
-  if(ui.view==='saved') return [['all','전체'],['new','미응모'],['closed','마감']];
+  if(ui.view==='mine') return [['all','전체'],['saved','보관함'],['entered','응모 내역']];
   if(ui.view==='calendar') return [['all','전체'],['end','마감일'],['announcement','발표일']];
   return [['active','진행 중'],['today','오늘 마감'],['new','미응모'],['manual','직접 등록'],['closed','마감']];
 }
 function filtered() {
   let rows=ui.query ? ui.query.ids.map(eventById).filter(Boolean) : [...data.events];
   if(ui.filter.watch)rows=rows.filter(watchMatch);
-  if(ui.view==='saved') rows=rows.filter(e=>e.saved);
-  if(ui.view==='history') rows=rows.filter(e=>e.state!=='open');
+  if(ui.view==='mine') rows=rows.filter(mineScopes[ui.tab]);
   if(ui.view==='calendar') rows=rows.filter(e=>(ui.tab!=='announcement'&&e.end===ui.day)||(ui.tab!=='end'&&e.state!=='open'&&e.announcement===ui.day));
   const rules={active:e=>!e.closed,today:e=>e.days===0&&!e.closed,new:e=>!e.closed&&e.state==='open',
     saved:e=>e.saved,manual:e=>e.source==='직접 등록',closed:e=>e.closed,pending:e=>e.state==='entered',
     won:e=>e.state==='won',lost:e=>e.state==='lost'};
-  if(rules[ui.tab]) rows=rows.filter(rules[ui.tab]);
+  const rule=rules[ui.view==='mine'?ui.mineStatus:ui.tab];
+  if(rule) rows=rows.filter(rule);
   const {method,source,sns,winners,time}=ui.filter;
   const term=$('#keyword').value.trim().toLowerCase().replaceAll(' ','');
   rows=rows.filter(e=>(!method||method===e.method)&&(!source||source===e.source)&&(!sns||e.sns===(sns==='yes'))&&
@@ -221,19 +230,28 @@ function list() {
   const pages=Math.ceil(items.length/pageSize);
   ui.page=Math.max(1,Math.min(ui.page,pages));
   const start=(ui.page-1)*pageSize;
-  const names={home:ui.query?'검색 결과':'이벤트 목록',saved:'보관함',history:'응모 내역',calendar:mmdd(ui.day)+' 일정'};
+  const names={home:ui.query?'검색 결과':'이벤트 목록',mine:'내 이벤트',calendar:mmdd(ui.day)+' 일정'};
   $('#listTitle').textContent=names[ui.view];
   $('#count').textContent=items.length;
-  $('#tabs').innerHTML=tabs().map(([key,label])=>`<button data-tab="${key}" aria-pressed="${key===ui.tab}">${label}</button>`).join('');
+  const mine=ui.view==='mine';
+  $('#mineFilter').hidden=!mine;
+  if(mine) $('#mineStatus').innerHTML=opts(availableStates(ui.tab),ui.mineStatus);
+  $('#tabs').innerHTML=tabs().map(([key,label])=>{
+    const count=mine?`<span class="scopeCount">${data.events.filter(mineScopes[key]).length}</span>`:'';
+    return `<button data-tab="${key}" aria-pressed="${key===ui.tab}">${label}${count}</button>`;
+  }).join('');
   const sorts=[['end','마감 임박순'],['newest','최신 등록순'],['most','당첨 인원순'],['result','발표일순']];
-  if(ui.view==='history') sorts.unshift(['applied','응모 최신순']);
+  if(mine) sorts.unshift(['applied','응모 최신순']);
   if(ui.query) sorts.unshift(['rank','관련도순']);
   $('#sort').innerHTML=opts(sorts,ui.sort);
   const filters=Object.entries(ui.filter).filter(([,val])=>val);
   $('#filterCount').textContent=filters.length||'';
   $('#filterBtn').classList.toggle('selected',!!filters.length);
   $('#appliedFilters').innerHTML=filters.map(([key,val])=>`<button class="chip" data-clear="${key}">${esc(({sns:val==='no'?'SNS 없이':'SNS 참여',winners:val+'명 이상',time:val+'일 이내 마감'})[key]||val)}${icon('x',14)}</button>`).join('');
-  const empty=ui.busy?'공개 이벤트를 불러오고 있습니다.':ui.view==='calendar'?'이 날짜에 해당하는 일정이 없습니다.':ui.view==='saved'?'책갈피를 눌러 관심 있는 이벤트를 담아보세요.':ui.view==='history'?'참여 후 체크하면 응모 내역이 여기에 모입니다.':'조건에 맞는 이벤트가 없습니다.';
+  const hints={all:'책갈피로 보관하거나 응모 완료로 표시한 이벤트가 여기에 모입니다.',
+    saved:'책갈피를 눌러 관심 있는 이벤트를 담아보세요.',entered:'응모 완료로 표시하면 여기에 기록됩니다.'};
+  const empty=ui.busy?'공개 이벤트를 불러오고 있습니다.':ui.view==='calendar'?'이 날짜에 해당하는 일정이 없습니다.':
+    mine&&!filters.length&&!ui.mineStatus&&!$('#keyword').value.trim()?hints[ui.tab]:'조건에 맞는 이벤트가 없습니다.';
   $('#results').innerHTML=items.length?`<div class="columns"><span></span><span>이벤트 · 경품</span><span>참여 방식</span><span>당첨 인원</span><span>마감일</span><span>응모 관리</span></div>`+
      items.slice(start,start+pageSize).map(row).join(''):`<div class="empty">${icon('gift',32)}${empty}<button class="outline" data-nav="home">전체 목록 보기</button></div>`;
   let nums='';
@@ -281,14 +299,24 @@ function render() {
   $('#warning').textContent=[data.socialError,...errors.map(f=>f.source+' 수집 실패 · '+f.error)].filter(Boolean).join(' ');
   counters();list();
 }
-function go(view='home',tab='',query=null) {
-  if(view==='agent'){
-    if(location.hash!=='#agent')history.replaceState(null,'','#agent');
-    checkAgentModel();
-  }else if(location.hash==='#agent')history.replaceState(null,'',location.pathname+location.search);
-  Object.assign(ui,{view,tab,query,filter:blank(),page:1,day:data.today,month:data.today.slice(0,7),
-     sort:query?'rank':view==='history'?'applied':'end'});
+function syncViewLink(){
+  let hash='';
+  if(ui.view==='agent') hash='#agent';
+  if(ui.view==='mine'){
+    hash='#mine';
+    if(ui.tab!=='all'||ui.mineStatus) hash+='/'+ui.tab;
+    if(ui.mineStatus) hash+='/'+ui.mineStatus;
+  }
+  if(hash!==location.hash&&(hash||/^#(agent|mine|saved|history)(\/|$)/.test(location.hash))){
+    history.replaceState(null,'',location.pathname+location.search+hash);
+  }
+}
+function go(view='home',tab='',query=null,mineStatus='') {
+  if(view==='agent') checkAgentModel();
+  Object.assign(ui,{view,tab,query,mineStatus,filter:blank(),page:1,day:data.today,month:data.today.slice(0,7),
+     sort:query?'rank':view==='mine'&&tab==='entered'?'applied':'end'});
   ui.tab=tab||tabs()[0][0];
+  syncViewLink();
   $('#keyword').value='';
   $('#question').value=query?.text||'';
   render();
@@ -497,8 +525,16 @@ async function click(event) {
   else if(d.feed){
     modal.close();go();ui.filter.source=d.feed;list();$('#listing').scrollIntoView();
   }
-  else if(d.stat)go(['won','entered'].includes(d.stat)?'history':'home',d.stat);
-  else if(d.tab){ui.tab=d.tab;ui.page=1;list()}
+  else if(d.stat==='won'||d.stat==='entered')go('mine','entered',null,d.stat==='won'?'won':'');
+  else if(d.stat)go('home',d.stat);
+  else if(d.tab){
+    if(ui.view==='mine'&&d.tab!==ui.tab){
+      ui.mineStatus='';
+      if(d.tab==='entered'&&ui.sort==='end')ui.sort='applied';
+      else if(d.tab!=='entered'&&ui.sort==='applied')ui.sort='end';
+    }
+    ui.tab=d.tab;ui.page=1;syncViewLink();list();
+  }
   else if(d.query)await search(d.query);
   else if(d.page){ui.page=Number(d.page);list();$('#listing').scrollIntoView()}
   else if(d.clear){ui.filter[d.clear]='';ui.page=1;list()}
@@ -581,6 +617,9 @@ modal.addEventListener('click',ev=>{
     if(ev.clientX<b.left||ev.clientX>b.right||ev.clientY<b.top||ev.clientY>b.bottom)modal.close();
   }
 });
+$('#mineStatus').addEventListener('change',e=>{
+  ui.mineStatus=e.target.value;ui.page=1;syncViewLink();list();
+});
 $('#keyword').addEventListener('input',()=>{ui.page=1;list()});
 $('#sort').addEventListener('change',e=>{ui.sort=e.target.value;ui.page=1;list()});
 async function checkUpdates(){
@@ -600,6 +639,13 @@ async function start() {
   syncAiSwitches();
   await load();
   function openPanel(){
+    const [page,section,status]=location.hash.slice(1).split('/');
+    if(page==='mine'){
+      const tab=Object.hasOwn(mineScopes,section)?section:'all';
+      go('mine',tab,null,availableStates(tab).some(([key])=>key===status)?status:'');
+    }
+    if(page==='saved'||page==='history')go('mine',page==='saved'?'saved':'entered');
+    if(!page&&ui.view==='mine')go('home');
     if(location.hash==='#agent')go('agent');
     if(location.hash==='#sites')sites();
     if(location.hash==='#alerts')alerts();
