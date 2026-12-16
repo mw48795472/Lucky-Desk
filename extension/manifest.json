@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Lucky Desk에 저장",
+  "version": "1.1.0",
+  "description": "선택한 SNS 게시물을 Lucky Desk에 저장하고 직접 선택한 프리티켓 행사 한 건의 공식 페이지를 엽니다.",
+  "permissions": ["activeTab", "contextMenus", "storage"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "Lucky Desk에 이 게시물 저장"},
+  "content_scripts": [{
+    "matches": ["http://127.0.0.1/*"],
+    "js": ["bridge.js"],
+    "run_at": "document_idle"
+  }, {
+    "matches": ["https://freeticket.co.kr/deal/*"],
+    "js": ["freeticket.js"],
+    "run_at": "document_idle"
+  }]
+}

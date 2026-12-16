@@ -1,9 +1,9 @@
-"""Public-list adapters. Only two fixed hosts are fetched, never an event's target URL."""
+"""Only fixed public listings are fetched, never an event's target URL."""
 from datetime import date, datetime, timedelta, timezone
 from html import unescape
 from html.parser import HTMLParser
 import re
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.robotparser import RobotFileParser
@@ -11,7 +11,20 @@ from urllib.robotparser import RobotFileParser
 KST = timezone(timedelta(hours=9))
 TICKET = "프리티켓"
 HOUSE = "이벤트하우스"
-SOURCES = {TICKET: "https://freeticket.co.kr/", HOUSE: "https://www.eventhouse.kr/sites/"}
+DANAWA = "다나와 이벤트"
+CULTURE = "문화포털"
+SURVEY = "경기도 여론조사"
+SEOUL = "내 손안에 서울"
+SOURCES = {
+    TICKET: "https://freeticket.co.kr/",
+    HOUSE: "https://www.eventhouse.kr/sites/",
+    DANAWA: "https://event.danawa.com/event/lists/",
+    CULTURE: "https://www.culture.go.kr/portal/cltBnf/cltInvEvt/list.do?menuNo=200106",
+    SURVEY: "https://survey.gg.go.kr/app/index.do",
+    SEOUL: "https://mediahub.seoul.go.kr/event/eventList.do",
+}
+# The Seoul website renders a separate public list fragment in its main page.
+LISTINGS = {SEOUL: "https://mediahub.seoul.go.kr/event/eventListAjax.do"}
 MANUAL = "직접 등록"
 AGENT = "LuckyDesk/1.0"
 METHODS = ("설문", "퀴즈", "댓글", "팔로우", "인증", "간편응모", "기타")
@@ -45,7 +58,9 @@ class SameSiteRedirect(HTTPRedirectHandler):
 
 def fetch(url):
     req = Request(url, headers={"User-Agent": AGENT, "Accept": "text/html, text/plain"})
-    with build_opener(SameSiteRedirect).open(req, timeout=15) as response:
+    # The survey homepage can spend more than 15 seconds rendering the list.
+    timeout = 45 if url == SOURCES[SURVEY] else 15
+    with build_opener(SameSiteRedirect).open(req, timeout=timeout) as response:
         data = response.read(2_000_001)
         if len(data) > 2_000_000:
             raise ValueError("목록 크기가 제한을 초과했습니다.")
@@ -53,7 +68,7 @@ def fetch(url):
 
 
 def download(source):
-    url = SOURCES[source]
+    url = LISTINGS.get(source, SOURCES[source])
     policy = RobotFileParser()
     try:
         rules = fetch(urljoin(url, "/robots.txt"))
@@ -111,6 +126,32 @@ class Attributes(HTMLParser):
         self.attrs = dict(attrs)
 
 
+class EntryLinks(HTMLParser):
+    """Only explicit entry anchors, never announcement, advertising or share links."""
+    def __init__(self):
+        super().__init__()
+        self.links = set()
+        self.anchor = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            attr = dict(attrs)
+            self.anchor = None if "data-go-for" in attr else attr.get("href")
+            self.label = ""
+
+    def handle_data(self, data):
+        if self.anchor:
+            self.label += data
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.anchor:
+            label = re.sub(r"[\s↗→›]", "", self.label)
+            if label in ("공식페이지에서참여", "공식페이지에서참여하기", "공식응모페이지", "응모하기"):
+                if self.anchor.startswith("https://") and public_link(self.anchor):
+                    self.links.add(self.anchor)
+            self.anchor = None
+
+
 def tickets(html, today):
     for tag, content in re.findall(r'(<article\b[^>]*data-deal=[^>]+>)(.*?)</article>', html, re.S):
         parser = Attributes()
@@ -133,7 +174,12 @@ def tickets(html, today):
         sns = attr.get("data-method") == "sns"
         platform = next((x for x in ("인스타그램", "유튜브", "페이스북", "스레드", "카카오스토리", "블로그", "카카오톡")
                          if x in title + steps), "SNS" if sns else "웹사이트")
+        links = EntryLinks()
+        links.feed(content)
+        if attr.get("data-official-url"):
+            links.links.add(attr["data-official-url"])
         yield dict(key=url, url=urljoin(SOURCES[TICKET], url), title=title, host=host,
+                   entryUrl=next(iter(links.links)) if len(links.links) == 1 else "",
                    prize=facts.get("경품", title), steps=steps, method=classify("", steps),
                    platform=platform, sns=sns, winners=int(attr.get("data-winners") or 0),
                    end=day.isoformat() if day else "", until=deadline.isoformat() if deadline else "",
@@ -166,9 +212,90 @@ def houses(html, today):
                    announcement=near_date(announce, date.fromisoformat(end)), result=announce)
 
 
+def period_end(period, today):
+    return near_date(period.split("~", 1)[1], today) if "~" in period else ""
+
+
+def listing(source, key, title, end, *, link="", host="", method="", steps="", details="",
+            prize="", winners=0, announcement=""):
+    # Two portals open an application dialog from the listing itself.
+    url = urljoin(SOURCES.get(source, ""), link) if link else SOURCES[source] + "#:~:text=" + quote(title, safe="")
+    return dict(key=key, url=url, host=host or source, title=title, end=end, until="",
+                method=method or classify("", title), platform="웹사이트", sns=False,
+                steps=steps, details=details, prize=prize, winners=winners,
+                announcement=announcement, result=announcement)
+
+
+def danawa(html, today):
+    for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", html, re.S):
+        cells = re.findall(r"<td\b[^>]*>(.*?)</td>", row, re.S)
+        if len(cells) != 6 or clean(cells[0]) != "진행중":
+            continue
+        _, host, kind, title, period, announce = map(clean, cells)
+        link = match(r'href=["\'](/[a-zA-Z0-9_-]+/?)["\']', cells[3])
+        title = title.removesuffix("(새 창)").strip()
+        end = period_end(period, today)
+        if link and title and end:
+            yield listing(DANAWA, link.strip("/"), title, end, link=link, host=host,
+                          method=classify(kind, title), details=kind,
+                          announcement=near_date(announce, today))
+
+
+def invitations(html, today):
+    for row in re.split(r'class="strings__title"', html)[1:]:
+        ident = match(r"fnGetAplyPage\('(\d+)'", row)
+        title = match(r"^[^>]*>(.*?)</a>", row)
+        facts = {clean(k): clean(v) for k, v in re.findall(r"<dt>(.*?)</dt>\s*<dd>(.*?)</dd>", row, re.S)}
+        end = period_end(facts.get("이벤트 기간", ""), today)
+        if ident and title and end:
+            yield listing(CULTURE, ident, title, end, prize="공연 초대권",
+                          steps="문화포털 로그인 → 목록에서 같은 공연의 ‘응모하기’ 선택",
+                          details="\n".join(f"{k} · {v}" for k, v in facts.items() if k.startswith("공연")),
+                          announcement=near_date(facts.get("당첨자 발표", ""), today))
+
+
+def surveys(html, today):
+    for row in html.split('class="onvy_tit"')[1:]:
+        ident = match(r"f_qestnopen\('onvy',\s*\d+,\s*(\d+),\s*'ING'", row)
+        title = match(r"^[^>]*>(.*?)</div>", row)
+        end = period_end(match(r'class="period"[^>]*>(.*?)</div>', row), today)
+        facts = {clean(k): clean(v) for k, v in re.findall(r"<th\b[^>]*>(.*?)</th>\s*<td\b[^>]*>(.*?)</td>", row, re.S)}
+        benefit = facts.get("참여혜택", "")
+        if ident and title and end and benefit:
+            count = match(r"([\d,]+)\s*명", benefit).replace(",", "")
+            yield listing(SURVEY, ident, title, end, method="설문", prize=benefit,
+                          winners=int(count) if count.isdigit() else 0,
+                          details=facts.get("조사대상", ""), steps="조사 대상 확인 → 해당 설문의 ‘참여하기’ 선택")
+
+
+def seoul(html, today):
+    for link, row in re.findall(r'<a href="(/missions/\d+)" class="goEventDetail">(.*?)</a>', html, re.S):
+        title = match(r'class="tit\b[^"]*">(.*?)</p>', row)
+        end = period_end(match(r'class="date">(.*?)</p>', row), today)
+        if title and end and "진행중" in row:
+            desc = match(r'alt="([^"]+)"', row)
+            yield listing(SEOUL, link, title, end, link=link, details=desc,
+                          method=classify(title, desc))
+
+
+PARSERS = {TICKET: tickets, HOUSE: houses, DANAWA: danawa, CULTURE: invitations,
+           SURVEY: surveys, SEOUL: seoul}
+
+
+def empty_listing(source, html):
+    """Distinguish a list containing only past events from an unknown page."""
+    if source == SEOUL:
+        return 'class="flag_md closed"' in html and 'class="flag_md event"' not in html
+    if source == SURVEY:
+        return 'class="onvy-end-period"' in html and 'class="onvy_tit"' not in html
+    if source == CULTURE:
+        return 'class="strings__title"' in html and 'strings__button--apply' not in html
+    return source == DANAWA and '전체 이벤트 목록' in html and "진행중" not in html
+
+
 def parse(source, html, today):
-    items = list((tickets if source == TICKET else houses)(html, today))
-    if not items:
+    items = list(PARSERS[source](html, today))
+    if not items and not empty_listing(source, html):
         raise ValueError("공개 목록 형식이 달라졌거나 비어 있습니다.")
     for row in items:
         row["source"] = source

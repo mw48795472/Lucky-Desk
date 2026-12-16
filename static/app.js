@@ -1,6 +1,7 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
 const paths = {
+  bell:'<path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20a2.4 2.4 0 0 0 4 0"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
   bookmark:'<path d="M5.5 5a2 2 0 012-2h9a2 2 0 012 2v16L12 17l-6.5 4z"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4"/>',
@@ -66,11 +67,11 @@ function deadline(e) {
   return `<div class="deadline ${e.closed?'closed':e.days!==null&&e.days<=2?'urgent':''}"><b>${value}</b><small>${e.end?mmdd(e.end):''} ${endTime(e)}</small></div>`;
 }
 function art(e) {
-  const s=e.title.toLowerCase();
-  const art = /네이버|페이/.test(s)?['pay','<path fill="#08c75a" d="M6 5h28v30H6z" rx="8"/><path fill="white" d="M12 12h5l6 8.5V12h5v16h-5l-6-8.5V28h-5Z"/>']:
+  const s=(e.title+' '+e.prize).toLowerCase();
+  const art = /(?:네이버|naver|엔|n)\s*(?:페이|pay)/.test(s)?['pay','<path fill="#08c75a" d="M6 5h28v30H6z" rx="8"/><path fill="white" d="M12 12h5l6 8.5V12h5v16h-5l-6-8.5V28h-5Z"/>']:
     /커피|라떼|아메리카노|카페|스타벅스|투썸|음료|라테/.test(s)?['coffee','<g transform="rotate(10 20 20)"><path fill="#fcfaf3" d="M9 11h22l-3.2 24q-8 3-15.6 0Z"/><path fill="#e4d5be" d="M25 12h6l-3 23-4 .8Z"/><path fill="#92532e" d="M8 7h24l1.3 5H6.7Z"/><path fill="#653924" d="M10 4h20l1 4H9Z"/><path fill="#169367" d="m9.5 16 21 .1L29 29H11Z"/><circle cx="20" cy="22" r="4.6" fill="#fffcdf"/><path d="M18 24q-3-5 4-5-3 1-4 5M22 20q3 5-3 5Z" fill="#37825f"/></g>']:
     /치킨|버거|피자|햄버거/.test(s)?['food','<path stroke="#fff6e7" stroke-linecap="round" stroke-width="6" d="M9 31l11-11M7 28l4 5"/><path fill="#e68220" d="M11 24C10 14 19 3 27 5c12 2 11 20-4 22l-8 1Z"/><path stroke="#ffc65b" stroke-linecap="round" stroke-width="4" d="M18 16q3-7 9-6"/>']:
-    /상품권|쿠폰|권|카드|기프티|티켓/.test(s)?['ticket','<g transform="rotate(-15 20 20)"><rect x="6" y="8" width="30" height="21" rx="4" fill="#7c64d8"/><rect x="3" y="12" width="31" height="20" rx="4" fill="#ac8bfd"/><path d="M25 12v20" stroke="#fff" stroke-dasharray="3 2"/><path fill="#fff" d="m14 15 2 4.5 5 .7-3.6 3.6.9 5-4.3-2.4-4.3 2.4.9-5L7 20l5-.5Z"/></g>']:
+    /상품권|쿠폰|권|카드|기프티|티켓|초대/.test(s)?['ticket','<g transform="rotate(-15 20 20)"><rect x="6" y="8" width="30" height="21" rx="4" fill="#7c64d8"/><rect x="3" y="12" width="31" height="20" rx="4" fill="#ac8bfd"/><path d="M25 12v20" stroke="#fff" stroke-dasharray="3 2"/><path fill="#fff" d="m14 15 2 4.5 5 .7-3.6 3.6.9 5-4.3-2.4-4.3 2.4.9-5L7 20l5-.5Z"/></g>']:
     ['box','<rect fill="#ff876e" x="6" y="14" width="28" height="21" rx="3"/><path stroke="#eb6b57" stroke-width="3" fill="none" d="M20 13Q4 11 10 5Q16 1 20 13Q24 1 30 5Q36 11 20 13Z"/><rect fill="#ff624f" x="3" y="12" width="34" height="8" rx="2"/><path fill="#ffe082" d="M17 12h6v23h-6z"/>'];
   return `<span class="art ${art[0]}"><svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">${art[1]}</svg></span>`;
 }
@@ -78,22 +79,97 @@ function bookmark(e) {
   const label=e.saved?'보관함에서 빼기':'보관함에 담기';
   return `<button data-action="save" data-id="${e.id}" class="icon save ${e.saved?'on':''}" title="${label}" aria-label="${esc(e.title)} ${label}" aria-pressed="${e.saved}">${icon('bookmark',20)}</button>`;
 }
-function link(e,cls='outline',label='응모하기') {
-  return e.url ? `<a class="${cls}" href="${esc(e.url)}" target="_blank" rel="noopener noreferrer" title="${esc(e.source)}에서 열기">${label}${icon('external',15)}</a>` : '';
+function external(url,label,cls='') {
+  return url ? `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}${icon('external',15)}</a>` : '';
+}
+// Manually checked organizer pages. Match the exact listing and expiry date.
+const officialPages = [
+  ['b5781e8b198b8f95db7f8431','2026-12-20','경기도 온라인 여론조사','신규 패널 가입 안내','https://survey.gg.go.kr/app/cscenter/view.do?bbsSn=12&bbscttSn=82116'],
+  ['daf59155fe10f1d2a2c0a754','2026-12-21','수원시 새빛톡톡','설문투표 안내','https://www.suwon.go.kr/web/board/BD_board.view.do?bbsCd=1042&seq=20261207134909678'],
+  ['b5fd74426c893b95b2050c5a','2026-12-22','문화포털','취향 등록 이벤트','https://www.culture.go.kr/portal/event/eventDec2026/list.do?menuNo=200182'],
+  ['cb2971ea25d868b9b8ec5356','2026-12-31','에어코리아','고객만족도 조사','https://airkorea.or.kr/web/eventPopup']
+];
+const currentPages=()=>officialPages.filter(([,end])=>end>=localDate());
+function directLink(e) {
+  if(e.closed)return '';
+  return e.directUrl||currentPages().find(([id,end])=>id===e.id&&end===e.end)?.[4]||'';
+}
+function entryLabel(url) {
+  const host=new URL(url).hostname;
+  if(/(^|\.)instagram\.com$/.test(host))return '인스타그램 게시물 열기';
+  if(/(^|\.)(facebook\.com|fb\.me|fb\.watch)$/.test(host))return '페이스북에서 열기';
+  if(/(^|\.)(x|twitter)\.com$/.test(host))return 'X 게시물 열기';
+  if(/(^|\.)(naver\.com|naver\.me)$/.test(host))return '네이버에서 열기';
+  if(/(^|\.)(kakao\.com|kakao\.link|kakaotalk\.com)$/.test(host))return '카카오에서 열기';
+  if(/(^|\.)(youtu\.be|youtube\.com)$/.test(host))return '유튜브에서 열기';
+  return '응모 페이지 바로가기';
+}
+function entryPanel(e) {
+  const direct=directLink(e), target=direct||e.url;
+  if(!target)return '';
+  const ticket=e.source==='프리티켓'&&!e.closed, saved=e.directKind==='saved';
+  const label=direct?entryLabel(direct):e.closed?'원문 열기':ticket?'프리티켓 원문 열기':
+    e.source==='직접 등록'?'등록한 링크 열기':'응모 페이지 열기';
+  const hint=ticket&&!direct?'원문에서 ‘공식 페이지에서 참여’를 눌러 주세요.':
+    esc(new URL(target).hostname)+(saved?' · 내가 저장한 링크':'')+' · 새 탭에서 열립니다.';
+  const forward=ticket&&!direct&&e.until;
+  return `<div class="entryLink">
+    ${forward?`<div class="ticketForward">
+      <button class="primary" type="button" data-ticket-link="${esc(e.url)}" data-until="${esc(e.until)}">공식 페이지로 이동 ${icon('external',15)}</button>
+      <small>프리티켓을 거쳐 이동하며, 프리티켓에는 ‘참여함’으로 표시될 수 있어요.<br>
+        실제 응모와 Lucky Desk 기록은 직접 완료해 주세요. ${external(e.url,'원문 보기')}</small>
+    </div>`:''}
+    <div class="entryTarget">${external(target,label,'primary')}<small>${hint}</small></div>
+    ${e.relatedLinks?.length?`<div class="relatedLinks">${e.relatedLinks.map(([label,url])=>external(url,label,'outline')).join('')}</div>`:''}
+    ${ticket?`<details class="linkEditor"><summary>${saved?'바로가기 수정':direct?'다른 응모 링크 지정':'응모 링크 저장'}</summary>
+      <form id="destination" class="form" data-id="${e.id}" data-end="${esc(e.end)}">
+        <label>게시물 또는 응모 페이지 주소<input type="url" name="url" maxlength="2048" required
+          placeholder="https://www.instagram.com/p/…" value="${saved?esc(direct):''}"></label>
+        <small>공개 주소를 한 번 저장하면 다음부터 이 행사에서 바로 열려요.</small>
+        <div class="bottom">${saved?'<button type="button" class="outline" data-action="resetLink">기본 링크로 복원</button>':''}
+          <button class="primary">바로가기 저장</button></div>
+      </form></details>`:''}</div>`;
+}
+function sites() {
+  const pages=currentPages();
+  const house='https://www.eventhouse.kr/sites/';
+  const listings=[
+    ['오늘 마감',house+'?view=4'],['단순 응모',house+'index.php?category=2&view=1'],
+    ['설문·투표',house+'index.php?category=6&view=1'],['당첨자 발표',house+'?view=3'],
+    ['웹사이트',house+'website.php'],['인스타그램',house+'instagram.php'],
+    ['유튜브',house+'youtube.php'],['블로그',house+'blog.php']
+  ];
+  const more=[
+    ['슈퍼투데이','https://www.suto.co.kr/bbs/board.php?bo_table=cpevent'],
+    ['대한민국 구석구석','https://korean.visitkorea.or.kr/list/travelbenefit.do?service=event']
+  ];
+  const grid=items=>`<div class="siteGrid">${items.map(([label,url])=>external(url,label)).join('')}</div>`;
+  dialog('응모 사이트',`<div class="directory">
+    <h3>자동 수집하는 사이트</h3>
+    ${data.feeds.map(f=>`<div class="feed">${external(f.url,f.source)}
+      <button data-feed="${esc(f.source)}">진행 중 ${data.events.filter(e=>!e.closed&&e.source===f.source).length}건 보기 ${icon('right',14)}</button></div>`).join('')}
+    ${pages.length?`<h3>주최사 공식 페이지</h3>${pages.map(([,end,host,title,url])=>`<div class="feed">${external(url,host+' · '+title)}<small>~ ${mmdd(end)}</small></div>`).join('')}`:''}
+    <h3>이벤트하우스 유형별 모아보기</h3>${grid(listings)}
+    <h3>직접 찾아보기</h3>${grid(more)}
+    <p>다른 사이트에서 찾은 행사는 링크와 공지 본문을 직접 추가할 수 있어요.</p>
+    <button class="outline" data-action="create">${icon('plus')}이벤트 추가</button>
+  </div>`,'wide greenDialog');
 }
 function row(e) {
   const duplicate=group(e).some(other=>other.state!=='open');
   const entered=e.state!=='open';
+  const direct=directLink(e);
   return `<article data-row="${e.id}" class="row ${e.closed?'past':''}">
     ${bookmark(e)}
     <button class="event" data-id="${e.id}" data-action="detail">${art(e)}
-      <span class="desc"><strong>${esc(e.title)}</strong><small>${esc(e.host)}<em>·</em>${esc(e.source)}${duplicate?' <b class="alert">유사 응모</b>':''}</small></span></button>
+      <span class="desc"><strong>${e.unread?'<b class="fresh">신규</b>':''}${esc(e.title)}</strong><small>${esc(e.host)}${e.host===e.source?'':'<em>·</em>'+esc(e.source)}${duplicate?' <b class="alert">유사 응모</b>':''}</small></span></button>
     <div class="type"><span class="tag m${data.methods.indexOf(e.method)}">${esc(e.method)}</span></div>
     <div class="people">${e.winners?e.winners.toLocaleString()+'명':'미정'}</div>
     ${deadline(e)}
     <div class="rowActions">
     ${entered?`<button class="status ${e.state}" data-id="${e.id}" data-action="detail">${icon(e.state==='won'?'trophy':'check',16)}${labels[e.state]}</button>`:
-    (e.closed||!e.url?`<button class="outline" data-id="${e.id}" data-action="detail">상세 보기</button>`: link(e)) +
+    (direct?external(direct,'바로가기','outline direct'):
+    `<button class="outline" data-id="${e.id}" data-action="detail" aria-haspopup="dialog">${e.closed||!e.url?'상세 보기':'응모하기'}${icon('right',14)}</button>`) +
     `<button class="icon done" data-id="${e.id}" data-action="done" aria-label="${esc(e.title)} 응모 완료로 표시" title="응모 완료로 표시">${icon('checkCircle',22)}</button>`}
     </div></article>`;
 }
@@ -114,6 +190,7 @@ function tabs() {
 }
 function filtered() {
   let rows=ui.query ? ui.query.ids.map(eventById).filter(Boolean) : [...data.events];
+  if(ui.filter.watch)rows=rows.filter(watchMatch);
   if(ui.view==='saved') rows=rows.filter(e=>e.saved);
   if(ui.view==='history') rows=rows.filter(e=>e.state!=='open');
   if(ui.view==='calendar') rows=rows.filter(e=>(ui.tab!=='announcement'&&e.end===ui.day)||(ui.tab!=='end'&&e.state!=='open'&&e.announcement===ui.day));
@@ -184,6 +261,10 @@ function calendar() {
   $('#calendar').innerHTML=html+'</div>';
 }
 function render() {
+  const unread=data.events.filter(e=>e.unread).length;
+  $('#badge').hidden=!unread;
+  $('#badge').textContent=unread>99?'99+':unread;
+  $('.bell').setAttribute('aria-label',unread?`알림함 · 안 읽은 알림 ${unread}건`:'알림함');
   document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('active',ui.view===el.dataset.nav));
   $('#hero').hidden=ui.view!=='home';
   $('#stats').hidden=ui.view!=='home'||!!ui.query;
@@ -195,8 +276,8 @@ function render() {
   $('#syncTime').textContent=ui.busy?'수집 중…':stamp?(stamp.startsWith(data.today)?'오늘':mmdd(stamp))+' '+stamp.slice(11,16)+' 업데이트':'목록 새로고침';
   $('.refresh').disabled=ui.busy;
   const errors=data.feeds.filter(f=>f.error);
-  $('#warning').hidden=!errors.length;
-  $('#warning').textContent=errors.map(f=>f.source+' 수집 실패 · '+f.error).join(' ');
+  $('#warning').hidden=!errors.length&&!data.socialError;
+  $('#warning').textContent=[data.socialError,...errors.map(f=>f.source+' 수집 실패 · '+f.error)].filter(Boolean).join(' ');
   counters();list();
 }
 function go(view='home',tab='',query=null) {
@@ -215,13 +296,35 @@ async function load() {
 async function refresh(auto=false) {
   if(ui.busy)return;
   ui.busy=true;
-  const prev=data.events.length;
   render();
   try {
-    await api('refresh',{auto});
+    const {changes,failed}=await api('refresh',{auto});
     await load();
-    if(!auto) toast(data.feeds.some(f=>f.error)?'수집 상태를 확인하세요.':`새 이벤트 ${Math.max(0,data.events.length-prev)}건 · 기존 기록을 유지했습니다.`);
+    const added=Object.values(changes).reduce((a,b)=>a+b,0);
+    const count=Object.keys(changes).length;
+    if(!auto||added) toast(!count&&!failed.length?'최근에 수집했어요. 1분 후 다시 시도하세요.':
+      `${count}곳 수집 · 새 이벤트 ${added}건${failed.length?' · 실패 '+failed.length+'곳':''}`);
   } finally {ui.busy=false;render()}
+}
+const collectedAt = stamp=>stamp?(stamp.startsWith(data.today)?'오늘':mmdd(stamp))+' '+stamp.slice(11,16):'수집 전';
+function alerts() {
+  const items=data.events.filter(e=>e.alert).sort((a,b)=>b.alert-a.alert);
+  const unread=items.filter(e=>e.unread);
+  const recent=items.filter(e=>!e.unread).slice(0,30);
+  const last=data.status.completed;
+  const line=e=>`<button class="alertItem" data-id="${e.id}" data-action="detail">
+    ${art(e)}<span class="desc"><strong>${watchMatch(e)?'<b class="fresh">관심</b>':''}${esc(e.title)}</strong>
+    <small>${esc(e.source)} · ${collectedAt(e.created)}</small></span>
+    <span class="alertEnd">${e.closed?'마감':e.days===0?'오늘 마감':e.end?mmdd(e.end)+' 마감':'미정'}</span>
+    ${icon('right',15)}</button>`;
+  dialog('알림함',`<div class="inbox">
+    <div class="summary">${icon('refresh',16)} ${last?collectedAt(last)+' 수집 · 새 이벤트 '+data.status.added+'건':'수집을 기다리고 있어요.'}</div>
+    <div class="inboxHead"><h3>안 읽은 알림 <b>${unread.length}</b></h3>
+      <button data-social="watch">관심 키워드</button>
+      ${unread.length?`<button data-action="readAll" data-through="${items[0].alert}">${icon('check',16)}모두 읽음</button>`:''}</div>
+    ${unread.length?unread.map(line).join(''):'<p>새 이벤트가 수집되면 여기에 표시돼요.</p>'}
+    ${recent.length?'<h3>최근 읽은 알림</h3>'+recent.map(line).join(''):''}
+  </div>`,'wide greenDialog');
 }
 function dialog(title,body,cls='') {
   modal.className=cls;
@@ -244,23 +347,35 @@ function details(e) {
   const info=(key,value)=>value?`<dt>${key}</dt><dd>${esc(value)}</dd>`:'';
   const similar=group(e);
   const manual=e.source==='직접 등록';
-  dialog('이벤트 상세',`<div class="detail">
-    <div class="heading">${art(e)}<div><small>${esc(e.host)}</small><h3>${esc(e.title)}</h3></div>${bookmark(e)}</div>
+  const target=directLink(e)||e.url;
+  const steps=e.steps.split(/\s*→\s*|\n+/).map(s=>s.trim()).filter(Boolean);
+  const due=e.closed?'마감':e.days===0?'오늘 마감':e.days===null?'마감일 미정':'D-'+e.days;
+  dialog(!e.closed&&e.state==='open'&&target?'응모하기':'이벤트 상세',`<div class="detail">
+    <div class="entryHero">
+      <div class="heading"><div><small>${esc(e.host)}</small><h3>${esc(e.title)}</h3></div>${bookmark(e)}</div>
+      <div class="entryMeta"><b>${icon('clock',15)}${due}</b>${e.end?`<span>${byDate(e.end,true)} ${endTime(e)}</span>`:''}
+        ${e.winners?`<span>당첨 ${e.winners.toLocaleString()}명</span>`:''}</div>
+    </div>
+    ${entryPanel(e)}
     ${similar.length?`<section class="notice">주최사와 마감일, 인원이 같은 공지가 있습니다. 중복 응모 여부를 확인하세요.
     ${similar.map(s=>`<button data-action="detail" data-id="${s.id}">${esc(s.title)} · ${labels[s.state]} ${icon('right',14)}</button>`).join('')}</section>`:''}
-    <dl>${info('마감일',byDate(e.end,true)+' '+endTime(e))}${info('발표일',byDate(e.announcement,true))}${info('참여 방식',e.platform+' · '+e.method)}
-    ${info('당첨 인원',e.winners?e.winners.toLocaleString()+'명':'미정')}${info('경품',e.prize)}${info('참여 방법',e.steps)}${info('공지 내용',e.details)}${info('발표 안내',e.result!==e.announcement?e.result:'')}
-    ${info('출처',e.source+(e.url?' · '+new URL(e.url).hostname:''))}${info('응모 기록',e.applied?byDate(e.applied.slice(0,10),true)+' '+e.applied.slice(11,16):'')}</dl>
+    ${steps.length?`<section class="entrySteps"><h3>응모 방법</h3><ol>${steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></section>`:''}
+    <dl>${info('경품',e.prize)}${info('참여 방식',e.platform+' · '+e.method)}${info('발표일',byDate(e.announcement,true))}
+    ${info('공지 내용',e.details)}${info('발표 안내',e.result!==e.announcement?e.result:'')}
+    <dt>출처</dt><dd>${e.url?external(e.url,e.source+' · '+new URL(e.url).hostname):esc(e.source)}</dd>
+    ${info('응모 기록',e.applied?byDate(e.applied.slice(0,10),true)+' '+e.applied.slice(11,16):'')}</dl>
+    ${checklist(e)}
     <form class="form" id="record" data-id="${e.id}"><label>응모 상태<select name="state">${opts(Object.entries(labels),e.state)}</select></label>
     <label>개인 메모<textarea name="memo" maxlength="2000" rows="2" placeholder="응모 계정, 수령 여부 등을 메모하세요.">${esc(e.memo)}</textarea></label>
-    <div class="bottom">${link(e,'outline','원문 열기')}<button class="primary">기록 저장</button></div></form>
-    ${manual?`<div class="modify"><button data-action="edit" data-id="${e.id}">이벤트 수정</button><button class="alert" data-id="${e.id}" data-action="delete">삭제</button></div>`:''}</div>`,'wide');
+    <div class="bottom"><button class="outline" type="button" data-action="close">닫기</button><button class="primary">기록 저장</button></div></form>
+    ${manual?`<div class="modify"><button data-action="edit" data-id="${e.id}">이벤트 수정</button><button class="alert" data-id="${e.id}" data-action="delete">삭제</button></div>`:''}</div>`,'wide greenDialog');
 }
 function edit(e={}) {
   function input(key,label,placeholder='',type='text',extra='') {
     return `<label>${label}<input name="${key}" value="${esc(e[key])}" placeholder="${placeholder}" type="${type}" ${extra}></label>`;
   }
   dialog(e.id?'이벤트 수정':'이벤트 추가',`<form class="form" id="edit" data-id="${e.id||''}">
+    ${!e.id&&!e.url?'<button type="button" data-social="link" class="outline">SNS 게시물에서 추가</button>':''}
     ${input('title','이벤트명 *','예: 연말 만족도 조사','text','required maxlength="200"')}
     ${input('url','원문 링크','https://','url','maxlength="2048"')}
     <div class="two">${input('host','주최사','기관 또는 브랜드')}${input('platform','참여 사이트','웹사이트, 인스타그램 등')}</div>
@@ -273,13 +388,17 @@ function edit(e={}) {
 }
 async function settings() {
   dialog('설정 및 데이터',`<div class="settings"><h3>공개 이벤트 수집</h3>
-    <p>대시보드를 열 때 마지막 수집 후 6시간이 지나면 갱신합니다. 수동 새로고침은 1분 간격으로 가능합니다.</p>
+    <p>${data.status.scheduled?'최근 예약 실행 · '+collectedAt(data.status.scheduled)+'<br>':'아직 예약 실행 기록이 없습니다.<br>'}Windows 예약 작업은 로그인할 때와 매시 5분에 실행됩니다. 화면을 열 때도 마지막 시도에서 1시간이 지난 사이트를 갱신합니다.</p>
+    <button class="outline" data-action="alerts">${icon('bell',16)}알림함 열기</button>
+    <p>신규 이벤트는 이 대시보드에서만 알려드려요. 수동 수집은 사이트별 1분 간격으로 가능합니다.</p>
     ${data.feeds.map(f=>`<div class="feed"><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.source)} ${icon('external',14)}</a><small>${f.fetched?f.fetched.slice(0,16).replace('T',' ')+' · '+f.size+'건':'수집 전'}</small></div>`).join('')}
+    <h3>SNS 연결</h3><p>${data.login?esc(data.login)+' 로그인 사용 중':'이 PC 전용'} · 예약 수집 계정 ${data.socialFeeds.length}개</p>
+    <button class="outline" data-social="setup">계정과 확장 프로그램 설정</button>
     <h3>로컬 AI 요약</h3><p id="model">Ollama 연결 확인 중…</p>
     <button class="aiSwitch" data-action="autoAI" role="switch" aria-checked="false">검색할 때 AI 자동 요약<span></span></button>
     <p>검색한 상위 공지 2건과 질문만 이 PC의 Qwen3에 보냅니다. 메모는 포함하지 않습니다. 응모와 발표 확인은 원문에서 직접 진행하세요.</p>
     <h3>내 데이터</h3><p>등록된 이벤트 ${data.events.length}건과 개인 기록은 이 PC의 SQLite 파일에 저장됩니다.</p>
-    <button class="outline" data-action="export">${icon('download')} 전체 기록 내보내기 (.json)</button></div>`);
+    <button class="outline" data-action="export">${icon('download')} 전체 기록 내보내기 (.json)</button></div>`,'greenDialog');
   syncAiSwitches();
   const model=await api('model');
   if($('#model'))$('#model').textContent=model.ready?'연결됨 · '+model.model:'Ollama에서 qwen3:4b를 실행하면 AI 요약을 사용할 수 있습니다.';
@@ -350,6 +469,22 @@ async function click(event) {
   const d=hit.dataset;
   const id=d.id||d.row, e=eventById(id);
   if(d.nav)go(d.nav);
+  else if(d.action==='resetLink')await saveDestination(btn.form,'');
+  else if(d.social)socialPanel(d.social);
+  else if(d.action==='logout'){await api('logout',{});history.replaceState(null,'','/');location.reload()}
+  else if(d.action==='watchResults'){
+    modal.close();go();ui.filter.watch='관심 키워드';ui.sort='newest';list();$('#listing').scrollIntoView();
+  }
+  else if(d.action==='alerts')alerts();
+  else if(d.action==='readAll'){
+    await api('read',{through:Number(d.through)});
+    await load();
+    if(modal.open&&$('.inbox'))alerts();
+  }
+  else if(d.action==='sites')sites();
+  else if(d.feed){
+    modal.close();go();ui.filter.source=d.feed;list();$('#listing').scrollIntoView();
+  }
   else if(d.stat)go(['won','entered'].includes(d.stat)?'history':'home',d.stat);
   else if(d.tab){ui.tab=d.tab;ui.page=1;list()}
   else if(d.query)await search(d.query);
@@ -364,7 +499,13 @@ async function click(event) {
     await mark(id,{saved:!e.saved});toast(e.saved?'보관함에서 뺐습니다.':'보관함에 담았습니다.');
   } else if(d.action==='done') {
     await mark(id,{state:'entered'});toast('응모 완료로 기록했습니다. 상세 화면에서 변경할 수 있습니다.');
-  } else if(d.action==='detail'||d.row)details(e);
+  } else if(d.action==='detail'||d.row){
+    details(e);
+    if(e.unread){
+      await api('read',{id});
+      await load();
+    }
+  }
   else if(d.action==='create')edit();
   else if(d.action==='edit')edit(e);
   else if(d.action==='close')modal.close();
@@ -381,10 +522,29 @@ async function click(event) {
     await api('delete',{id});modal.close();await load();toast('삭제했습니다.');
   }
 }
+async function saveDestination(form,url) {
+  const {id,end}=form.dataset;
+  await api('destination',{id,end,url});
+  await load();
+  // Updating only the button area keeps an unsaved memo and status untouched.
+  if(form.isConnected){
+    const panel=form.closest('.entryLink');
+    panel.outerHTML=entryPanel(eventById(id));
+    modal.querySelector('.entryLink a')?.focus();
+  }
+  toast(url?'바로가기를 저장했습니다.':'기본 링크로 복원했습니다.');
+}
 async function submit(form) {
   const fields=Object.fromEntries(new FormData(form));
   const id=form.dataset.id;
   if(form.id==='ask')await search($('#question').value.trim());
+  else if(form.id==='destination')await saveDestination(form,fields.url);
+  else if(form.id==='socialLink')edit(await api('clip',fields));
+  else if(form.id==='watch'){
+    const terms=fields.terms.split(',').map(s=>s.trim()).filter(Boolean);
+    await api('watch',{terms});await load();
+    socialPanel('watch','관심 키워드를 저장했습니다.');
+  }
   else if(form.id==='filters'){ui.filter=fields;ui.page=1;modal.close();list()}
   else if(form.id==='record'){
     await mark(id,fields);modal.close();toast('기록을 저장했습니다.');
@@ -411,14 +571,36 @@ modal.addEventListener('click',ev=>{
 });
 $('#keyword').addEventListener('input',()=>{ui.page=1;list()});
 $('#sort').addEventListener('change',e=>{ui.sort=e.target.value;ui.page=1;list()});
+async function checkUpdates(){
+  if(document.hidden||modal.open||ui.busy)return;
+  const last=data.status;
+  const current=await api('status');
+  if(modal.open||ui.busy||last!==data.status)return;
+  if(localDate()!==data.today||data.events.some(e=>!e.closed&&e.until&&Date.parse(e.until)<=Date.now())||
+    JSON.stringify(current)!==JSON.stringify(last)){
+    await load();
+    const added=data.status.latest-(last.latest||0);
+    if(added>0)toast(`새 이벤트 ${added}건이 도착했어요. 알림함에서 확인하세요.`);
+  }
+}
 async function start() {
   try { autoAI=localStorage.getItem('luckyDesk.autoAI')==='true' } catch { autoAI=false }
   syncAiSwitches();
   await load();
-  if(data.feeds.some(f=>!f.attempted||Date.now()-Date.parse(f.attempted)>=21600000))await refresh(true);
-  setInterval(()=>{
-    if(!document.hidden&&!modal.open&&(localDate()!==data.today||data.events.some(e=>!e.closed&&e.until&&Date.parse(e.until)<=Date.now())))load().catch(error);
-  },30000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!modal.open)load().catch(error)});
+  function openPanel(){
+    if(location.hash==='#sites')sites();
+    if(location.hash==='#alerts')alerts();
+    if(location.hash==='#sns')socialPanel();
+  }
+  openPanel();
+  window.addEventListener('hashchange',()=>{if(!modal.open)openPanel()});
+  modal.addEventListener('close',()=>{
+    if(['#sites','#alerts','#sns'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search);
+    checkUpdates().catch(error);
+  });
+  setInterval(()=>checkUpdates().catch(error),30000);
+  document.addEventListener('visibilitychange',()=>checkUpdates().catch(error));
+  if(pendingClip)await saveCapture();
+  if(data.feeds.some(f=>!data.socialFeeds.includes(f.source)&&(!f.attempted||Date.now()-Date.parse(f.attempted)>=3600000)))await refresh(true);
 }
 start().catch(error);

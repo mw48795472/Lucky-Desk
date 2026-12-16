@@ -7,8 +7,11 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from desk import Desk
+from signin import configured
+from collect import listing, SEOUL, TICKET
 import rag
 from server import Handler
 
@@ -51,6 +54,76 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.call("data")["events"][0]["memo"], "개인용 메모")
         self.call("delete", {"id": self.key})
         self.assertEqual(self.call("data")["events"], [])
+
+    def test_notification_api(self):
+        self.assertEqual(self.call("status")["unread"], 0)
+        item = listing(SEOUL, "1", "첫 행사", "2099-12-01", link="/missions/1")
+        self.server.db.update_feed(SEOUL, [dict(item, source=SEOUL)])
+        alert = self.call("data")["events"][0]
+        self.assertTrue(alert["unread"])
+        self.call("read", {"through": True}, status=400)
+        self.call("read", {"through": 1}, {"Origin": "https://example.org"}, 403)
+        self.assertEqual(self.call("status")["unread"], 1)
+        self.call("read", {"id": alert["id"]})
+        self.assertEqual(self.call("status")["unread"], 0)
+        self.call("read", {"through": alert["alert"]})
+        self.assertEqual(self.call("data")["events"][0]["state"], "open")
+
+    def test_ticket_destination_api(self):
+        item = listing(TICKET, "key", "퀴즈", "2099-12-01", link="/deal/123/")
+        self.server.db.update_feed(TICKET, [dict(item,source=TICKET)])
+        before = self.call("data")["events"][0]
+        data = dict(id=before["id"], end=before["end"], url="https://www.instagram.com/p/abcdef?igsh=track")
+        self.call("destination", data, {"Origin": "https://example.org"}, 403)
+        self.call("destination", dict(data, id=self.key), status=400)
+        for bad in [None, {}, "javascript:alert(0)", "http://example.org", "https://user@host.com/",
+                    "https://127.0.0.1/", "https://a.localhost/a", "https://www.freeticket.co.kr/deal/a/",
+                    "https://www.instagram.com/accounts/login/", "https://instagram.com/another/",
+                    "https://facebook.com/messages/a", "https://example.com/?token=test"]:
+            self.call("destination", dict(data, url=bad), status=400)
+        self.call("destination", data)
+        after = self.call("data")["events"][0]
+        self.assertEqual(after.pop("directUrl"), "https://www.instagram.com/p/abcdef")
+        self.assertEqual(after.pop("directKind"), "saved")
+        self.assertEqual(before, after)
+        self.call("destination", dict(data, url=""))
+        self.assertEqual(before, self.call("data")["events"][0])
+
+    def test_clip_preview_save_and_watch(self):
+        post = dict(url="https://instagram.com/p/abcdef/?igsh=test", text="공개 이벤트\n댓글로 참여하세요.")
+        draft = self.call("clip", post)
+        self.assertEqual(draft["platform"], "인스타그램")
+        self.assertEqual(draft["method"], "댓글")
+        self.assertEqual(len(self.call("data")["events"]), 1)
+        key = self.call("clip", dict(post, save=True))["id"]
+        self.call("clip", dict(post, url="https://www.instagram.com/p/abcdef", save=True), status=400)
+        self.call("clip", dict(post, save=True), headers={"Origin": "https://example.org"}, status=403)
+        self.call("watch", {"terms":["경기도","커피","커피"]})
+        self.call("watch", {"terms":["a"]*21}, status=400)
+        result = self.call("data")
+        self.assertEqual(result["watch"], ["경기도","커피"])
+        self.assertEqual(result["events"][0]["id"], key)
+        self.assertEqual(result["events"][0]["state"], "open")
+        self.assertEqual(result["status"]["unread"], 0)
+
+    def test_owner_login_protects_all_private_api_routes(self):
+        login = configured({"login":dict(provider="naver", enabled=True, client_id="application",
+                                         client_secret="secret", owner_id="abc")}, self.server.server_port)
+        self.server.login = login
+        self.call("data", status=401)
+        self.call("mark", {"id":self.key, "state":"won"}, status=401)
+        self.call("stop", {"app":"LuckyDesk"}, status=403)
+        url, flow = login.start()
+        state = parse_qs(urlsplit(url).query)["state"][0]
+        callback = login.callback + "?code=sample&state=" + state
+        with patch.object(login, "identity", return_value="abc"):
+            _, session = login.finish(callback, {"Cookie":flow.split(";")[0]})
+        headers = {"Cookie":session.split(";")[0]}
+        result = self.call("data", headers=headers)
+        self.assertEqual(result["login"],"네이버")
+        self.assertNotIn("secret", str(result))
+        self.call("logout",{},headers=headers)
+        self.call("data",headers=headers,status=401)
 
     def test_model_cache_and_changes(self):
         self.call("mark", {"id": self.key, "memo": "개인용 메모"})

@@ -7,6 +7,7 @@
   <title>Lucky Desk · 나의 경품 대시보드</title>
   <link rel="icon" href="/icon.svg">
   <link rel="stylesheet" href="/style.css">
+  <script src="/social.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -20,6 +21,7 @@
   </nav>
   <div class="actions">
     <button class="aiSwitch" data-action="autoAI" role="switch" aria-checked="false" title="검색할 때 이 PC의 Qwen3로 자동 요약">AI 자동 요약<span></span></button>
+    <button class="icon bell" data-action="alerts" aria-haspopup="dialog" aria-label="알림함" title="알림함"><i data-icon="bell"></i><span id="badge" hidden></span></button>
     <button class="icon" data-action="settings" aria-label="설정 및 데이터" title="설정 및 데이터"><i data-icon="settings"></i></button>
     <button class="primary" data-action="create"><i data-icon="plus"></i>이벤트 추가</button>
   </div>
@@ -27,7 +29,7 @@
 <main class="wrap">
   <section id="hero">
     <div class="rings"></div>
-    <img src="/lucky.png" alt="" class="bunny">
+    <img src="/usagi.png" alt="초록색 선물 상자에서 얼굴을 내민 우사기" class="bunny">
     <div class="intro">
       <h1>오늘의 행운을 찾아보세요</h1>
       <form id="ask">
@@ -49,7 +51,11 @@
   <section id="listing">
     <div class="titlebar">
       <div class="titles"><h2 id="listTitle">이벤트 목록</h2><span id="count"></span></div>
-      <button class="refresh" data-action="refresh" title="공개 목록 새로고침" aria-label="공개 목록 새로고침"><i data-icon="refresh"></i><span id="syncTime">목록 새로고침</span></button>
+      <div class="listLinks">
+        <button class="siteBtn" data-social="link" aria-haspopup="dialog">SNS 연결 <i data-icon="right"></i></button>
+        <button class="siteBtn" data-action="sites" aria-haspopup="dialog">응모 사이트 <i data-icon="right"></i></button>
+        <button class="refresh" data-action="refresh" title="공개 목록 새로고침" aria-label="공개 목록 새로고침"><i data-icon="refresh"></i><span id="syncTime">목록 새로고침</span></button>
+      </div>
     </div>
     <div id="warning" hidden></div>
     <div class="toolbar">

@@ -1,11 +1,12 @@
 """Run with python -m unittest. No network, Ollama or live database needed."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from collect import KST, HOUSE, TICKET, near_date, parse, download, SameSiteRedirect, SOURCES, Request
+from collect import CULTURE, DANAWA, SURVEY, SEOUL
 from desk import Desk, manual
 import rag
 
@@ -67,6 +68,41 @@ class TestDesk(unittest.TestCase):
         self.assertEqual(self.search("커피"), [])
         self.assertEqual(len(self.search("종료된 이벤트")), 1)
 
+    def test_only_explicit_entry_urls(self):
+        post = "https://www.instagram.com/p/sample"
+        def sync(extra):
+            html = TICKET_HTML.replace("</article>", extra + "</article>", 1)
+            self.db.update_feed(TICKET, parse(TICKET, html, DAY))
+            return self.search("커피")[0]
+        ad = '<a href="https://example.org/post">공유</a>'
+        official = f'<a href="{post}/?igsh=abc">공식 페이지에서 참여 <span>↗</span></a>'
+        self.assertNotIn("directUrl", sync(ad + '<button data-go="123">공식 페이지에서 참여</button>'))
+        self.assertNotIn("directUrl", sync(official + '<a href="https://example.org/other">응모하기</a>'))
+        self.assertNotIn("directUrl", sync(official.replace("href", 'data-go-for="announce" href')))
+        event = sync(ad + official)
+        self.assertEqual(event["directUrl"], post)
+        self.assertTrue(event["url"].endswith("/deal/123/"))
+        entry = dict(id=event["id"], end=event["end"], url="https://facebook.com/brand/posts/123?fbclid=test")
+        self.db.set_destination(entry)
+        self.db = Desk(self.db.path)
+        self.assertEqual(sync(official)["directUrl"], "https://facebook.com/brand/posts/123")
+        self.db.set_destination(dict(entry, url=""))
+        self.assertEqual(sync(official)["directUrl"],post)
+        self.db.set_destination(entry)
+        self.ticket[0].update(end="2026-12-17", until="")
+        self.db.update_feed(TICKET, self.ticket)
+        self.assertNotIn("directUrl", self.search("커피")[0])
+        with self.assertRaises(ValueError):
+            self.db.set_destination(entry)
+
+    def test_checked_post_is_specific_to_one_deal(self):
+        key = self.search("커피")[0]["id"]
+        with patch("destinations.CHECKED", {(key, "2026-12-16"): "https://www.instagram.com/p/sample/"}):
+            self.assertEqual(self.search("커피")[0]["directKind"], "checked")
+            self.assertNotIn("directUrl", self.search("과학관")[0])
+            self.time.return_value = datetime(2026, 12, 17, tzinfo=KST)
+            self.assertNotIn("directUrl", self.search("종료된 이벤트")[0])
+
     def test_redirects_and_robots(self):
         request = Request(SOURCES[HOUSE])
         handler = SameSiteRedirect()
@@ -121,13 +157,88 @@ class TestDesk(unittest.TestCase):
 
     def test_refresh_partial_failure(self):
         self.time.return_value = datetime(2026, 12, 17, tzinfo=KST)
-        with patch("desk.download", side_effect=[OSError("offline"), self.house]) as get:
+        replies = [OSError("offline"), self.house] + [[] for _ in list(SOURCES)[2:]]
+        with patch("desk.download", side_effect=replies) as get:
+            result = self.db.refresh()
             self.db.refresh()
-            self.db.refresh()
-            self.assertEqual(get.call_count, 2)
+            self.assertEqual(get.call_count, len(SOURCES))
+            self.assertEqual(result["failed"], [TICKET])
         self.assertTrue(self.db.feeds()[0]["error"])
         self.assertFalse(self.db.feeds()[1]["error"])
         self.assertEqual(len(self.db.events()), 2)
+
+    def test_hourly_collection_and_lease(self):
+        other = Desk(self.db.path)
+        with self.db.collecting():
+            with self.assertRaises(ValueError):
+                other.refresh(scheduled=True)
+        with patch("desk.download", return_value=[]) as get:
+            other.refresh(scheduled=True)
+            self.assertEqual(get.call_count, len(SOURCES)-2)
+            self.assertTrue(self.db.status()["scheduled"])
+            self.time.return_value += timedelta(minutes=59)
+            self.db.refresh(auto=True)
+            self.assertEqual(get.call_count, len(SOURCES)-2)
+            self.time.return_value += timedelta(minutes=1)
+            self.db.refresh(auto=True)
+            self.assertEqual(get.call_count, 2*len(SOURCES)-2)
+
+    def test_alerts_survive_restart_without_renotifying(self):
+        self.assertEqual(self.db.status()["unread"], 2)
+        latest = self.db.status()["latest"]
+        self.db.read_one(self.db.events()[0]["id"])
+        self.assertEqual(Desk(self.db.path).status()["unread"], 1)
+        new = dict(self.house[0], key="new")
+        expired = dict(self.house[0], key="past", end="2026-12-15")
+        self.assertEqual(self.db.update_feed(HOUSE, [new, new, expired]), 1)
+        self.db.read_alerts(latest)
+        self.assertEqual(self.db.update_feed(HOUSE, [dict(self.house[0], title="변경")]), 0)
+        self.assertEqual(self.db.status()["unread"], 1)
+        self.assertEqual(sum(e["unread"] for e in self.db.events()), 1)
+        self.db.write_manual({"title": "직접 등록", "method": "기타"})
+        self.assertEqual(self.db.status()["latest"], latest+1)
+
+    def test_no_notifications_for_existing_records_after_upgrade(self):
+        with self.db.connect() as db:
+            db.execute("DROP TABLE alerts")
+            db.execute("DROP TABLE collector")
+        upgraded = Desk(self.db.path)
+        upgraded.update_feed(TICKET, self.ticket)
+        self.assertFalse(upgraded.status()["unread"])
+        self.assertEqual(len(upgraded.events()), 2)
+
+    def test_more_sources(self):
+        danawa = """<tr><td>진행중</td><td>제조사</td><td>퀴즈</td>
+        <td><a href="/test_261216">제품 찾기<span> (새 창)</span></a></td>
+        <td>2026.12.16<!-- -->~<!-- -->2026.12.22</td><td>2026.12.23</td></tr>"""
+        item, = parse(DANAWA, danawa, DAY)
+        self.assertEqual(item["end"], "2026-12-22")
+        self.assertEqual(item["title"], "제품 찾기")
+        self.assertEqual(item["announcement"], "2026-12-23")
+        self.assertEqual(item["method"], "퀴즈")
+        with self.assertRaises(ValueError):
+            parse(DANAWA, danawa.replace("/test_261216", "//example.org"), DAY)
+        concert = """<a class="strings__title">공연 &lt;겨울&gt;</a>
+        <dt>이벤트 기간</dt><dd>2026-12-16~2027-01-03</dd>
+        <dt>당첨자 발표</dt><dd>2027-01-04</dd>
+        <button onclick="fnGetAplyPage('135', this);">응모하기</button>"""
+        item, = parse(CULTURE, concert, DAY)
+        self.assertEqual((item["key"], item["end"], item["title"]), ("135", "2027-01-03", "공연 <겨울>"))
+        survey = """<div class="onvy_tit">패널 조사</div><div class="period">2026.12.10 ~ 2026.12.22</div>
+        <th>참여혜택</th><td>1,000명 추첨</td><div onclick="f_qestnopen('onvy',0, 35, 'ING','')">참여하기</div>"""
+        item, = parse(SURVEY, survey, DAY)
+        self.assertEqual(item["winners"], 1000)
+        self.assertEqual(item["method"], "설문")
+        mission = """<a href="/missions/123" class="goEventDetail"><img alt="인증 행사">
+        <p class="tit ellipsis_60">시민 참여</p><p class="date">2026.12.01. ~ 2026.12.31.</p>
+        <span class="flag_md event">진행중</span></a>"""
+        item, = parse(SEOUL, mission, DAY)
+        self.assertEqual(item["url"], "https://mediahub.seoul.go.kr/missions/123")
+        self.assertEqual(item["method"], "인증")
+        self.assertEqual(parse(SEOUL, mission.replace("진행중","완료").replace("flag_md event","flag_md closed"), DAY), [])
+        for source in SOURCES:
+            with self.assertRaises(ValueError):
+                parse(source, "<html>알 수 없는 페이지</html>", DAY)
 
     def test_generated_answer_citations(self):
         hits = self.search("설문")
