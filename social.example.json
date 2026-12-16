@@ -1,0 +1,31 @@
+{
+  "login": {
+    "enabled": false,
+    "provider": "naver",
+    "client_id": "",
+    "client_secret": "",
+    "owner_id": ""
+  },
+  "feeds": [
+    {
+      "enabled": false,
+      "provider": "instagram",
+      "ig_user_id": "",
+      "account": "",
+      "token": ""
+    },
+    {
+      "enabled": false,
+      "provider": "facebook",
+      "account": "",
+      "token": ""
+    },
+    {
+      "enabled": false,
+      "provider": "x",
+      "account": "",
+      "token": "",
+      "allow_paid": false
+    }
+  ]
+}

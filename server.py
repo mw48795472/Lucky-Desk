@@ -1,0 +1,259 @@
+"""Single user loopback web application. Start with python server.py --open."""
+import argparse
+from html import escape
+from http.client import HTTPException, HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import threading
+import webbrowser
+from urllib.parse import urlsplit
+
+from collect import METHODS, now
+from desk import Desk, encode
+import rag
+import signin
+import social
+
+ROOT = Path(__file__).resolve().parent
+TYPES = {"/": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
+         "/style.css": "text/css; charset=utf-8", "/icon.svg": "image/svg+xml",
+         "/lucky.png": "image/png", "/usagi.png": "image/png",
+         "/social.js": "text/javascript; charset=utf-8"}
+HTML = "text/html; charset=utf-8"
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def respond(self, content, status=200, mime="application/json; charset=utf-8", *, cookie=None, location=None):
+        if not isinstance(content, bytes):
+            content = encode(content).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(content)))
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        if location:
+            self.send_header("Location", location)
+        self.send_header("Cache-Control", "private, max-age=86400" if mime == "image/png" else "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; "
+                         "form-action 'self'; frame-ancestors 'none'; img-src 'self' data:")
+        self.end_headers()
+        try:
+            self.wfile.write(content)
+        except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+            pass
+
+    def allowed(self):
+        host = self.headers.get("Host")
+        if host not in {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}:
+            return False
+        login = getattr(self.server, "login", None)
+        if self.command == "GET" and (self.path == "/" or
+                (login and self.path.partition("?")[0] == login.callback)):
+            return True
+        return (self.headers.get("Origin", "http://" + host) == "http://" + host
+                and self.headers.get("Sec-Fetch-Site") in (None, "none", "same-origin"))
+
+    def login_page(self, login, message=""):
+        page = f"""<!doctype html><html lang="ko"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Lucky Desk 로그인</title><link rel="stylesheet" href="/style.css">
+        <main class="signIn"><img src="/icon.svg" alt="" width="48"><h1>Lucky Desk</h1>
+        <p>{escape(message or "등록한 계정으로 로그인해 주세요.")}</p>
+        <a class="primary" href="/oauth/start">{login.name} 로그인</a></main></html>"""
+        return self.respond(page.encode(), mime=HTML)
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.respond({}, 403)
+        login = getattr(self.server, "login", None)
+        if login:
+            if self.headers["Host"] != urlsplit(login.origin).netloc:
+                if self.path == "/":
+                    return self.respond(b"", 303, location=login.origin + "/")
+                return self.respond({}, 403)
+            if self.path == "/oauth/start":
+                location, cookie = login.start()
+                return self.respond(b"", 303, cookie=cookie, location=location)
+            if self.path.partition("?")[0] == login.callback:
+                try:
+                    ident, cookie = login.finish(self.path, self.headers)
+                except Exception:
+                    return self.login_page(login, "로그인을 완료하지 못했어요. 계정과 앱 설정을 확인하세요.")
+                if ident:
+                    return self.login_page(login, f"본인 ID {ident} 를 social.json의 owner_id에 지정하고 서버를 다시 시작하세요.")
+                return self.respond(b"", 303, location="/", cookie=cookie)
+            if self.path == "/" and not login.authorized(self.headers):
+                return self.login_page(login)
+            if self.path not in TYPES and self.path != "/api/health" and not login.authorized(self.headers):
+                return self.respond({"error": "로그인이 필요합니다."}, 401)
+        if self.path in TYPES:
+            file = ROOT / "static" / ("index.html" if self.path == "/" else self.path[1:])
+            return self.respond(file.read_bytes(), mime=TYPES[self.path])
+        if self.path == "/api/health":
+            return self.respond({"app": "LuckyDesk"})
+        if self.path == "/api/status":
+            return self.respond(self.server.db.status())
+        if self.path == "/api/data":
+            db = self.server.db
+            return self.respond(dict(status=db.status(), events=db.events(), feeds=db.feeds(),
+                                     watch=db.watchlist(), socialFeeds=list(db.social_feeds),
+                                     socialError=db.social_error, login=login.name if login else "",
+                                     today=now().date().isoformat(), methods=METHODS))
+        if self.path == "/connect":
+            guide = escape((ROOT / "SOCIAL.md").read_text(encoding="utf-8"))
+            page = ('<!doctype html><html lang="ko"><meta charset="utf-8">'
+                    '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                    '<title>Lucky Desk · SNS 설정 안내</title><link rel="stylesheet" href="/style.css">'
+                    '<main class="guide"><a href="/#sns">← SNS 연결</a>')
+            for line in guide.splitlines():
+                if line.startswith("# "):
+                    page += f"<h1>{line[2:]}</h1>"
+                elif line.startswith("## "):
+                    page += f"<h2>{line[3:]}</h2>"
+                elif line.strip().startswith("https://"):
+                    page += f'<a href="{line.strip()}" target="_blank" rel="noopener noreferrer">{line.strip()}</a>'
+                elif line:
+                    page += f"<p>{line}</p>"
+            return self.respond((page + "</main></html>").encode(), mime=HTML)
+        if self.path == "/api/model":
+            return self.respond(dict(model=rag.MODEL, ready=rag.ready()))
+        return self.respond({}, 404)
+
+    def do_POST(self):
+        if not self.allowed() or self.headers.get_content_type() != "application/json":
+            return self.respond({}, 403)
+        login = getattr(self.server, "login", None)
+        if login:
+            if self.path == "/api/stop":
+                if self.headers.get("X-Lucky-Stop") != login.stop_key:
+                    return self.respond({}, 403)
+            elif self.headers["Host"] != urlsplit(login.origin).netloc or not login.authorized(self.headers):
+                return self.respond({"error": "로그인이 필요합니다."}, 401)
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 100000:
+                return self.respond({}, 413)
+            fields = json.loads(self.rfile.read(size))
+            if not isinstance(fields, dict) or not isinstance(fields.get("id", ""), str):
+                raise ValueError("잘못된 요청입니다.")
+            db = self.server.db
+            if self.path == "/api/logout" and login:
+                return self.respond({"ok": True}, cookie=login.logout(self.headers))
+            if self.path == "/api/clip":
+                item = social.clip(fields)
+                if fields.get("save") is True:
+                    return self.respond({"id": db.write_manual(item)})
+                return self.respond(item)
+            if self.path == "/api/watch":
+                db.set_watchlist(fields.get("terms"))
+                return self.respond({"ok": True})
+            if self.path == "/api/stop":
+                if fields.get("app") != "LuckyDesk":
+                    return self.respond({}, 403)
+                if self.server.answers.lock.locked() or db.lock.locked():
+                    return self.respond({"error": "수집 또는 AI 요약이 끝나면 다시 종료하세요."}, 409)
+                self.respond({"ok": True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+            if self.path == "/api/refresh":
+                return self.respond({"ok": True, **db.refresh(auto=fields.get("auto") is True)})
+            elif self.path == "/api/read":
+                if fields.get("id"):
+                    db.read_one(fields["id"])
+                else:
+                    db.read_alerts(fields.get("through"))
+            elif self.path == "/api/save":
+                return self.respond({"id": db.write_manual(fields)})
+            elif self.path == "/api/destination":
+                db.set_destination(fields)
+            elif self.path == "/api/mark":
+                db.mark(fields)
+            elif self.path == "/api/delete":
+                db.remove(fields.get("id"))
+            elif self.path in ("/api/search", "/api/answer"):
+                q = fields.get("question", "")
+                if not isinstance(q, str) or not 1 <= len(q.strip()) <= 300:
+                    raise ValueError("300자 이내의 질문을 입력하세요.")
+                q = q.strip()
+                matches = rag.retrieve(q, db.events())
+                if self.path == "/api/search":
+                    return self.respond(dict(ids=[e["id"] for e in matches]))
+                return self.respond(self.server.answers.generate(q, matches))
+            else:
+                return self.respond({}, 404)
+            return self.respond({"ok": True})
+        except ValueError as e:
+            return self.respond({"error": str(e)}, 400)
+        except Exception as e:
+            print("Request failed:", type(e).__name__)
+            return self.respond({"error": "처리하지 못했습니다. 잠시 후 다시 시도하세요."}, 500)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--open", action="store_true", help="Open the dashboard in the browser")
+    parser.add_argument("--stop", action="store_true", help="Stop the running LuckyDesk server")
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    control = ROOT / "runtime" / f"stop-{args.port}.key"
+    url = f"http://127.0.0.1:{args.port}/"
+    if args.stop:
+        conn = HTTPConnection("127.0.0.1", args.port, timeout=5)
+        try:
+            conn.request("GET", "/api/health")
+            if json.loads(conn.getresponse().read(1024)).get("app") != "LuckyDesk":
+                raise SystemExit("LuckyDesk is not running.")
+            headers = {"Content-Type": "application/json"}
+            if control.exists():
+                headers["X-Lucky-Stop"] = control.read_text(encoding="ascii")
+            conn.request("POST", "/api/stop", '{"app":"LuckyDesk"}', headers)
+            result = json.loads(conn.getresponse().read(1024))
+            if not result.get("ok"):
+                raise SystemExit(result.get("error", "Could not stop LuckyDesk."))
+        except (OSError, HTTPException, ValueError):
+            raise SystemExit("LuckyDesk is not running.") from None
+        finally:
+            conn.close()
+        return
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError:
+        conn = HTTPConnection("127.0.0.1", args.port, timeout=2)
+        try:
+            conn.request("GET", "/api/health")
+            if json.loads(conn.getresponse().read(1024)).get("app") != "LuckyDesk":
+                raise ValueError()
+        except Exception:
+            raise SystemExit("Port is in use. Try python server.py --open --port 8766") from None
+        finally:
+            conn.close()
+        if args.open:
+            webbrowser.open(url)
+        return
+    server.db = Desk()
+    server.login = signin.configured(social.settings(), args.port)
+    if server.login:
+        control.write_text(server.login.stop_key, encoding="ascii")
+    server.answers = rag.LocalAnswers()
+    print("LuckyDesk  " + url + "   |   Ctrl+C to stop", flush=True)
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        if server.login:
+            control.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()
