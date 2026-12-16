@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from collect import KST, HOUSE, TICKET, near_date, parse, download, SameSiteRedirect, SOURCES, Request
-from collect import CULTURE, DANAWA, SURVEY, SEOUL
+from collect import CULTURE, DANAWA, SURVEY, SEOUL, LISTINGS, next_listing
 from desk import Desk, manual
 import rag
 
@@ -115,6 +115,79 @@ class TestDesk(unittest.TestCase):
             with self.assertRaises(ValueError):
                 download(HOUSE)
             self.assertEqual(fetch.call_count, 1)
+
+    def test_bounded_crawl_deduplicates_pinned_rows(self):
+        pages = []
+        for n in range(1, 12):
+            link = f'<a href="/sites/index.php?p=1&amp;page={n+1}">다음</a>'
+            pages.append(HOUSE_HTML + HOUSE_HTML.replace("112", str(200 + n)) + link)
+        with patch("collect.fetch", side_effect=["", *pages]) as get, patch("collect.time.sleep"):
+            items = download(HOUSE)
+        self.assertEqual((items.pages, items.warning, len(items)), (10, "", 11))
+        self.assertEqual(get.call_count, 11)  # robots.txt once
+        self.assertEqual(get.call_args.args[0], SOURCES[HOUSE]+"index.php?p=1&page=10")
+        self.assertEqual([r["key"] for r in items].count("112"), 1)
+
+    def test_repeated_page_and_disallowed_continuation(self):
+        first = HOUSE_HTML + '<a href="/sites/index.php?p=1&page=2">2</a>'
+        second = first.replace("page=2", "page=3")
+        with patch("collect.fetch", side_effect=["", first, second]), patch("collect.time.sleep"):
+            items = download(HOUSE)
+        self.assertEqual((items.pages, len(items)), (2, 1))
+        with patch("collect.fetch", side_effect=["User-agent: *\nDisallow: /sites/index.php", first]):
+            items = download(HOUSE)
+        self.assertEqual((items.pages, len(items)), (1, 1))
+        self.assertIn("제한", items.warning)
+        self.assertIsNone(next_listing(HOUSE, '<a href="https://other.test/sites/index.php?p=1&page=2">', 2))
+        self.assertIsNone(next_listing(TICKET, '<a href="/go/next?page=2">', 2))
+        self.assertEqual(next_listing(DANAWA, '<button aria-label="페이지 2">', 2),
+                         SOURCES[DANAWA] + "?page=2")
+        self.assertEqual(next_listing(SEOUL, 'onClick="goList(2);"', 2),
+                         LISTINGS[SEOUL] + "?search_pageNo=2")
+
+    def test_culture_dialog_uses_actual_listing_page(self):
+        row = """<a class="strings__title">공연</a><dt>이벤트 기간</dt><dd>2026.12.01 ~ 2027.01.01</dd>
+                 <button onclick="fnGetAplyPage('123')">응모</button>"""
+        first = row + '<a href="javascript:fnSearch(2)">2</a>'
+        with patch("collect.fetch", side_effect=["", first, row.replace('123','124')]), patch("collect.time.sleep"):
+            items = download(CULTURE)
+        self.assertEqual(items.pages, 2)
+        self.assertTrue(items[1]["url"].startswith(SOURCES[CULTURE]+"&pageIndex=2#:~:text="))
+
+    def test_partial_pages_update_once_and_preserve_personal_state(self):
+        key = self.search("과학관")[0]["id"]
+        self.db.mark(dict(id=key, state="entered", saved=True, memo="유지"))
+        latest = self.db.status()["latest"]
+        first = HOUSE_HTML.replace("12.17 (D-1)", "01.17") + '<a href="/sites/index.php?p=1&page=2">2</a>'
+        with patch("collect.fetch", side_effect=["", first, OSError()]), patch("collect.time.sleep"), \
+                patch("collect.now", return_value=STAMP):
+            items = download(HOUSE)
+        self.time.return_value += timedelta(hours=1)
+        with patch("desk.download", side_effect=lambda source: items if source == HOUSE else []):
+            result = self.db.refresh(scheduled=True)
+        self.assertEqual(result["partial"], [HOUSE])
+        self.assertEqual((result["updated"][HOUSE], result["changes"][HOUSE]), (1, 0))
+        feed = next(f for f in self.db.feeds() if f["source"] == HOUSE)
+        self.assertEqual((feed["pages"], feed["updated"]), (1, 1))
+        self.assertIn("2페이지", feed["error"])
+        self.db.update_feed(HOUSE, list(items))
+        feed = next(f for f in self.db.feeds() if f["source"] == HOUSE)
+        self.assertEqual((feed["updated"], feed["error"]), (0, ""))
+        self.assertEqual(self.db.status()["latest"], latest)
+        event = self.search("과학관")[0]
+        self.assertEqual((event["state"], event["saved"], event["memo"], event["end"]),
+                         ("entered", True, "유지", "2027-01-17"))
+
+    def test_deadline_year_and_rolling_window(self):
+        for days in (90, 91):
+            end = (DAY + timedelta(days=days)).isoformat()
+            self.db.write_manual(dict(title=f"신년 {days}", method="기타", end=end))
+        self.db.write_manual(dict(title="2027년 행사", method="기타"))
+        for q in ["27년도 꺼는 없어?", "2027년 마감", "내년 마감"]:
+            self.assertEqual([e["title"] for e in self.search(q)], ["신년 90", "신년 91"])
+        self.assertEqual({e["source"] for e in self.search("2027년 발표")}, {TICKET, HOUSE})
+        for q in ["향후 90일 이내 마감", "오늘부터 90일 안에 마감"]:
+            self.assertEqual([e["days"] for e in self.search(q)], [0, 1, 90])
 
     def test_search_and_hard_constraints(self):
         for q in ["이번 주 마감하는 커피 쿠폰 이벤트 찾아줘", "100명 이상 뽑는 이벤트", "SNS 없이 참여",

@@ -66,6 +66,16 @@ def facets(question, events, today):
         consume("마감된|종료된", lambda e: e["closed"])
     elif target == "end" and (not rules or "마감" in question):
         rules.append(lambda e: not e["closed"])
+    # Date filters operate on the actual deadline or announcement, never on title text.
+    year = re.search(r"(?<!\d)(?:20)?(\d{2})\s*년도?(?![간생])|내년", q)
+    if year:
+        y = 2000 + int(year[1]) if year[1] else today.year + 1
+        consume(re.escape(year[0]), lambda e: e[target].startswith(f"{y}-"))
+        q = re.sub(r"(?:거|꺼|것)(?:는|은)?\s*없(?:어|나요|니)", " ", q)
+    window = re.search(r"(?:오늘부터\s*|향후\s*)?(?<!\d)(\d{1,3})\s*일\s*(?:이내|안에)", q)
+    if window:
+        last = (today + timedelta(days=int(window[1]))).isoformat()
+        consume(re.escape(window[0]), lambda e: today.isoformat() <= e[target] <= last)
     consume("오늘|금일", lambda e: e[target] == today.isoformat())
     consume("내일", lambda e: e[target] == (today + timedelta(days=1)).isoformat())
     consume(r"이번\s*주", lambda e: today.isoformat() <= e[target] <=

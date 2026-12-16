@@ -62,9 +62,14 @@ async function api(path, body) {
 function error(e) {toast(e.message==='Failed to fetch'?'로컬 서버 연결을 확인하세요.':e.message)}
 function group(e) {return data.events.filter(other=>other.group===e.group&&e.id!==other.id)}
 function endTime(e) {return e.until && !e.until.includes('T00:00:00') ? e.until.slice(11,16) : ''}
+const dueWithin = (e,days)=>!e.closed&&e.days!==null&&e.days>=0&&e.days<=days;
+const dateScopes={
+  '90days':{label:'90일 이내',matches:e=>dueWithin(e,90)},
+  '2027':{label:'2027년',matches:e=>!e.closed&&e.end?.startsWith('2027-')}
+};
 function deadline(e) {
   const value=e.closed?'마감':e.days===null?'미정':e.days===0?'오늘 마감':'D-'+e.days;
-  return `<div class="deadline ${e.closed?'closed':e.days!==null&&e.days<=2?'urgent':''}"><b>${value}</b><small>${e.end?mmdd(e.end):''} ${endTime(e)}</small></div>`;
+  return `<div class="deadline ${e.closed?'closed':e.days!==null&&e.days<=2?'urgent':''}"><b>${value}</b><small>${e.end?byDate(e.end,e.end.slice(0,4)!==data.today.slice(0,4)):''} ${endTime(e)}</small></div>`;
 }
 function art(e) {
   const s=(e.title+' '+e.prize).toLowerCase();
@@ -189,7 +194,8 @@ function tabs() {
   if(ui.query) return [['all','검색 결과'],['new','미응모'],['saved','보관함']];
   if(ui.view==='mine') return [['all','전체'],['saved','보관함'],['entered','응모 내역']];
   if(ui.view==='calendar') return [['all','전체'],['end','마감일'],['announcement','발표일']];
-  return [['active','진행 중'],['today','오늘 마감'],['new','미응모'],['manual','직접 등록'],['closed','마감']];
+  return [['active','진행 중'],['today','오늘 마감'],['90days',dateScopes['90days'].label],['2027',dateScopes['2027'].label],
+    ['new','미응모'],['manual','직접 등록'],['closed','마감']];
 }
 function filtered() {
   let rows=ui.query ? ui.query.ids.map(eventById).filter(Boolean) : [...data.events];
@@ -199,12 +205,12 @@ function filtered() {
   const rules={active:e=>!e.closed,today:e=>e.days===0&&!e.closed,new:e=>!e.closed&&e.state==='open',
     saved:e=>e.saved,manual:e=>e.source==='직접 등록',closed:e=>e.closed,pending:e=>e.state==='entered',
     won:e=>e.state==='won',lost:e=>e.state==='lost'};
-  const rule=rules[ui.view==='mine'?ui.mineStatus:ui.tab];
+  const rule=dateScopes[ui.tab]?.matches||rules[ui.view==='mine'?ui.mineStatus:ui.tab];
   if(rule) rows=rows.filter(rule);
   const {method,source,sns,winners,time}=ui.filter;
   const term=$('#keyword').value.trim().toLowerCase().replaceAll(' ','');
   rows=rows.filter(e=>(!method||method===e.method)&&(!source||source===e.source)&&(!sns||e.sns===(sns==='yes'))&&
-    (!winners||e.winners>=Number(winners))&&(!time||(!e.closed&&e.days!==null&&e.days<=Number(time)))&&
+    (!winners||e.winners>=Number(winners))&&(!time||dueWithin(e,Number(time)))&&
     (!term||[e.host,e.title,e.steps,e.prize,e.source,e.platform,e.details,e.memo].join(' ').toLowerCase().replaceAll(' ','').includes(term)));
   const when = e=>(e.end||'9999')+'T'+(endTime(e)||'23:59');
   if(ui.sort==='end') {
@@ -231,13 +237,14 @@ function list() {
   ui.page=Math.max(1,Math.min(ui.page,pages));
   const start=(ui.page-1)*pageSize;
   const names={home:ui.query?'검색 결과':'이벤트 목록',mine:'내 이벤트',calendar:mmdd(ui.day)+' 일정'};
-  $('#listTitle').textContent=names[ui.view];
+  $('#listTitle').textContent=dateScopes[ui.tab]?dateScopes[ui.tab].label+' 마감':names[ui.view];
   $('#count').textContent=items.length;
   const mine=ui.view==='mine';
   $('#mineFilter').hidden=!mine;
   if(mine) $('#mineStatus').innerHTML=opts(availableStates(ui.tab),ui.mineStatus);
   $('#tabs').innerHTML=tabs().map(([key,label])=>{
-    const count=mine?`<span class="scopeCount">${data.events.filter(mineScopes[key]).length}</span>`:'';
+    const scope=mine?mineScopes[key]:key==='2027'?dateScopes[key].matches:null;
+    const count=scope?`<span class="scopeCount">${data.events.filter(scope).length}</span>`:'';
     return `<button data-tab="${key}" aria-pressed="${key===ui.tab}">${label}${count}</button>`;
   }).join('');
   const sorts=[['end','마감 임박순'],['newest','최신 등록순'],['most','당첨 인원순'],['result','발표일순']];
@@ -296,18 +303,19 @@ function render() {
   $('.refresh').disabled=ui.busy;
   const errors=data.feeds.filter(f=>f.error);
   $('#warning').hidden=!errors.length&&!data.socialError;
-  $('#warning').textContent=[data.socialError,...errors.map(f=>f.source+' 수집 실패 · '+f.error)].filter(Boolean).join(' ');
+  $('#warning').textContent=[data.socialError,...errors.map(f=>f.source+' · '+f.error)].filter(Boolean).join(' ');
   counters();list();
 }
 function syncViewLink(){
   let hash='';
   if(ui.view==='agent') hash='#agent';
+  if(ui.view==='home'&&dateScopes[ui.tab]) hash='#'+ui.tab;
   if(ui.view==='mine'){
     hash='#mine';
     if(ui.tab!=='all'||ui.mineStatus) hash+='/'+ui.tab;
     if(ui.mineStatus) hash+='/'+ui.mineStatus;
   }
-  if(hash!==location.hash&&(hash||/^#(agent|mine|saved|history)(\/|$)/.test(location.hash))){
+  if(hash!==location.hash&&(hash||/^#(agent|mine|saved|history|90days|2027)(\/|$)/.test(location.hash))){
     history.replaceState(null,'',location.pathname+location.search+hash);
   }
 }
@@ -331,12 +339,14 @@ async function refresh(auto=false) {
   ui.busy=true;
   render();
   try {
-    const {changes,failed}=await api('refresh',{auto});
+    const {changes,failed,updated={},partial=[]}=await api('refresh',{auto});
     await load();
     const added=Object.values(changes).reduce((a,b)=>a+b,0);
     const count=Object.keys(changes).length;
-    if(!auto||added) toast(!count&&!failed.length?'최근에 수집했어요. 1분 후 다시 시도하세요.':
-      `${count}곳 수집 · 새 이벤트 ${added}건${failed.length?' · 실패 '+failed.length+'곳':''}`);
+    const changed=Object.values(updated).reduce((a,b)=>a+b,0);
+    if(!auto||added||changed) toast(!count&&!failed.length?'최근에 수집했어요. 1분 후 다시 시도하세요.':
+      `${count}곳 수집 · 신규 ${added}건 · 변경 ${changed}건`+
+      (partial.length?' · 일부 수집 '+partial.length+'곳':'')+(failed.length?' · 실패 '+failed.length+'곳':''));
   } finally {ui.busy=false;render()}
 }
 const collectedAt = stamp=>stamp?(stamp.startsWith(data.today)?'오늘':mmdd(stamp))+' '+stamp.slice(11,16):'수집 전';
@@ -373,7 +383,7 @@ function filters() {
     ${select('method','참여 방식',data.methods)}
     ${select('sns','소셜 미디어',[['no','SNS 없이 참여'],['yes','SNS 참여']])}
     ${select('winners','당첨 인원',['10','50','100','500'].map(v=>[v,v+'명 이상']))}
-    ${select('time','마감일',['1','3','7'].map(v=>[v,v+'일 이내 마감']))}
+    ${select('time','마감일',['1','3','7','30','90'].map(v=>[v,v+'일 이내 마감']))}
     <div class="bottom"><button class="outline" type="button" data-action="reset">초기화</button><button class="primary">필터 적용</button></div></form>`);
 }
 function details(e) {
@@ -424,8 +434,8 @@ async function settings() {
   dialog('설정 및 데이터',`<div class="settings"><h3>공개 이벤트 수집</h3>
     <p>${data.status.scheduled?'최근 예약 실행 · '+collectedAt(data.status.scheduled)+'<br>':'아직 예약 실행 기록이 없습니다.<br>'}Windows 예약 작업은 로그인할 때와 매시 5분에 실행됩니다. 화면을 열 때도 마지막 시도에서 1시간이 지난 사이트를 갱신합니다.</p>
     <button class="outline" data-action="alerts">${icon('bell',16)}알림함 열기</button>
-    <p>신규 이벤트는 이 대시보드에서만 알려드려요. 수동 수집은 사이트별 1분 간격으로 가능합니다.</p>
-    ${data.feeds.map(f=>`<div class="feed"><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.source)} ${icon('external',14)}</a><small>${f.fetched?f.fetched.slice(0,16).replace('T',' ')+' · '+f.size+'건':'수집 전'}</small></div>`).join('')}
+    <p>공개 목록을 사이트별로 최대 10페이지까지 확인해요. 새 공지만 알림함에 추가하고, 변경된 공지는 응모 기록을 유지하며 갱신해요. 수동 수집은 사이트별 1분 간격으로 가능합니다.</p>
+    ${data.feeds.map(f=>`<div class="feed"><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.source)} ${icon('external',14)}</a><small>${f.fetched?f.fetched.slice(0,16).replace('T',' ')+(f.pages?' · '+f.pages+'페이지':'')+' · '+f.size+'건'+(f.updated?' · 변경 '+f.updated+'건':''):'수집 전'}</small></div>`).join('')}
     <h3>SNS 연결</h3><p>${data.login?esc(data.login)+' 로그인 사용 중':'이 PC 전용'} · 예약 수집 계정 ${data.socialFeeds.length}개</p>
     <button class="outline" data-social="setup">계정과 확장 프로그램 설정</button>
     <h3>로컬 AI 요약</h3><p id="model">Ollama 연결 확인 중…</p>
@@ -645,7 +655,8 @@ async function start() {
       go('mine',tab,null,availableStates(tab).some(([key])=>key===status)?status:'');
     }
     if(page==='saved'||page==='history')go('mine',page==='saved'?'saved':'entered');
-    if(!page&&ui.view==='mine')go('home');
+    if(Object.hasOwn(dateScopes,page))go('home',page);
+    if(!page&&(ui.view==='mine'||dateScopes[ui.tab]))go('home');
     if(location.hash==='#agent')go('agent');
     if(location.hash==='#sites')sites();
     if(location.hash==='#alerts')alerts();

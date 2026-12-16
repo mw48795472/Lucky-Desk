@@ -110,6 +110,11 @@ class Desk:
             );
             """)
             db.executescript(event_agent.SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(feeds)")}
+            for name in ("pages", "updated"):
+                if name not in columns:
+                    db.execute(f"ALTER TABLE feeds ADD COLUMN {name} INTEGER DEFAULT 0")
 
     @contextmanager
     def connect(self):
@@ -188,7 +193,7 @@ class Desk:
     def update_feed(self, source, items):
         at = now()
         stamp = at.isoformat(timespec="seconds")
-        added = 0
+        added = updated = 0
         with self.connect() as db:
             for item in items:
                 key = sha256((source + ":" + item["key"]).encode()).hexdigest()[:24]
@@ -197,11 +202,15 @@ class Desk:
                 insert = db.execute("INSERT OR IGNORE INTO events(id,info,created) VALUES (?,?,?)",
                                     (key, info, stamp))
                 if not insert.rowcount:
-                    db.execute("UPDATE events SET info=? WHERE id=? AND info<>?", (info, key, info))
+                    updated += db.execute("UPDATE events SET info=? WHERE id=? AND info<>?",
+                                          (info, key, info)).rowcount
                 elif not expired(data, at):
                     db.execute("INSERT INTO alerts(event_id) VALUES(?)", (key,))
                     added += 1
-            db.execute("INSERT OR REPLACE INTO feeds VALUES(?,?,?,'',?)", (source, stamp, len(items), stamp))
+            db.execute("""INSERT OR REPLACE INTO feeds(source,fetched,size,error,attempted,pages,updated)
+                          VALUES(?,?,?,?,?,?,?)""",
+                       (source, stamp, len(items), getattr(items, "warning", ""), stamp,
+                        getattr(items, "pages", 0), updated))
         return added
 
     @contextmanager
@@ -248,13 +257,16 @@ class Desk:
                         db.execute("""INSERT INTO feeds(source,error,attempted) VALUES(?,?,?)
                             ON CONFLICT(source) DO UPDATE SET error=excluded.error, attempted=excluded.attempted""",
                                    (source, error, now().isoformat(timespec="seconds")))
+            collected = [f for f in self.feeds() if f["source"] in changes]
             stamp = now().isoformat(timespec="seconds")
             with self.connect() as db:
                 if changes or failed:
                     db.execute("UPDATE collector SET completed=?,added=?", (stamp, sum(changes.values())))
                 if scheduled:
                     db.execute("UPDATE collector SET scheduled=?", (stamp,))
-        return {"changes": changes, "failed": failed}
+        return {"changes": changes, "failed": failed,
+                "updated": {f["source"]: f["updated"] for f in collected},
+                "partial": [f["source"] for f in collected if f["error"]]}
 
     def write_manual(self, fields):
         item = manual(fields)

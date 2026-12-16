@@ -4,6 +4,7 @@ from html import unescape
 from html.parser import HTMLParser
 from http.client import HTTPException
 import re
+import time
 from urllib.parse import quote, unquote, urljoin, urlsplit
 from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPRedirectHandler, Request
@@ -28,6 +29,9 @@ SOURCES = {
 LISTINGS = {SEOUL: "https://mediahub.seoul.go.kr/event/eventListAjax.do"}
 MANUAL = "직접 등록"
 AGENT = "LuckyDesk/1.0"
+MAX_PAGES = 10
+PAGE_DELAY = 1
+SITE_BUDGET = 45
 METHODS = ("설문", "퀴즈", "댓글", "팔로우", "인증", "간편응모", "기타")
 
 
@@ -87,11 +91,67 @@ def robots(url, *, detail=False):
     return policy
 
 
+class Listings(list):
+    """Rows and progress for a single public listing, including partial results."""
+    def __init__(self):
+        super().__init__()
+        self.pages = 0
+        self.warning = ""
+
+
+def next_listing(source, html, number):
+    """Use only an advertised page number and a fixed public URL, never a scraped target."""
+    if source == HOUSE and re.search(
+            rf'href=["\']/sites/index\.php\?p=1&(?:amp;)?page={number}["\']', html):
+        return SOURCES[source] + f"index.php?p=1&page={number}"
+    if source == DANAWA and f'aria-label="페이지 {number}"' in html:
+        return SOURCES[source] + f"?page={number}"
+    if source == CULTURE and f"javascript:fnSearch({number})" in html:
+        return SOURCES[source] + f"&pageIndex={number}"
+    if source == SEOUL and f"goList({number})" in html:
+        return LISTINGS[source] + f"?search_pageNo={number}"
+    return None
+
+
 def download(source):
     url = LISTINGS.get(source, SOURCES[source])
-    if not robots(url).can_fetch(AGENT, url):
-        raise ValueError("사이트에서 자동 수집을 제한합니다.")
-    return parse(source, fetch(url), now().date())
+    policy = robots(url)
+    today = now().date()
+    deadline = time.monotonic() + SITE_BUDGET
+    items = Listings()
+    seen = set()
+    for number in range(1, MAX_PAGES + 1):
+        try:
+            if not policy.can_fetch(AGENT, url):
+                raise ValueError("사이트에서 자동 수집을 제한합니다.")
+            if number > 1:
+                if time.monotonic() + PAGE_DELAY >= deadline:
+                    raise ValueError("목록 확인 시간이 초과됐습니다.")
+                time.sleep(PAGE_DELAY)
+            html = fetch(url)
+            rows = parse(source, html, today)
+        except (ValueError, OSError, HTTPException) as exc:
+            if not items.pages:
+                raise
+            reason = str(exc) if isinstance(exc, ValueError) else "연결에 실패했습니다."
+            items.warning = f"{items.pages}페이지까지 수집 · {number}페이지에서 중단됐습니다. {reason}"
+            break
+        items.pages += 1
+        before = len(seen)
+        for row in rows:
+            if row["key"] in seen:
+                continue
+            seen.add(row["key"])
+            if source == CULTURE and number > 1:
+                # The application dialog opens on the listing containing this performance.
+                row["url"] = url + "#" + row["url"].partition("#")[2]
+            items.append(row)
+        if len(seen) == before:
+            break
+        url = next_listing(source, html, number + 1)
+        if not url:
+            break
+    return items
 
 
 def clean(text):
