@@ -107,11 +107,11 @@ def source_steps(text):
 def naver_items(query, app_id, secret, kind):
     if kind not in ("blog", "webkr"):
         raise ValueError("지원하지 않는 검색 유형입니다.")
-    params = urlencode({"query": query, "display": 5})
-    conn = http.client.HTTPSConnection("openapi.naver.com", timeout=10)
+    params = urlencode({"query": query, "display": 5, "format": "json"})
+    conn = http.client.HTTPSConnection("naverapihub.apigw.ntruss.com", timeout=10)
     try:
-        conn.request("GET", "/v1/search/" + kind + ".json?" + params,
-                     headers={"X-Naver-Client-Id": app_id, "X-Naver-Client-Secret": secret})
+        conn.request("GET", f"/search/v1/{kind}?{params}",
+                     headers={"X-NCP-APIGW-API-KEY-ID": app_id, "X-NCP-APIGW-API-KEY": secret})
         response = conn.getresponse()
         if response.status != 200:
             raise ValueError(f"네이버 검색 HTTP {response.status}. 권한이나 한도를 확인하세요.")

@@ -58,8 +58,10 @@ Windows에서 이 폴더의 PowerShell을 열고 아래 명령을 사용합니�
 
 ### 네이버 검색 연동
 
-1. [네이버 개발자센터](https://developers.naver.com/apps/#/register)에서 검색 API를 사용할 앱을 등록합니다. [웹문서 검색](https://developers.naver.com/docs/serviceapi/search/web/web.md)과 [블로그 검색](https://developers.naver.com/docs/serviceapi/search/blog/blog.md)을 사용합니다.
-2. [naver.example.json](naver.example.json)을 `runtime/naver.json`으로 복사하고 `client_id`와 `client_secret`을 로컬에서 입력합니다. 이 파일은 Git에서 제외되지만 평문이므로 본인만 읽을 수 있게 보호하세요. 환경 변수 `LUCKY_NAVER_ID`와 `LUCKY_NAVER_SECRET`도 지원합니다. 새 환경 변수를 쓰려면 서버를 재시작하고 작업 실행 계정에서도 사용할 수 있게 설정합니다.
+[네이버 개발자센터의 검색 API 신규 신청은 2026년 7월 31일에 종료되었습니다](https://developers.naver.com/notice/article/32530). 이 버전은 [NAVER API HUB 인증 정보](https://guide.ncloud-docs.com/docs/apihub-migration)를 사용합니다. 기존 개발자센터 키는 호환되지 않으며 네이버 로그인 설정은 별개입니다.
+
+1. [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub)에서 네이버 클라우드 플랫폼 계정으로 콘솔에 접속해 **Subscription → 서비스 이용 신청**을 진행합니다. 이미 이용 중이면 바로 **Application → Application 등록**으로 이동합니다. **NAVER 검색**에서 [블로그](https://api.ncloud-docs.com/docs/naver-api-hub-search-blog)와 [웹문서](https://api.ncloud-docs.com/docs/naver-api-hub-search-webkr)를 선택합니다. 다음 화면에서 이름을 `Lucky-Desk`로 입력하고 [앱 등록](https://guide.ncloud-docs.com/docs/apihub-application)을 완료합니다.
+2. **Application → Lucky-Desk → 인증 정보**에서 Client ID와 Client Secret을 확인합니다. `runtime/naver.json`이 없을 때만 [naver.example.json](naver.example.json)을 해당 위치에 복사합니다. 로컬 파일의 `client_id`와 `client_secret`에 두 값을 입력합니다. 이 파일은 Git에서 제외되지만 평문이므로 본인만 읽을 수 있게 보호하세요. 환경 변수 `LUCKY_NAVER_ID`와 `LUCKY_NAVER_SECRET`도 지원합니다. 새 환경 변수를 쓰려면 서버를 재시작하고 작업 실행 계정에서도 사용할 수 있게 설정합니다.
 3. 설정 파일은 분석할 때 다시 읽습니다. **키 설정됨**은 설정 형식이 맞다는 뜻입니다. 주소가 없는 프리티켓 공지를 개별 분석하면 주최사, 제목과 채널을 네이버에 전송합니다. 웹문서·블로그에서 각각 최대 5개를 가져와 중복을 제거하고 최대 5개 후보를 남깁니다. 키가 없으면 네이버 호출을 건너뜁니다.
 4. **이 링크 사용**을 누르기 전 해당 글과 응모 조건을 확인하세요. 사용자가 이미 지정한 링크는 덮어쓰지 않습니다. 자동 연결은 [등록한 공식 경로](event_agent.py), 채널, 공지 제목, 당첨 인원, 마감일과 모델의 선택·절차가 일치하는 유일한 후보에 한합니다.
 5. 신뢰할 공식 경로를 추가하려면 `official`에 정확한 주최사 이름과 `/`로 끝나는 전용 주소 목록을 입력합니다. 예를 들어 `{"예시기관":["https://blog.naver.com/example_org/"]}` 형태입니다. 공용 도메인 전체를 지정하지 마세요. 해당 주최사의 기존 경로를 대체합니다. 변경 후에는 개별 공지에서 **다시 분석**을 눌러 확인하세요.

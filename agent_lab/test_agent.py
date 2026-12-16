@@ -93,7 +93,8 @@ class AgentTest(unittest.TestCase):
                 {"link":"https://user@blog.naver.com/fake"}]}).encode()
             matches = agent.naver_candidates(self.event)
             self.assertEqual([item["title"] for item in matches], ["행사"])
-            connection.assert_called_once_with("openapi.naver.com", timeout=10)
+            connection.assert_called_once_with("naverapihub.apigw.ntruss.com", timeout=10)
+            self.assertTrue(connection.return_value.request.call_args.args[1].startswith("/search/v1/blog?"))
 
     def test_read_only(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(agent, "ROOT", Path(folder)):

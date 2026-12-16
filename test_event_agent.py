@@ -4,10 +4,44 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import event_agent as agent
 from collect import TICKET, listing
 from desk import Desk
+
+
+class NaverHubTests(unittest.TestCase):
+    def test_hub_requests(self):
+        with patch("agent_tools.http.client.HTTPSConnection") as connect:
+            client = connect.return_value
+            response = client.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"items":[{"title":"event"}]}'
+            for kind in ("webkr", "blog"):
+                with self.subTest(kind=kind):
+                    items = agent.ai.naver_items("축제 & 경품", "mock-id", "mock-secret", kind)
+                    self.assertEqual(items, [{"title": "event"}])
+                    connect.assert_called_with("naverapihub.apigw.ntruss.com", timeout=10)
+                    method, target = client.request.call_args.args
+                    self.assertEqual(method, "GET")
+                    self.assertEqual(urlsplit(target).path, f"/search/v1/{kind}")
+                    self.assertEqual(parse_qs(urlsplit(target).query),
+                                     {"query": ["축제 & 경품"], "display": ["5"], "format": ["json"]})
+                    self.assertEqual(client.request.call_args.kwargs["headers"],
+                                     {"X-NCP-APIGW-API-KEY-ID": "mock-id", "X-NCP-APIGW-API-KEY": "mock-secret"})
+            self.assertEqual(client.close.call_count, 2)
+
+    def test_hub_auth_failure_does_not_forward_keys(self):
+        with patch("agent_tools.http.client.HTTPSConnection") as connect:
+            client = connect.return_value
+            client.getresponse.return_value.status = 403
+            with self.assertRaisesRegex(ValueError, "HTTP 403") as caught:
+                agent.ai.naver_items("행사", "mock-id", "mock-secret", "webkr")
+            self.assertNotIn("mock-secret", str(caught.exception))
+            connect.assert_called_once_with("naverapihub.apigw.ntruss.com", timeout=10)
+            client.request.assert_called_once()
+            client.close.assert_called_once()
 
 
 class AgentTests(unittest.TestCase):

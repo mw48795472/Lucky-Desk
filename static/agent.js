@@ -116,8 +116,11 @@ async function agentAction(d,btn){
     dialog('네이버 검색 설정',`<div class="settings">
       <h3>공식 링크가 없는 프리티켓 공지</h3>
       <p>검색용 키를 설정하면 주최사와 행사 제목, 채널로 네이버 웹문서와 블로그를 검색합니다. 메모와 계정 정보는 검색어에 포함하지 않습니다.</p>
-      ${external('https://developers.naver.com/apps/#/register','네이버 검색 API 신청','outline')}
-      <p>Lucky-Desk 폴더의 <b>naver.example.json</b>을 <b>runtime/naver.json</b>으로 복사한 뒤 검색용 Client ID와 Client Secret을 입력하세요. 기존 파일이 있다면 내용을 유지해 주세요.</p>
+      ${external('https://www.ncloud.com/product/applicationService/naverApiHub','NAVER API HUB 열기','outline')}
+      <h3>검색 API 신청</h3>
+      <p>네이버 클라우드 콘솔에서 NAVER API HUB → Subscription → 서비스 이용 신청을 진행하세요. 이미 신청했다면 Application → Application 등록으로 이동하세요.</p>
+      <p><b>NAVER 검색</b>에서 <b>블로그</b>와 <b>웹문서</b>를 선택하고, 앱 이름에 <b>Lucky-Desk</b>를 입력하세요. 네이버 로그인 권한은 필요 없습니다.</p>
+      <p>Application → 인증 정보에서 발급된 Client ID와 Client Secret을 <b>runtime/naver.json</b>의 <b>client_id</b>와 <b>client_secret</b>에 입력하세요. 파일이 없을 때만 naver.example.json을 복사하세요.</p>
       <p>키는 로컬 파일에 평문으로 저장됩니다. 환경 변수 LUCKY_NAVER_ID와 LUCKY_NAVER_SECRET도 사용할 수 있습니다. 설정 파일은 다음 분석 때 다시 읽습니다.</p>
       <h3>검토 후 연결</h3><p>검색 후보는 직접 열어서 확인한 뒤 ‘이 링크 사용’을 누르세요. 설정에 명시한 주최사 공식 주소에서 행사 조건까지 일치할 때만 자동 연결합니다.</p>
       <button class="primary" data-action="close">확인</button></div>`,'greenDialog');
