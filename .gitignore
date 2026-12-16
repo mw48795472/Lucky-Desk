@@ -1,0 +1,11 @@
+runtime/
+__pycache__/
+*.pyc
+*.sqlite*
+*.db
+*.db-*
+*.log
+.env
+.env.*
+.venv/
+LuckyDesk-*.json
