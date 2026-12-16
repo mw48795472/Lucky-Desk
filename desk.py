@@ -12,6 +12,7 @@ import uuid
 from urllib.parse import urlsplit
 import social
 import destinations
+import event_agent
 
 from collect import MANUAL, METHODS, SOURCES, TICKET, download, now, public_link
 
@@ -64,6 +65,7 @@ def enrich(row, at):
     obj["days"] = (date.fromisoformat(obj["end"]) - at.date()).days if obj["end"] else None
     obj["closed"] = expired(obj, at)
     destinations.attach(obj, row["destination"])
+    event_agent.attach(obj, row)
     # A shared key is only a warning, never a reason to merge separate entries.
     host = re.sub(r"\s|광역시|특별시|청$", "", obj["host"])
     obj["group"] = obj["id"]
@@ -107,6 +109,7 @@ class Desk:
                 event_id TEXT PRIMARY KEY, deadline TEXT NOT NULL, url TEXT NOT NULL
             );
             """)
+            db.executescript(event_agent.SCHEMA)
 
     @contextmanager
     def connect(self):
@@ -122,7 +125,9 @@ class Desk:
         at = now()
         with self.connect() as db:
             return [enrich(row, at) for row in db.execute("""
-                SELECT events.*, alerts.seq AS alert, alerts.unread, links.url AS destination FROM events
+                SELECT events.*, alerts.seq AS alert, alerts.unread, links.url AS destination,
+                       a.payload AS analysis, a.fingerprint FROM events
+                LEFT JOIN agent_results a ON events.id=a.event_id
                 LEFT JOIN entry_links links ON links.event_id=events.id
                     AND links.deadline=json_extract(events.info,'$.end')
                 LEFT JOIN alerts ON alerts.event_id=events.id ORDER BY events.rowid DESC""")]
@@ -148,6 +153,7 @@ class Desk:
     def status(self):
         with self.connect() as db:
             return dict(db.execute("""SELECT scheduled,completed,added,
+                (SELECT revision FROM agent_state WHERE id=1) AS agentRevision,
                 (SELECT count(*) FROM alerts WHERE unread=1) AS unread,
                 (SELECT max(seq) FROM alerts) AS latest FROM collector""").fetchone())
 

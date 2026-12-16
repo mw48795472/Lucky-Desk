@@ -1,0 +1,79 @@
+/* Loaded after the dashboard so the agent can share its navigation and controls. */
+header .head{gap:clamp(20px,3vw,46px)}
+header nav{gap:clamp(15px,1.75vw,25px)}
+@media(max-width:1200px){header .actions .aiSwitch{display:none}}
+@media(max-width:985px){header nav button svg{display:none}}
+@media(max-width:850px){header .head{gap:14px}header nav{gap:12px}header nav button{font-size:14px}}
+@media(max-width:780px){
+  header .head{height:auto;display:grid;grid-template-columns:1fr auto;gap:0;padding-top:12px}
+  header .actions{grid-area:1/2}
+  header nav{grid-column:1/-1;height:46px;justify-content:space-between;gap:3px;margin-top:6px}
+  header nav button{padding:0 2px;font-size:clamp(11px,3.4vw,14px)}
+}
+#agent{padding-top:32px;max-width:1040px;margin:auto}
+.agentIntro,.agentBar,.agentProgress>div,.agentTitle,.agentFoot,.analysisNote>div,.agentButtons,.agentTools>div{
+  display:flex;align-items:center;justify-content:space-between;gap:12px
+}
+.agentIntro h1{font-size:26px;line-height:1.35;color:#123d2d;max-width:none}
+.agentIntro p{margin-top:7px;color:#5c7166}
+.agentIntro .primary{padding-inline:20px;height:43px}
+.agentBoard{display:grid;grid-template-columns:1fr 1fr;background:linear-gradient(110deg,#e2f6ea,#f0faf7);
+  border:1px solid #cde9dc;border-radius:18px;margin:22px 0 26px;padding:25px 28px;color:#174e39;gap:30px}
+.agentProgress,.agentTools{display:flex;flex-direction:column;justify-content:center;gap:9px}
+.agentProgress strong{font:700 24px Arial;color:#078958}
+.agentProgress progress{appearance:none;border:0;border-radius:10px;overflow:hidden;height:9px;width:100%;background:#c7e6d6}
+.agentProgress progress::-webkit-progress-bar{background:#c7e6d6}
+.agentProgress progress::-webkit-progress-value{background:#079663;border-radius:10px}
+.agentBoard small{color:#466c5a;font-size:13px}
+.agentTools{border-left:1px solid #c7e6d6;padding-left:30px}
+.agentTools .aiSwitch{font-size:15px;justify-content:space-between;color:#184131;font-weight:700}
+.agentTools>div{justify-content:flex-start;flex-wrap:wrap;gap:8px}
+.agentService{background:#ffffffcf;border:1px solid #d9eee3;border-radius:7px;gap:6px;font-size:12px;padding:6px 9px}
+.agentService i{width:7px;height:7px;background:#d19847;border-radius:50%}
+.agentService i.on{background:#069c65}
+.agentBar{flex-wrap:wrap;margin-bottom:14px}
+.agentBar .tabs{flex-wrap:wrap;gap:4px}
+.agentBar .keyword{height:36px;width:220px}
+#agentRows{display:grid;gap:12px}
+.agentRow{background:#fff;border:1px solid var(--line);border-radius:15px;padding:19px 23px}
+.agentTitle{justify-content:flex-start;flex-wrap:wrap;gap:9px}
+.agentTitle button{font-size:16px;font-weight:680;white-space:normal;text-align:left;display:block}
+.agentTitle span:not(.agentState){color:#94ab9e}
+.agentTitle small{margin-left:auto;color:#61766a}
+.agentState{border-radius:7px;font-weight:600;padding:4px 9px;font-size:12px}
+.agentState.pending{color:#576b62;background:#f0f4f2}
+.agentState.review{color:#885609;background:#fff3d9}
+.agentState.ready{color:#06724b;background:#ddf7ec}
+.agentText{margin:12px 0 8px;line-height:1.65;color:#344c40}
+.agentCues,.agentMuted{font-size:13px;color:#687e72}
+.analysisNote{margin:12px 0 4px;padding:13px 16px;border-radius:10px;background:#f2f8f5;font-size:13px}
+.analysisNote b{color:#086846;display:flex;align-items:center;gap:5px}
+.analysisNote small,.analysisNote p{color:#51685d}
+.analysisNote p{margin-top:5px}
+.analysisNote strong{margin-left:7px;font-weight:600;color:#215340}
+.agentFoot{border-top:1px solid #ecf1ee;padding-top:13px;margin-top:14px;font-size:13px;flex-wrap:wrap}
+.agentButtons{margin-left:auto;color:var(--green)}
+.agentFoot .outline{height:33px;padding:0 11px;color:#08754d;border-color:#b4dfce}
+.agentFoot a,.agentCandidate{color:#08754d;white-space:normal;justify-content:flex-start;overflow-wrap:anywhere}
+.agentLinks{width:100%}
+.agentLinks>div{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:9px}
+.agentLinks small{color:#667f70}
+.agentLinks .outline{margin-left:auto}
+.agentMore{justify-self:center}
+@media(max-width:780px){
+  #agent{padding-top:20px}
+  .agentBoard{grid-template-columns:1fr;padding:17px;gap:16px;margin:16px 0}
+  .agentTools{border:0;border-top:1px solid #c7e6d6;padding:15px 0 0}
+  .agentIntro{align-items:flex-start;flex-wrap:wrap;position:relative}
+  .agentIntro h1{font-size:21px}
+  .agentIntro p{font-size:13px;margin-top:14px}
+  .agentIntro button,.agentIntro .primary{position:absolute;right:0;top:0;height:32px;padding:0 10px;font-size:13px}
+  .agentBar .keyword{width:100%;flex-basis:100%}
+  .agentRow{padding:15px}
+  .agentTitle button{order:3;width:100%;font-size:15px}
+  .agentBar .tabs button{padding:7px;font-size:12px}
+  .agentText{margin-top:7px}
+  .analysisNote{padding:11px}
+  .agentTools>div{gap:5px}
+  .agentService{padding:5px 7px}
+}

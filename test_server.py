@@ -69,6 +69,16 @@ class WebTests(unittest.TestCase):
         self.call("read", {"through": alert["alert"]})
         self.assertEqual(self.call("data")["events"][0]["state"], "open")
 
+    def test_agent_http_controls(self):
+        state = self.call("agent")
+        self.assertTrue(state["enabled"])
+        self.assertNotIn("token", state)
+        self.call("agent",{"action":"auto","enabled":False},{"Origin":"https://example.org"},403)
+        self.call("agent",{"action":"auto","enabled":"false"},status=400)
+        self.assertFalse(self.call("agent",{"action":"auto","enabled":False})["enabled"])
+        self.call("agent",{"action":"run","id":self.key},status=400)
+        self.assertFalse(self.call("data")["agent"]["enabled"])
+
     def test_ticket_destination_api(self):
         item = listing(TICKET, "key", "퀴즈", "2099-12-01", link="/deal/123/")
         self.server.db.update_feed(TICKET, [dict(item,source=TICKET)])

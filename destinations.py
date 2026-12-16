@@ -8,7 +8,14 @@ from social import PLATFORMS, link_info
 
 # A handle, organizer or prize alone cannot identify a post. Bind each checked
 # destination to one listing and deadline, even for multi-channel campaigns.
+PAGES = [
+    ["b5781e8b198b8f95db7f8431","2026-12-20","경기도 온라인 여론조사","신규 패널 가입 안내","https://survey.gg.go.kr/app/cscenter/view.do?bbsSn=12&bbscttSn=82116"],
+    ["daf59155fe10f1d2a2c0a754","2026-12-21","수원시 새빛톡톡","설문투표 안내","https://www.suwon.go.kr/web/board/BD_board.view.do?bbsCd=1042&seq=20261207134909678"],
+    ["b5fd74426c893b95b2050c5a","2026-12-22","문화포털","취향 등록 이벤트","https://www.culture.go.kr/portal/event/eventDec2026/list.do?menuNo=200182"],
+    ["cb2971ea25d868b9b8ec5356","2026-12-31","에어코리아","고객만족도 조사","https://airkorea.or.kr/web/eventPopup"],
+]
 CHECKED = {
+    **{(item[0], item[1]): item[4] for item in PAGES},
     ("bf0efef209a1befa10c36ba6", "2026-12-16"): "https://www.instagram.com/p/Dg47KRZk0lF",
     ("9ccf54e69e9abeaacfc916bf", "2026-12-16"): "https://www.instagram.com/hamyang_korea/p/Dgt7PTHEyCp/",
     ("906d228f73c483d53ff3157e", "2026-12-16"): "https://www.instagram.com/eventworld_official/p/DguuZ7eT_Cv/",

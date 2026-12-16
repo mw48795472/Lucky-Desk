@@ -82,14 +82,7 @@ function bookmark(e) {
 function external(url,label,cls='') {
   return url ? `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}${icon('external',15)}</a>` : '';
 }
-// Manually checked organizer pages. Match the exact listing and expiry date.
-const officialPages = [
-  ['b5781e8b198b8f95db7f8431','2026-12-20','경기도 온라인 여론조사','신규 패널 가입 안내','https://survey.gg.go.kr/app/cscenter/view.do?bbsSn=12&bbscttSn=82116'],
-  ['daf59155fe10f1d2a2c0a754','2026-12-21','수원시 새빛톡톡','설문투표 안내','https://www.suwon.go.kr/web/board/BD_board.view.do?bbsCd=1042&seq=20261207134909678'],
-  ['b5fd74426c893b95b2050c5a','2026-12-22','문화포털','취향 등록 이벤트','https://www.culture.go.kr/portal/event/eventDec2026/list.do?menuNo=200182'],
-  ['cb2971ea25d868b9b8ec5356','2026-12-31','에어코리아','고객만족도 조사','https://airkorea.or.kr/web/eventPopup']
-];
-const currentPages=()=>officialPages.filter(([,end])=>end>=localDate());
+const currentPages=()=>(data.officialPages||[]).filter(([,end])=>end>=localDate());
 function directLink(e) {
   if(e.closed)return '';
   return e.directUrl||currentPages().find(([id,end])=>id===e.id&&end===e.end)?.[4]||'';
@@ -269,6 +262,13 @@ function render() {
   $('#hero').hidden=ui.view!=='home';
   $('#stats').hidden=ui.view!=='home'||!!ui.query;
   $('#calendar').hidden=ui.view!=='calendar';
+  $('#listing').hidden=ui.view==='agent';
+  $('#agent').hidden=ui.view!=='agent';
+  if(ui.view==='agent'){
+    $('#response').hidden=true;
+    renderAgent();
+    return;
+  }
   $('#response').hidden=!ui.query;
   if(ui.view==='calendar') calendar();
   if(ui.query) showAnswer();
@@ -281,6 +281,10 @@ function render() {
   counters();list();
 }
 function go(view='home',tab='',query=null) {
+  if(view==='agent'){
+    if(location.hash!=='#agent')history.replaceState(null,'','#agent');
+    checkAgentModel();
+  }else if(location.hash==='#agent')history.replaceState(null,'',location.pathname+location.search);
   Object.assign(ui,{view,tab,query,filter:blank(),page:1,day:data.today,month:data.today.slice(0,7),
      sort:query?'rank':view==='history'?'applied':'end'});
   ui.tab=tab||tabs()[0][0];
@@ -357,6 +361,7 @@ function details(e) {
         ${e.winners?`<span>당첨 ${e.winners.toLocaleString()}명</span>`:''}</div>
     </div>
     ${entryPanel(e)}
+    ${e.analysis?agentSummary(e):''}
     ${similar.length?`<section class="notice">주최사와 마감일, 인원이 같은 공지가 있습니다. 중복 응모 여부를 확인하세요.
     ${similar.map(s=>`<button data-action="detail" data-id="${s.id}">${esc(s.title)} · ${labels[s.state]} ${icon('right',14)}</button>`).join('')}</section>`:''}
     ${steps.length?`<section class="entrySteps"><h3>응모 방법</h3><ol>${steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol></section>`:''}
@@ -469,6 +474,7 @@ async function click(event) {
   const d=hit.dataset;
   const id=d.id||d.row, e=eventById(id);
   if(d.nav)go(d.nav);
+  else if(d.agent)await agentAction(d,btn);
   else if(d.action==='resetLink')await saveDestination(btn.form,'');
   else if(d.social)socialPanel(d.social);
   else if(d.action==='logout'){await api('logout',{});history.replaceState(null,'','/');location.reload()}
@@ -588,6 +594,7 @@ async function start() {
   syncAiSwitches();
   await load();
   function openPanel(){
+    if(location.hash==='#agent')go('agent');
     if(location.hash==='#sites')sites();
     if(location.hash==='#alerts')alerts();
     if(location.hash==='#sns')socialPanel();
@@ -600,6 +607,7 @@ async function start() {
   });
   setInterval(()=>checkUpdates().catch(error),30000);
   document.addEventListener('visibilitychange',()=>checkUpdates().catch(error));
+  setInterval(()=>pollAgent().catch(error),2500);
   if(pendingClip)await saveCapture();
   if(data.feeds.some(f=>!data.socialFeeds.includes(f.source)&&(!f.attempted||Date.now()-Date.parse(f.attempted)>=3600000)))await refresh(true);
 }

@@ -1,8 +1,10 @@
-"""Run one collection without starting the web server, browser or Ollama."""
+"""Refresh public listings, then analyze a bounded batch if enabled."""
 import logging
+import time
 from logging.handlers import RotatingFileHandler
 
 from desk import DEFAULT_DB, Desk
+import event_agent
 
 
 def main():
@@ -11,9 +13,16 @@ def main():
                               backupCount=2, encoding="utf-8")
     logging.basicConfig(level=logging.INFO, handlers=[log], format="%(asctime)s %(message)s")
     try:
-        result = Desk().refresh(scheduled=True)
+        started = time.monotonic()
+        db = Desk()
+        result = db.refresh(scheduled=True)
         added = result["changes"]
         logging.info("신규 %d건 %s / 실패 %s", sum(added.values()), added, result["failed"])
+        # The Windows task has an eight-minute limit. Reserve time for shutdown.
+        remaining = int(400 - (time.monotonic() - started))
+        if remaining > 30 and event_agent.run(db, scheduled=True, budget=min(remaining, 180)):
+            state = event_agent.status(db)
+            logging.info("AI 분석 %d건 · %s", state["done"], state["message"])
         return int(bool(result["failed"]))
     except Exception:
         logging.exception("예약 수집 실패")

@@ -14,12 +14,15 @@ from desk import Desk, encode
 import rag
 import signin
 import social
+import event_agent
+import destinations
 
 ROOT = Path(__file__).resolve().parent
 TYPES = {"/": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
          "/style.css": "text/css; charset=utf-8", "/icon.svg": "image/svg+xml",
          "/lucky.png": "image/png", "/usagi.png": "image/png",
-         "/social.js": "text/javascript; charset=utf-8"}
+         "/social.js": "text/javascript; charset=utf-8",
+         "/agent.js": "text/javascript; charset=utf-8", "/agent.css": "text/css; charset=utf-8"}
 HTML = "text/html; charset=utf-8"
 
 
@@ -100,9 +103,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({"app": "LuckyDesk"})
         if self.path == "/api/status":
             return self.respond(self.server.db.status())
+        if self.path == "/api/agent":
+            return self.respond(event_agent.status(self.server.db))
         if self.path == "/api/data":
             db = self.server.db
             return self.respond(dict(status=db.status(), events=db.events(), feeds=db.feeds(),
+                                     agent=event_agent.status(db), officialPages=destinations.PAGES,
                                      watch=db.watchlist(), socialFeeds=list(db.social_feeds),
                                      socialError=db.social_error, login=login.name if login else "",
                                      today=now().date().isoformat(), methods=METHODS))
@@ -144,6 +150,12 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(fields, dict) or not isinstance(fields.get("id", ""), str):
                 raise ValueError("잘못된 요청입니다.")
             db = self.server.db
+            if self.path == "/api/agent":
+                if fields.get("action") == "run":
+                    event_agent.run(db, fields.get("id", ""), background=True)
+                else:
+                    event_agent.control(db, fields)
+                return self.respond(event_agent.status(db))
             if self.path == "/api/logout" and login:
                 return self.respond({"ok": True}, cookie=login.logout(self.headers))
             if self.path == "/api/clip":
@@ -157,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/stop":
                 if fields.get("app") != "LuckyDesk":
                     return self.respond({}, 403)
-                if self.server.answers.lock.locked() or db.lock.locked():
+                if self.server.answers.lock.locked() or db.lock.locked() or event_agent.status(db)["running"]:
                     return self.respond({"error": "수집 또는 AI 요약이 끝나면 다시 종료하세요."}, 409)
                 self.respond({"ok": True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
