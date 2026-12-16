@@ -17,8 +17,7 @@
   <button class="brand" data-nav="home"><img src="/icon.svg" alt="">Lucky Desk</button>
   <nav aria-label="주 메뉴">
     <button data-nav="home" class="active"><i data-icon="grid"></i>대시보드</button>
-    <button data-nav="saved"><i data-icon="bookmark"></i>보관함</button>
-    <button data-nav="history"><i data-icon="checkCircle"></i>응모 내역</button>
+    <button data-nav="mine"><i data-icon="bookmark"></i>내 이벤트</button>
     <button data-nav="calendar"><i data-icon="calendar"></i>캘린더</button>
     <button data-nav="agent"><i data-icon="sparkles"></i>AI 에이전트</button>
   </nav>
@@ -51,6 +50,7 @@
   <section id="stats" aria-label="응모 요약"></section>
   <section id="response" hidden aria-live="polite"></section>
   <section id="calendar" hidden></section>
+  <aside id="dayPreview" aria-label="일정 미리보기" hidden></aside>
   <section id="agent" hidden aria-label="AI 에이전트"></section>
   <section id="listing">
     <div class="titlebar">
@@ -63,7 +63,12 @@
     </div>
     <div id="warning" hidden></div>
     <div class="toolbar">
-      <div class="tabs" id="tabs"></div>
+      <div class="listScope">
+        <div class="tabs" id="tabs"></div>
+        <label class="sort" id="mineFilter" hidden>
+          <select id="mineStatus" aria-label="응모 상태 필터"></select><i data-icon="down"></i>
+        </label>
+      </div>
       <div class="controls">
         <label class="keyword"><i data-icon="search"></i><input type="search" aria-label="목록 검색" placeholder="경품, 주최사 검색" id="keyword"></label>
         <button class="outline" data-action="filters" id="filterBtn"><i data-icon="filter"></i>필터<span id="filterCount"></span></button>

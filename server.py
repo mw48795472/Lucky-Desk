@@ -152,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
             db = self.server.db
             if self.path == "/api/agent":
                 if fields.get("action") == "run":
-                    event_agent.run(db, fields.get("id", ""), background=True)
+                    event_agent.run(db, fields.get("id", ""), background=True, mode=fields.get("mode", ""))
                 else:
                     event_agent.control(db, fields)
                 return self.respond(event_agent.status(db))

@@ -105,7 +105,7 @@ python -B -X utf8 agent_lab\agent.py fresh --limit 2
 
 이 단계만 별도 네이버 검색 키가 필요합니다. 키가 없으면 6단계로 넘어가도 됩니다.
 
-1. [네이버 개발자 센터](https://developers.naver.com/apps/#/register)에서 애플리케이션을 등록하고 검색 API를 선택합니다. [블로그 검색 API 안내](https://developers.naver.com/docs/serviceapi/search/blog/blog.md)에 따라 Client ID와 Client Secret을 확인합니다.
+1. [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub)에서 [애플리케이션을 등록](https://guide.ncloud-docs.com/docs/apihub-application)합니다. 실습은 **NAVER 검색 → 블로그**를 사용합니다. 대시보드에도 연결할 경우 **웹문서**도 선택합니다. `Lucky-Desk` 앱을 이미 등록했다면 **Application → 인증 정보**에서 해당 앱의 Client ID와 Client Secret을 확인합니다.
 2. 아래 명령을 **같은 PowerShell 창**에서 실행합니다. 비밀 값은 프롬프트에 입력합니다. 소스 코드나 채팅에 붙여 넣지 마세요.
 
 ```powershell
@@ -136,7 +136,7 @@ Lucky Desk 로그인, 외부 게시물 읽기, 내 계정으로 응모하기는 
 | 인스타그램 | [Instagram Platform](https://developers.facebook.com/docs/instagram-platform/overview/)은 비즈니스·크리에이터 등 프로페셔널 계정 중심 | 허용된 게시물 조회와 행사 일치 판별부터 시작. 개인 계정의 타인 글 참여 권한은 별도 확인 |
 | 페이스북 | [Pages API](https://developers.facebook.com/docs/pages-api/posts/)는 관리 권한을 가진 페이지의 게시 작업을 다룸 | 페이지 관리 권한을 일반 사용자 응모 권한으로 간주하지 않음 |
 | X | [자동화 규정](https://help.x.com/en/rules-and-policies/x-automation)에서 자동 좋아요와 비공식 웹사이트 스크립트 자동화를 금지 | 읽기와 원문 연결 범위로 두고 직접 참여 |
-| 네이버·카카오 | [네이버 검색](https://developers.naver.com/docs/serviceapi/search/blog/blog.md), [카카오톡 채널](https://developers.kakao.com/docs/latest/ko/kakaotalk-channel/common) | 검색, 채널 연결, 참여 양식 열기. 행사별 제출 지원 여부를 따로 확인 |
+| 네이버·카카오 | [네이버 검색](https://api.ncloud-docs.com/docs/naver-api-hub-search-blog), [카카오톡 채널](https://developers.kakao.com/docs/latest/ko/kakaotalk-channel/common) | 검색, 채널 연결, 참여 양식 열기. 행사별 제출 지원 여부를 따로 확인 |
 | Google Forms | [공식 응답 API](https://developers.google.com/workspace/forms/api/reference/rest/v1/forms.responses)에는 응답 조회와 목록 조회만 명시됨 | 응답자용 제출 API로 사용할 수 없음. 사용자가 폼에서 직접 검토·제출 |
 
 **첫 자동화 대상으로 권하는 행사**는 회원 본인이 로그인한 상태에서 별도 후기나 설문 없이 참여 가능하고, 주최사가 자동 접수와 결과 조회를 지원하는 행사입니다. 보유한 계정과 API 문서만으로 확인되지 않는 기능은 검토 대기 상태로 둡니다.

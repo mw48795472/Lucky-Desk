@@ -4,10 +4,44 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import event_agent as agent
 from collect import TICKET, listing
 from desk import Desk
+
+
+class NaverHubTests(unittest.TestCase):
+    def test_hub_requests(self):
+        with patch("agent_tools.http.client.HTTPSConnection") as connect:
+            client = connect.return_value
+            response = client.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"items":[{"title":"event"}]}'
+            for kind in ("webkr", "blog"):
+                with self.subTest(kind=kind):
+                    items = agent.ai.naver_items("축제 & 경품", "mock-id", "mock-secret", kind)
+                    self.assertEqual(items, [{"title": "event"}])
+                    connect.assert_called_with("naverapihub.apigw.ntruss.com", timeout=10)
+                    method, target = client.request.call_args.args
+                    self.assertEqual(method, "GET")
+                    self.assertEqual(urlsplit(target).path, f"/search/v1/{kind}")
+                    self.assertEqual(parse_qs(urlsplit(target).query),
+                                     {"query": ["축제 & 경품"], "display": ["5"], "format": ["json"]})
+                    self.assertEqual(client.request.call_args.kwargs["headers"],
+                                     {"X-NCP-APIGW-API-KEY-ID": "mock-id", "X-NCP-APIGW-API-KEY": "mock-secret"})
+            self.assertEqual(client.close.call_count, 2)
+
+    def test_hub_auth_failure_does_not_forward_keys(self):
+        with patch("agent_tools.http.client.HTTPSConnection") as connect:
+            client = connect.return_value
+            client.getresponse.return_value.status = 403
+            with self.assertRaisesRegex(ValueError, "HTTP 403") as caught:
+                agent.ai.naver_items("행사", "mock-id", "mock-secret", "webkr")
+            self.assertNotIn("mock-secret", str(caught.exception))
+            connect.assert_called_once_with("naverapihub.apigw.ntruss.com", timeout=10)
+            client.request.assert_called_once()
+            client.close.assert_called_once()
 
 
 class AgentTests(unittest.TestCase):
@@ -27,7 +61,7 @@ class AgentTests(unittest.TestCase):
         self.hit = {"title":self.text, "link":self.url, "description":"인스타그램 댓글"}
         for name, target, value in [
             ("model","event_agent.rag.ready",True),
-            ("decide","event_agent.ai.decide",(1, ["팔로우","댓글"])),
+            ("decide","event_agent.ai.assess",(1, ["팔로우","댓글"], [])),
             ("search","event_agent.ai.naver_items",[self.hit]),
         ]:
             hook = patch(target, return_value=value)
@@ -65,7 +99,7 @@ class AgentTests(unittest.TestCase):
         self.assertNotIn("analysis", changed)
 
     def test_no_keys_then_configured(self):
-        self.decide.return_value = (0, ["공유"])
+        self.decide.return_value = (0, ["공유"], [])
         agent.run(self.db)
         self.search.assert_not_called()
         event = self.db.events()[0]
@@ -114,7 +148,7 @@ class AgentTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 agent.run(Desk(self.db.path))
             agent.control(self.db, {"action":"stop"})
-            return 0, ["댓글"]
+            return 0, ["댓글"], []
         self.decide.side_effect=cancel
         agent.run(self.db,self.key)
         self.assertFalse(agent.status(self.db)["running"])
@@ -125,7 +159,7 @@ class AgentTests(unittest.TestCase):
     def test_provider_error_does_not_interrupt_local_work(self):
         self.config()
         self.search.side_effect=OSError("mock-api-secret")
-        self.decide.return_value=(0,["팔로우","댓글"])
+        self.decide.return_value=(0,["팔로우","댓글"],[])
         self.db.update_feed(TICKET,[dict(self.row,key=str(i)) for i in range(8)])
         agent.run(self.db,scheduled=True)
         self.assertEqual(self.search.call_count,1)
@@ -136,7 +170,7 @@ class AgentTests(unittest.TestCase):
     def test_changed_while_running(self):
         def update(*args, **kwargs):
             self.db.update_feed(TICKET,[dict(self.row,steps="새로운 참여 조건")])
-            return 0, ["댓글"]
+            return 0, ["댓글"], []
         self.decide.side_effect=update
         agent.run(self.db,self.key)
         self.assertNotIn("analysis",self.db.events()[0])

@@ -15,34 +15,48 @@ function agentSummary(e){
     ${a.status!=='matched'?'<p>원문에서 필수 절차와 선택 사항을 확인하세요.</p>':''}
   </div>`;
 }
+function googlePanel(e,compact=false){
+  if(!e.lookup||directLink(e))return '';
+  const {phrase,ai,links}=e.lookup;
+  const states={empty:'개별 응모 주소 미확인',unavailable:'원문 연결 실패',multiple:'원문 주소 여러 개',
+    invalid:'원문 주소 확인 필요',mismatch:'원문 정보 불일치',blocked:'원문 자동 확인 제한'};
+  const state=states[e.analysis?.original]||'공식 링크 미확인';
+  return `<div class="googlePanel">
+    <div class="googleTitle"><b>${icon('search',15)} Google에서 공식 글 찾기</b><small>${esc(state)}</small></div>
+    <p><span>${ai?'Ollama 추천':'기본 검색어'}</span> ${esc(phrase)}</p>
+    <div class="googleLinks">${links.map(([label,url])=>external(url,label,'outline')).join('')}</div>
+    ${compact?'':'<small>선택한 검색어만 새 탭에서 열립니다. 공식 글을 확인한 뒤 아래에 주소를 저장하세요.</small>'}
+  </div>`;
+}
 function agentLinks(e){
   const a=e.analysis;
-  if(e.source!=='프리티켓')return '';
+  if(!e.directUrl&&!e.lookup)return '';
   if(e.directUrl){
-    return external(e.directUrl,entryLabel(e.directUrl),'agentDirect');
+    return `<div class="agentDestinations">${external(e.directUrl,entryLabel(e.directUrl),'outline agentDirect')}
+      ${(e.relatedLinks||[]).map(([label,url])=>external(url,label,'outline')).join('')}</div>`;
   }
-  if(!a?.links.length)return `<span class="agentMuted">${a?.search==='error'?'네이버 검색 실패':
-    a?.search==='empty'?'일치하는 검색 결과 없음':'공식 링크 미확인'}</span>`;
-  return `<div class="agentLinks"><b>검색 후보 · 원문을 먼저 확인하세요</b>
+  const panel=channelLink(e)+`<details class="agentFind"><summary>응모 주소 미확인 · 직접 검색</summary>${googlePanel(e,true)}</details>`;
+  if(!a?.links.length)return panel+(a?.search==='error'?'<span class="agentMuted">네이버 검색 실패</span>':'');
+  return panel+`<div class="agentLinks"><b>검색 후보 · 원문을 먼저 확인하세요</b>
     ${a.links.map((c,i)=>`<div>${external(c.url,(a.selected===i+1?'AI 추천 · ':'')+c.title)}
       <small>${esc(new URL(c.url).hostname)}</small>
       <button class="outline" data-agent="use" data-id="${e.id}" data-index="${i}">이 링크 사용</button></div>`).join('')}</div>`;
 }
 function agentRow(e){
   const a=e.analysis;
-  const state=!a?'대기 중':needsCheck(e)?'검토 필요':'분석 완료';
+  const state=!e.end?'수동 검색':!a?'대기 중':needsCheck(e)?'검토 필요':'분석 완료';
   return `<article class="agentRow">
     <div class="agentTitle">
       <span class="agentState ${!a?'pending':needsCheck(e)?'review':'ready'}">${state}</span>
-      <button data-action="detail" data-id="${e.id}">${esc(e.host)} <span>·</span> ${esc(e.title)}</button>
-      <small>${e.days===0?'오늘 마감':mmdd(e.end)+' 마감'} · ${esc(e.source)}</small>
+      <button data-action="detail" data-id="${e.id}"><b class="organizer">${esc(e.host)}</b> <span>·</span> ${esc(e.title)}</button>
+      <small>${!e.end?'마감일 미정':e.days===0?'오늘 마감':mmdd(e.end)+' 마감'} · ${esc(e.source)}</small>
     </div>
     <div class="agentText">${esc(e.steps||e.details?.slice(0,180)||'응모 절차는 원문에서 확인하세요.')}</div>
     ${a?agentSummary(e):e.cues?.length?`<p class="agentCues">원문 단서 · ${esc(e.cues.join(' → '))}</p>`:''}
     <div class="agentFoot">${agentLinks(e)}
-      <div class="agentButtons"><button data-action="detail" data-id="${e.id}">상세 보기 ${icon('right',14)}</button>
-      <button class="outline" data-agent="run" data-id="${e.id}" ${data.agent.running?'disabled':''}>
-      ${icon('sparkles',15)}${a?'다시 분석':'개별 분석'}</button></div>
+      <div class="agentButtons"><button data-action="${e.lookup?'editLink':'detail'}" data-id="${e.id}">${e.lookup?'응모 링크 저장':'상세 보기'} ${icon('right',14)}</button>
+      ${e.end?`<button class="outline" data-agent="run" data-id="${e.id}" ${data.agent.running?'disabled':''}>
+      ${icon('sparkles',15)}${a?'다시 분석':'개별 분석'}</button>`:''}</div>
     </div></article>`;
 }
 function renderAgent(){
@@ -50,34 +64,44 @@ function renderAgent(){
   const items=data.events.filter(e=>e.cues&&e.state==='open'&&!e.closed);
   const queue=items.filter(e=>!e.analysis);
   const review=items.filter(needsCheck);
-  const direct=items.filter(e=>e.source==='프리티켓'&&e.directUrl);
-  const views={all:items,waiting:queue,review,direct};
-  const filters=[['all','전체'],['waiting','분석 대기'],['review','검토 필요'],['direct','프리티켓 바로가기']];
+  const direct=items.filter(e=>e.directUrl);
+  const lookup=data.events.filter(e=>e.lookup);
+  const views={all:items,waiting:queue,review,lookup,direct};
+  const filters=[['all','전체'],['waiting','분석 대기'],['review','검토 필요'],['lookup','링크 찾기'],['direct','응모 바로가기']];
   const checked=items.length-queue.length;
+  const total=a.running?a.total:items.length, done=a.running?a.done:checked;
+  const missing=lookup.filter(e=>e.end).length;
   const note=a.running?(a.stopping?'현재 분석을 중지하고 있습니다.':a.total?`${esc(a.current||'준비 중')} · ${a.done} / ${a.total}건`:'분석할 공지를 확인하고 있습니다.'):
     a.finished?`${mmdd(a.finished.slice(0,10))} ${a.finished.slice(11,16)} · ${esc(a.message)} (${a.done}건)`:'아직 분석을 실행하지 않았습니다.';
   const focus=document.activeElement?.id==='agentSearch', pos=focus?document.activeElement.selectionStart:0;
   $('#agent').innerHTML=`<div class="agentIntro">
-    <div><h1>AI 에이전트</h1><p>진행 중인 미응모 공지에서 참여 조건과 응모 링크를 찾습니다. 실제 응모는 직접 진행해 주세요.</p></div>
-    <button class="${a.running?'outline':'primary'}" data-agent="${a.running?'stop':'run'}" ${a.running&&a.stopping?'disabled':''}>
-      ${icon(a.running?'x':'sparkles',18)}${a.running?'분석 중지':'새 공지 분석'}</button></div>
+    <div><h1>AI 에이전트</h1><p>마감일이 있는 미응모 공지에서 참여 조건과 실제 응모 주소를 찾습니다.</p></div>
+    <div class="agentBatch">
+      ${a.running?`<button class="outline" data-agent="stop" ${a.stopping?'disabled':''}>${icon('x',18)}분석 중지</button>`:`
+      <button class="primary" data-agent="run" data-mode="pending" ${!queue.length?'disabled':''}>${icon('sparkles',16)}미분석 일괄 분석 · ${queue.length}건</button>
+      <button class="outline" data-agent="run" data-mode="all" ${!items.length?'disabled':''}>전체 다시 분석 · ${items.length}건</button>`}
+    </div></div>
     <div class="agentBoard">
       <div class="agentProgress">
-        <div><b>조건 분석</b><span><strong>${checked}</strong> / ${items.length}건</span></div>
-        <progress value="${checked}" max="${items.length||1}" aria-label="전체 분석 현황"></progress>
+        <div><b>${a.running?'이번 분석':'전체 분석 현황'}</b><span><strong>${done}</strong> / ${total}건</span></div>
+        <progress value="${done}" max="${total||1}" aria-label="분석 진행 상황"></progress>
         <small role="status">${note}</small>
       </div>
       <div class="agentTools">
         <button class="aiSwitch" data-agent="auto" role="switch" aria-checked="${!!a.enabled}">예약 수집 후 분석<span></span></button>
-        <small>미분석·변경 공지 우선 · 한 번에 최대 ${a.limit}건</small>
+        <small>예약 분석은 회당 최대 ${a.limit}건 · 직접 실행하면 목록 전체를 순서대로 처리합니다.</small>
         <div><button data-agent="model" title="Ollama 연결 다시 확인" class="agentService">
           <i class="${agentView.model?.ready?'on':''}"></i>Ollama ${agentView.model?(agentView.model.ready?esc(a.model):'연결 대기'):'확인 중'} ${icon('refresh',13)}</button>
-          <button data-agent="naver" class="agentService"><i class="${a.naver==='ready'?'on':''}"></i>네이버 검색 · ${a.naver==='ready'?'키 설정됨':a.naver==='invalid'?'설정 오류':'키 설정'} ${icon('right',14)}</button></div>
+          <button data-agent="naver" class="agentService"><i class="${a.naver==='ready'?'on':''}"></i>네이버 검색 · ${a.naver==='ready'?'키 설정됨':a.naver==='invalid'?'설정 오류':'선택 사항'} ${icon('right',14)}</button></div>
       </div>
     </div>
     <div class="agentBar"><div class="tabs">${filters.map(([id,label])=>`<button data-agent="tab" data-filter="${id}" aria-pressed="${agentView.tab===id}">${label} ${views[id].length}</button>`).join('')}</div>
       <label class="keyword">${icon('search',16)}<input id="agentSearch" type="search" placeholder="주최사, 경품 검색" aria-label="분석 목록 검색" value="${esc(agentView.keyword)}" maxlength="100"></label>
-    </div><section id="agentRows"></section>`;
+    </div>
+    ${agentView.tab==='lookup'?`<div class="agentLinkBatch">
+      <span>주소가 없는 공지 전체를 대조합니다. 마감일 미정은 수동 검색만 가능합니다.</span>
+      <button class="outline" data-agent="run" data-mode="links" ${a.running||!missing?'disabled':''}>링크 일괄 찾기 · ${missing}건</button></div>`:''}
+    <section id="agentRows"></section>`;
   const input=$('#agentSearch');
   function showRows(){
     const q=agentView.keyword.trim().toLowerCase();
@@ -114,10 +138,13 @@ async function agentAction(d,btn){
   if(d.agent==='model'){await checkAgentModel();return}
   if(d.agent==='naver'){
     dialog('네이버 검색 설정',`<div class="settings">
-      <h3>공식 링크가 없는 프리티켓 공지</h3>
+      <h3>응모 링크가 없는 프리티켓·이벤트하우스 공지</h3>
       <p>검색용 키를 설정하면 주최사와 행사 제목, 채널로 네이버 웹문서와 블로그를 검색합니다. 메모와 계정 정보는 검색어에 포함하지 않습니다.</p>
-      ${external('https://developers.naver.com/apps/#/register','네이버 검색 API 신청','outline')}
-      <p>Lucky-Desk 폴더의 <b>naver.example.json</b>을 <b>runtime/naver.json</b>으로 복사한 뒤 검색용 Client ID와 Client Secret을 입력하세요. 기존 파일이 있다면 내용을 유지해 주세요.</p>
+      ${external('https://www.ncloud.com/product/applicationService/naverApiHub','NAVER API HUB 열기','outline')}
+      <h3>검색 API 신청</h3>
+      <p>네이버 클라우드 콘솔에서 NAVER API HUB → Subscription → 서비스 이용 신청을 진행하세요. 이미 신청했다면 Application → Application 등록으로 이동하세요.</p>
+      <p><b>NAVER 검색</b>에서 <b>블로그</b>와 <b>웹문서</b>를 선택하고, 앱 이름에 <b>Lucky-Desk</b>를 입력하세요. 네이버 로그인 권한은 필요 없습니다.</p>
+      <p>Application → 인증 정보에서 발급된 Client ID와 Client Secret을 <b>runtime/naver.json</b>의 <b>client_id</b>와 <b>client_secret</b>에 입력하세요. 파일이 없을 때만 naver.example.json을 복사하세요.</p>
       <p>키는 로컬 파일에 평문으로 저장됩니다. 환경 변수 LUCKY_NAVER_ID와 LUCKY_NAVER_SECRET도 사용할 수 있습니다. 설정 파일은 다음 분석 때 다시 읽습니다.</p>
       <h3>검토 후 연결</h3><p>검색 후보는 직접 열어서 확인한 뒤 ‘이 링크 사용’을 누르세요. 설정에 명시한 주최사 공식 주소에서 행사 조건까지 일치할 때만 자동 연결합니다.</p>
       <button class="primary" data-action="close">확인</button></div>`,'greenDialog');
@@ -138,8 +165,34 @@ async function agentAction(d,btn){
       await api('destination',{id:d.id,end:d.end,url:d.link});
       modal.close();await load();toast('바로가기를 저장했습니다.');return;
     }
-    await api('agent',{action:d.agent,id:d.id||'',enabled:!data.agent.enabled});
+    await api('agent',{action:d.agent,mode:d.mode||'',id:d.id||'',enabled:!data.agent.enabled});
     await load();
-    if(d.agent==='run')toast('조건 분석을 시작했습니다.');
+    if(d.agent==='run'){
+      toast(d.mode?'일괄 분석을 시작했습니다.':'응모 주소와 참여 조건을 확인합니다.');
+      if(d.id&&modal.open)watchEntry(d.id).catch(error);
+    }
   }finally{btn.disabled=false}
+}
+
+// Only replace the links. Preserve any in-progress edits to the record in this dialog.
+async function watchEntry(id){
+  const original=modal.querySelector('.entryLink');
+  if(!original)return;
+  while(modal.open&&original.isConnected){
+    const state=await api('agent');
+    if(!state.running){
+      await load();
+      if(!modal.open||!original.isConnected)return;
+      const e=eventById(id);
+      if(!e)return;
+      const editor=original.querySelector('.linkEditor');
+      if(editor?.open){toast('분석을 마쳤습니다. 상세 창을 다시 열면 결과를 볼 수 있어요.');return}
+      original.outerHTML=entryPanel(e);
+      const summary=modal.querySelector('.analysisNote');
+      if(summary&&e.analysis)summary.outerHTML=agentSummary(e);
+      toast(e.directUrl?'응모 주소를 찾았습니다.':'개별 응모 주소를 확인하지 못했습니다.');
+      return;
+    }
+    await new Promise(resolve=>setTimeout(resolve,2000));
+  }
 }

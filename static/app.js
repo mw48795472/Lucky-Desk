@@ -28,7 +28,7 @@ document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML=icon(el.datase
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels = {open:'미응모',entered:'응모 완료',won:'당첨',lost:'미당첨'};
 const blank = () => ({method:'',source:'',sns:'',winners:'',time:''});
-const ui = {view:'home',tab:'active',filter:blank(),sort:'end',page:1,query:null,day:'',month:'',busy:false};
+const ui = {view:'home',tab:'active',mineStatus:'',filter:blank(),sort:'end',page:1,query:null,day:'',month:'',busy:false};
 let data = {events:[],today:'',feeds:[],methods:[]}, toastTimer;
 const eventById = id=>data.events.find(e=>e.id===id);
 const byDate = (d,year=false)=>d ? d.slice(year?0:5).replaceAll('-','.') : '미정';
@@ -62,9 +62,14 @@ async function api(path, body) {
 function error(e) {toast(e.message==='Failed to fetch'?'로컬 서버 연결을 확인하세요.':e.message)}
 function group(e) {return data.events.filter(other=>other.group===e.group&&e.id!==other.id)}
 function endTime(e) {return e.until && !e.until.includes('T00:00:00') ? e.until.slice(11,16) : ''}
+const dueWithin = (e,days)=>!e.closed&&e.days!==null&&e.days>=0&&e.days<=days;
+const dateScopes={
+  '90days':{label:'90일 이내',matches:e=>dueWithin(e,90)},
+  '2027':{label:'2027년',matches:e=>!e.closed&&e.end?.startsWith('2027-')}
+};
 function deadline(e) {
   const value=e.closed?'마감':e.days===null?'미정':e.days===0?'오늘 마감':'D-'+e.days;
-  return `<div class="deadline ${e.closed?'closed':e.days!==null&&e.days<=2?'urgent':''}"><b>${value}</b><small>${e.end?mmdd(e.end):''} ${endTime(e)}</small></div>`;
+  return `<div class="deadline ${e.closed?'closed':e.days!==null&&e.days<=2?'urgent':''}"><b>${value}</b><small>${e.end?byDate(e.end,e.end.slice(0,4)!==data.today.slice(0,4)):''} ${endTime(e)}</small></div>`;
 }
 function art(e) {
   const s=(e.title+' '+e.prize).toLowerCase();
@@ -85,10 +90,15 @@ function external(url,label,cls='') {
 const currentPages=()=>(data.officialPages||[]).filter(([,end])=>end>=localDate());
 function directLink(e) {
   if(e.closed)return '';
-  return e.directUrl||currentPages().find(([id,end])=>id===e.id&&end===e.end)?.[4]||'';
+  return e.directUrl||'';
 }
 function entryLabel(url) {
-  const host=new URL(url).hostname;
+  const {hostname:host,pathname}=new URL(url);
+  if(host==='s.kric.com')return '설문조사 열기';
+  if(host==='modu.go.kr')return '소통24에서 열기';
+  if(host==='form.naver.com')return '네이버폼 열기';
+  if(host==='forms.gle'||(host==='docs.google.com'&&pathname.startsWith('/forms/')))return '구글폼 열기';
+  if(host==='bizformplus.kakao.com')return '카카오폼 열기';
   if(/(^|\.)instagram\.com$/.test(host))return '인스타그램 게시물 열기';
   if(/(^|\.)(facebook\.com|fb\.me|fb\.watch)$/.test(host))return '페이스북에서 열기';
   if(/(^|\.)(x|twitter)\.com$/.test(host))return 'X 게시물 열기';
@@ -97,24 +107,43 @@ function entryLabel(url) {
   if(/(^|\.)(youtu\.be|youtube\.com)$/.test(host))return '유튜브에서 열기';
   return '응모 페이지 바로가기';
 }
+function entryButton(url){
+  const label=entryLabel(url);
+  return label==='응모 페이지 바로가기'?'바로가기':label.split(' ')[0].replace(/에서$/,'');
+}
+function channelLink(e){
+  if(!e.channelPage||e.closed||directLink(e))return '';
+  const [label,url]=e.channelPage;
+  return `<div class="channelPage">${external(url,label+' 열기','outline')}
+    <small>개별 응모 주소를 확인하기 전에는 안내용으로만 표시해요.</small></div>`;
+}
 function entryPanel(e) {
-  const direct=directLink(e), target=direct||e.url;
-  if(!target)return '';
-  const ticket=e.source==='프리티켓'&&!e.closed, saved=e.directKind==='saved';
-  const label=direct?entryLabel(direct):e.closed?'원문 열기':ticket?'프리티켓 원문 열기':
-    e.source==='직접 등록'?'등록한 링크 열기':'응모 페이지 열기';
-  const hint=ticket&&!direct?'원문에서 ‘공식 페이지에서 참여’를 눌러 주세요.':
-    esc(new URL(target).hostname)+(saved?' · 내가 저장한 링크':'')+' · 새 탭에서 열립니다.';
-  const forward=ticket&&!direct&&e.until;
+  if(e.closed)return '';
+  const direct=directLink(e), saved=e.directKind==='saved';
+  const editable=['프리티켓','이벤트하우스'].includes(e.source);
+  const origin={saved:'내가 저장한 링크',detail:'공식 참여 버튼에서 확인',agent:'AI가 공식 경로와 대조',directory:'딸깍 공개 목록과 대조한 링크'}[e.directKind];
+  const hint=direct?[esc(new URL(direct).hostname),origin,'새 탭에서 열립니다.'].filter(Boolean).join(' · '):'';
+  const forward=e.source==='프리티켓'&&!direct&&e.until;
+  if(!direct&&!editable){
+    if(!e.url)return '';
+    const portal=['문화포털','경기도 여론조사'].includes(e.source);
+    const label=portal?'참여 목록 보기':e.source==='직접 등록'?'등록한 링크 보기':'공식 공지 보기';
+    return `<div class="entryLink">${external(e.url,label,'outline')}${portal?'<small>목록에서 같은 제목의 참여 버튼을 선택해 주세요.</small>':''}</div>`;
+  }
   return `<div class="entryLink">
+    ${direct?`<div class="entryTarget">${external(direct,entryLabel(direct),'primary')}<small>${hint}</small></div>`:
+    `<div class="entryTarget"><b>아직 응모 주소를 확인하지 못했어요</b>
+      ${e.lookup&&e.end?`<button type="button" class="outline" data-agent="run" data-id="${e.id}" ${data.agent.running?'disabled':''}>
+        ${icon('sparkles',16)}${data.agent.running?'분석 진행 중':e.analysis?'AI로 링크 다시 찾기':'AI로 응모 링크 찾기'}</button>`:''}
+      <small>수집처 링크는 아래 출처에서 열 수 있어요.</small></div>`}
     ${forward?`<div class="ticketForward">
-      <button class="primary" type="button" data-ticket-link="${esc(e.url)}" data-until="${esc(e.until)}">공식 페이지로 이동 ${icon('external',15)}</button>
-      <small>프리티켓을 거쳐 이동하며, 프리티켓에는 ‘참여함’으로 표시될 수 있어요.<br>
-        실제 응모와 Lucky Desk 기록은 직접 완료해 주세요. ${external(e.url,'원문 보기')}</small>
+      <button class="outline" type="button" data-ticket-link="${esc(e.url)}" data-until="${esc(e.until)}">확장 프로그램으로 공식 링크 확인 ${icon('external',15)}</button>
+      <small>프리티켓을 거쳐 이동하며, 프리티켓에는 ‘참여함’으로 표시될 수 있어요.</small>
     </div>`:''}
-    <div class="entryTarget">${external(target,label,'primary')}<small>${hint}</small></div>
     ${e.relatedLinks?.length?`<div class="relatedLinks">${e.relatedLinks.map(([label,url])=>external(url,label,'outline')).join('')}</div>`:''}
-    ${ticket?`<details class="linkEditor"><summary>${saved?'바로가기 수정':direct?'다른 응모 링크 지정':'응모 링크 저장'}</summary>
+    ${channelLink(e)}
+    ${!direct?googlePanel(e):''}
+    ${editable?`<details class="linkEditor"><summary>${saved?'바로가기 수정':direct?'다른 응모 링크 지정':'응모 링크 저장'}</summary>
       <form id="destination" class="form" data-id="${e.id}" data-end="${esc(e.end)}">
         <label>게시물 또는 응모 페이지 주소<input type="url" name="url" maxlength="2048" required
           placeholder="https://www.instagram.com/p/…" value="${saved?esc(direct):''}"></label>
@@ -144,7 +173,7 @@ function sites() {
     ${pages.length?`<h3>주최사 공식 페이지</h3>${pages.map(([,end,host,title,url])=>`<div class="feed">${external(url,host+' · '+title)}<small>~ ${mmdd(end)}</small></div>`).join('')}`:''}
     <h3>이벤트하우스 유형별 모아보기</h3>${grid(listings)}
     <h3>직접 찾아보기</h3>${grid(more)}
-    <p>다른 사이트에서 찾은 행사는 링크와 공지 본문을 직접 추가할 수 있어요.</p>
+    <p>슈퍼투데이는 개인용 자동 수집도 제한해 직접 열기만 지원합니다.</p>
     <button class="outline" data-action="create">${icon('plus')}이벤트 추가</button>
   </div>`,'wide greenDialog');
 }
@@ -155,14 +184,16 @@ function row(e) {
   return `<article data-row="${e.id}" class="row ${e.closed?'past':''}">
     ${bookmark(e)}
     <button class="event" data-id="${e.id}" data-action="detail">${art(e)}
-      <span class="desc"><strong>${e.unread?'<b class="fresh">신규</b>':''}${esc(e.title)}</strong><small>${esc(e.host)}${e.host===e.source?'':'<em>·</em>'+esc(e.source)}${duplicate?' <b class="alert">유사 응모</b>':''}</small></span></button>
+      <span class="desc"><strong>${e.unread?'<b class="fresh">신규</b>':''}${esc(e.title)}</strong>
+        <small class="byline"><span class="organizer">${esc(e.host)}</span>${e.host===e.source?'':'<span class="sourceName"><em>·</em>'+esc(e.source)+'</span>'}${duplicate?' <b class="alert">유사 응모</b>':''}</small>
+      </span></button>
     <div class="type"><span class="tag m${data.methods.indexOf(e.method)}">${esc(e.method)}</span></div>
     <div class="people">${e.winners?e.winners.toLocaleString()+'명':'미정'}</div>
     ${deadline(e)}
     <div class="rowActions">
     ${entered?`<button class="status ${e.state}" data-id="${e.id}" data-action="detail">${icon(e.state==='won'?'trophy':'check',16)}${labels[e.state]}</button>`:
-    (direct?external(direct,'바로가기','outline direct'):
-    `<button class="outline" data-id="${e.id}" data-action="detail" aria-haspopup="dialog">${e.closed||!e.url?'상세 보기':'응모하기'}${icon('right',14)}</button>`) +
+    (direct?external(direct,entryButton(direct),'outline direct'):
+    `<button class="outline" data-id="${e.id}" data-action="detail" aria-haspopup="dialog">${e.lookup&&e.end?'링크 찾기':'상세 보기'}${icon('right',14)}</button>`) +
     `<button class="icon done" data-id="${e.id}" data-action="done" aria-label="${esc(e.title)} 응모 완료로 표시" title="응모 완료로 표시">${icon('checkCircle',22)}</button>`}
     </div></article>`;
 }
@@ -174,27 +205,37 @@ function counters() {
   $('#stats').innerHTML=values.map(([img,label,key,count])=>`<button data-stat="${key}">
     <span class="statIcon ${key}">${icon(img,24)}</span><span class="statText">${label}<b>${count.toLocaleString()}<small>건</small></b></span>${icon('right',16)}</button>`).join('');
 }
+// Bookmarks and entry states are independent. Filter one list so overlaps appear once.
+const mineScopes={
+  all:e=>e.saved||e.state!=='open',
+  saved:e=>e.saved,
+  entered:e=>e.state!=='open'
+};
+const mineStates=[['','모든 상태'],['new','미응모'],['pending','발표 대기'],['won','당첨'],['lost','미당첨'],['closed','마감']];
+function availableStates(tab){
+  return mineStates.filter(([key])=>tab!=='entered'||key!=='new');
+}
 function tabs() {
   if(ui.query) return [['all','검색 결과'],['new','미응모'],['saved','보관함']];
-  if(ui.view==='history') return [['entered','전체'],['pending','발표 대기'],['won','당첨'],['lost','미당첨']];
-  if(ui.view==='saved') return [['all','전체'],['new','미응모'],['closed','마감']];
+  if(ui.view==='mine') return [['all','전체'],['saved','보관함'],['entered','응모 내역']];
   if(ui.view==='calendar') return [['all','전체'],['end','마감일'],['announcement','발표일']];
-  return [['active','진행 중'],['today','오늘 마감'],['new','미응모'],['manual','직접 등록'],['closed','마감']];
+  return [['active','진행 중'],['today','오늘 마감'],['90days',dateScopes['90days'].label],['2027',dateScopes['2027'].label],
+    ['new','미응모'],['manual','직접 등록'],['closed','마감']];
 }
 function filtered() {
   let rows=ui.query ? ui.query.ids.map(eventById).filter(Boolean) : [...data.events];
   if(ui.filter.watch)rows=rows.filter(watchMatch);
-  if(ui.view==='saved') rows=rows.filter(e=>e.saved);
-  if(ui.view==='history') rows=rows.filter(e=>e.state!=='open');
+  if(ui.view==='mine') rows=rows.filter(mineScopes[ui.tab]);
   if(ui.view==='calendar') rows=rows.filter(e=>(ui.tab!=='announcement'&&e.end===ui.day)||(ui.tab!=='end'&&e.state!=='open'&&e.announcement===ui.day));
   const rules={active:e=>!e.closed,today:e=>e.days===0&&!e.closed,new:e=>!e.closed&&e.state==='open',
     saved:e=>e.saved,manual:e=>e.source==='직접 등록',closed:e=>e.closed,pending:e=>e.state==='entered',
     won:e=>e.state==='won',lost:e=>e.state==='lost'};
-  if(rules[ui.tab]) rows=rows.filter(rules[ui.tab]);
+  const rule=dateScopes[ui.tab]?.matches||rules[ui.view==='mine'?ui.mineStatus:ui.tab];
+  if(rule) rows=rows.filter(rule);
   const {method,source,sns,winners,time}=ui.filter;
   const term=$('#keyword').value.trim().toLowerCase().replaceAll(' ','');
   rows=rows.filter(e=>(!method||method===e.method)&&(!source||source===e.source)&&(!sns||e.sns===(sns==='yes'))&&
-    (!winners||e.winners>=Number(winners))&&(!time||(!e.closed&&e.days!==null&&e.days<=Number(time)))&&
+    (!winners||e.winners>=Number(winners))&&(!time||dueWithin(e,Number(time)))&&
     (!term||[e.host,e.title,e.steps,e.prize,e.source,e.platform,e.details,e.memo].join(' ').toLowerCase().replaceAll(' ','').includes(term)));
   const when = e=>(e.end||'9999')+'T'+(endTime(e)||'23:59');
   if(ui.sort==='end') {
@@ -220,19 +261,29 @@ function list() {
   const pages=Math.ceil(items.length/pageSize);
   ui.page=Math.max(1,Math.min(ui.page,pages));
   const start=(ui.page-1)*pageSize;
-  const names={home:ui.query?'검색 결과':'이벤트 목록',saved:'보관함',history:'응모 내역',calendar:mmdd(ui.day)+' 일정'};
-  $('#listTitle').textContent=names[ui.view];
+  const names={home:ui.query?'검색 결과':'이벤트 목록',mine:'내 이벤트',calendar:mmdd(ui.day)+' 일정'};
+  $('#listTitle').textContent=dateScopes[ui.tab]?dateScopes[ui.tab].label+' 마감':names[ui.view];
   $('#count').textContent=items.length;
-  $('#tabs').innerHTML=tabs().map(([key,label])=>`<button data-tab="${key}" aria-pressed="${key===ui.tab}">${label}</button>`).join('');
+  const mine=ui.view==='mine';
+  $('#mineFilter').hidden=!mine;
+  if(mine) $('#mineStatus').innerHTML=opts(availableStates(ui.tab),ui.mineStatus);
+  $('#tabs').innerHTML=tabs().map(([key,label])=>{
+    const scope=mine?mineScopes[key]:key==='2027'?dateScopes[key].matches:null;
+    const count=scope?`<span class="scopeCount">${data.events.filter(scope).length}</span>`:'';
+    return `<button data-tab="${key}" aria-pressed="${key===ui.tab}">${label}${count}</button>`;
+  }).join('');
   const sorts=[['end','마감 임박순'],['newest','최신 등록순'],['most','당첨 인원순'],['result','발표일순']];
-  if(ui.view==='history') sorts.unshift(['applied','응모 최신순']);
+  if(mine) sorts.unshift(['applied','응모 최신순']);
   if(ui.query) sorts.unshift(['rank','관련도순']);
   $('#sort').innerHTML=opts(sorts,ui.sort);
   const filters=Object.entries(ui.filter).filter(([,val])=>val);
   $('#filterCount').textContent=filters.length||'';
   $('#filterBtn').classList.toggle('selected',!!filters.length);
   $('#appliedFilters').innerHTML=filters.map(([key,val])=>`<button class="chip" data-clear="${key}">${esc(({sns:val==='no'?'SNS 없이':'SNS 참여',winners:val+'명 이상',time:val+'일 이내 마감'})[key]||val)}${icon('x',14)}</button>`).join('');
-  const empty=ui.busy?'공개 이벤트를 불러오고 있습니다.':ui.view==='calendar'?'이 날짜에 해당하는 일정이 없습니다.':ui.view==='saved'?'책갈피를 눌러 관심 있는 이벤트를 담아보세요.':ui.view==='history'?'참여 후 체크하면 응모 내역이 여기에 모입니다.':'조건에 맞는 이벤트가 없습니다.';
+  const hints={all:'책갈피로 보관하거나 응모 완료로 표시한 이벤트가 여기에 모입니다.',
+    saved:'책갈피를 눌러 관심 있는 이벤트를 담아보세요.',entered:'응모 완료로 표시하면 여기에 기록됩니다.'};
+  const empty=ui.busy?'공개 이벤트를 불러오고 있습니다.':ui.view==='calendar'?'이 날짜에 해당하는 일정이 없습니다.':
+    mine&&!filters.length&&!ui.mineStatus&&!$('#keyword').value.trim()?hints[ui.tab]:'조건에 맞는 이벤트가 없습니다.';
   $('#results').innerHTML=items.length?`<div class="columns"><span></span><span>이벤트 · 경품</span><span>참여 방식</span><span>당첨 인원</span><span>마감일</span><span>응모 관리</span></div>`+
      items.slice(start,start+pageSize).map(row).join(''):`<div class="empty">${icon('gift',32)}${empty}<button class="outline" data-nav="home">전체 목록 보기</button></div>`;
   let nums='';
@@ -240,20 +291,106 @@ function list() {
   for(let n=first;n<=Math.min(pages,first+4);n++) nums+=`<button class="${n===ui.page?'active':''}" data-page="${n}">${n}</button>`;
   $('#pages').innerHTML=pages<2?'':`<button data-page="${ui.page-1}" ${ui.page===1?'disabled':''} aria-label="이전 페이지">${icon('left')}</button>${nums}<button data-page="${ui.page+1}" ${ui.page===pages?'disabled':''} aria-label="다음 페이지">${icon('right')}</button>`;
 }
+const preview=$('#dayPreview');
+let previewDay=null, previewTimer;
+function hidePreview(){
+  clearTimeout(previewTimer);
+  previewDay?.removeAttribute('aria-controls');
+  previewDay=null;
+  preview.hidden=true;
+}
+function leavePreview(){
+  clearTimeout(previewTimer);
+  previewTimer=setTimeout(hidePreview,140);
+}
+function previewRow(e,announcement){
+  const state=e.state==='open'?(e.saved?'보관함':''):labels[e.state];
+  const kind=announcement?'발표':e.closed?'마감됨':'마감';
+  return `<button class="previewEvent" data-action="detail" data-id="${esc(e.id)}" aria-haspopup="dialog">
+    <span class="previewKind ${announcement?'result':''}">${kind}</span>
+    <span class="previewInfo"><b class="organizer">${esc(e.host)}</b>${state?`<small>${state}</small>`:''}
+      <span>${esc(e.title)}</span></span>${icon('right',14)}</button>`;
+}
+function showPreview(button,ends,results){
+  hidePreview();
+  if(!button.isConnected||modal.open||(!ends.length&&!results.length))return;
+  const day=button.dataset.day;
+  const caption=[ends.length&&'마감 '+ends.length,results.length&&'발표 '+results.length].filter(Boolean).join(' · ');
+  // Keep announcements visible even on dates with many deadlines.
+  preview.innerHTML=`<div class="previewHead"><strong>${Number(day.slice(5,7))}월 ${Number(day.slice(8))}일</strong>
+    <span>${caption}</span><button data-day="${day}">전체 보기 ${icon('right',14)}</button></div>
+    <div class="previewList">${results.map(e=>previewRow(e,true)).join('')}${ends.map(e=>previewRow(e,false)).join('')}</div>`;
+  previewDay=button;
+  button.setAttribute('aria-controls',preview.id);
+  const rect=button.getBoundingClientRect(), margin=10, gap=2;
+  const above=rect.top-margin-gap, below=innerHeight-rect.bottom-margin-gap;
+  preview.hidden=false;
+  preview.style.maxHeight=Math.min(360,Math.max(above,below))+'px';
+  const {width,height}=preview.getBoundingClientRect();
+  const left=Math.min(document.documentElement.clientWidth-width-margin,rect.left+(rect.width-width)/2);
+  preview.style.left=Math.max(margin,left)+'px';
+  preview.style.top=(below>=height||below>=above?rect.bottom+gap:rect.top-gap-height)+'px';
+}
+function bindPreview(button,ends,results){
+  const show=()=>showPreview(button,ends,results);
+  button.onpointerenter=ev=>{
+    if(ev.pointerType==='touch')return;
+    clearTimeout(previewTimer);
+    if(previewDay===button)return;
+    hidePreview();
+    previewTimer=setTimeout(show,120);
+  };
+  button.onpointerleave=leavePreview;
+  button.onfocus=()=>{if(button.matches(':focus-visible'))show()};
+  button.onblur=ev=>{if(!preview.contains(ev.relatedTarget))hidePreview()};
+  button.onkeydown=ev=>{
+    if(ev.key==='ArrowDown'&&previewDay===button){
+      ev.preventDefault();
+      preview.querySelector('button').focus();
+    }
+  };
+}
+preview.onpointerenter=()=>clearTimeout(previewTimer);
+preview.onpointerleave=leavePreview;
+preview.onfocusout=ev=>{if(!preview.contains(ev.relatedTarget))hidePreview()};
+document.addEventListener('keydown',ev=>{
+  if(ev.key==='Escape'&&previewDay){
+    if(preview.contains(document.activeElement))previewDay.focus({preventScroll:true});
+    hidePreview();
+  }
+});
+window.addEventListener('scroll',hidePreview,{passive:true});
+window.addEventListener('resize',hidePreview);
+window.addEventListener('blur',hidePreview);
+
 function calendar() {
   const month=new Date(ui.month+'-01T00:00:00Z'), year=month.getUTCFullYear(), m=month.getUTCMonth();
   const days=new Date(Date.UTC(year,m+1,0)).getUTCDate();
   let html='<div class="calHead"><button class="icon" data-month="-1" aria-label="이전 달">'+icon('left')+'</button><h2>'+year+'년 '+(m+1)+'월</h2><button class="icon" data-month="1" aria-label="다음 달">'+icon('right')+'</button><button class="outline" data-month="0">오늘</button></div>';
   html+='<div class="week">'+Array.from('일월화수목금토').map(d=>'<b>'+d+'</b>').join('')+'<span></span>'.repeat(month.getUTCDay());
+  const schedule=new Map();
+  function add(day,kind,e){
+    if(!day?.startsWith(ui.month+'-'))return;
+    if(!schedule.has(day))schedule.set(day,{ends:[],results:[]});
+    schedule.get(day)[kind].push(e);
+  }
+  for(const e of data.events){
+    add(e.end,'ends',e);
+    if(e.state!=='open')add(e.announcement,'results',e);
+  }
   for(let i=1;i<=days;i++) {
     const day=ui.month+'-'+String(i).padStart(2,'0');
-    const end=data.events.filter(e=>e.end===day).length;
-    const announce=data.events.filter(e=>e.state!=='open'&&e.announcement===day).length;
-    html+=`<button class="${ui.day===day?'chosen':''} ${day===data.today?'now':''}" data-day="${day}"><b>${i}</b>${end?'<small>마감 '+end+'</small>':''}${announce?'<small class="prize">발표 '+announce+'</small>':''}</button>`;
+    const slot=schedule.get(day),end=slot?.ends.length,announce=slot?.results.length;
+    html+=`<button class="${day===data.today?'now':''}" data-day="${day}" aria-pressed="${ui.day===day}"><b>${i}</b>${end?'<small>마감 '+end+'</small>':''}${announce?'<small class="prize">발표 '+announce+'</small>':''}</button>`;
   }
   $('#calendar').innerHTML=html+'</div>';
+  $('#calendar').querySelectorAll('[data-day]').forEach(button=>{
+    const slot=schedule.get(button.dataset.day);
+    if(slot)bindPreview(button,slot.ends,slot.results);
+  });
 }
 function render() {
+  hidePreview();
   const unread=data.events.filter(e=>e.unread).length;
   $('#badge').hidden=!unread;
   $('#badge').textContent=unread>99?'99+':unread;
@@ -277,17 +414,28 @@ function render() {
   $('.refresh').disabled=ui.busy;
   const errors=data.feeds.filter(f=>f.error);
   $('#warning').hidden=!errors.length&&!data.socialError;
-  $('#warning').textContent=[data.socialError,...errors.map(f=>f.source+' 수집 실패 · '+f.error)].filter(Boolean).join(' ');
+  $('#warning').textContent=[data.socialError,...errors.map(f=>f.source+' · '+f.error)].filter(Boolean).join(' ');
   counters();list();
 }
-function go(view='home',tab='',query=null) {
-  if(view==='agent'){
-    if(location.hash!=='#agent')history.replaceState(null,'','#agent');
-    checkAgentModel();
-  }else if(location.hash==='#agent')history.replaceState(null,'',location.pathname+location.search);
-  Object.assign(ui,{view,tab,query,filter:blank(),page:1,day:data.today,month:data.today.slice(0,7),
-     sort:query?'rank':view==='history'?'applied':'end'});
+function syncViewLink(){
+  let hash='';
+  if(ui.view==='agent'||ui.view==='calendar') hash='#'+ui.view;
+  if(ui.view==='home'&&dateScopes[ui.tab]) hash='#'+ui.tab;
+  if(ui.view==='mine'){
+    hash='#mine';
+    if(ui.tab!=='all'||ui.mineStatus) hash+='/'+ui.tab;
+    if(ui.mineStatus) hash+='/'+ui.mineStatus;
+  }
+  if(hash!==location.hash&&(hash||/^#(agent|calendar|mine|saved|history|90days|2027)(\/|$)/.test(location.hash))){
+    history.replaceState(null,'',location.pathname+location.search+hash);
+  }
+}
+function go(view='home',tab='',query=null,mineStatus='') {
+  if(view==='agent') checkAgentModel();
+  Object.assign(ui,{view,tab,query,mineStatus,filter:blank(),page:1,day:data.today,month:data.today.slice(0,7),
+     sort:query?'rank':view==='mine'&&tab==='entered'?'applied':'end'});
   ui.tab=tab||tabs()[0][0];
+  syncViewLink();
   $('#keyword').value='';
   $('#question').value=query?.text||'';
   render();
@@ -302,12 +450,14 @@ async function refresh(auto=false) {
   ui.busy=true;
   render();
   try {
-    const {changes,failed}=await api('refresh',{auto});
+    const {changes,failed,updated={},partial=[]}=await api('refresh',{auto});
     await load();
     const added=Object.values(changes).reduce((a,b)=>a+b,0);
     const count=Object.keys(changes).length;
-    if(!auto||added) toast(!count&&!failed.length?'최근에 수집했어요. 1분 후 다시 시도하세요.':
-      `${count}곳 수집 · 새 이벤트 ${added}건${failed.length?' · 실패 '+failed.length+'곳':''}`);
+    const changed=Object.values(updated).reduce((a,b)=>a+b,0);
+    if(!auto||added||changed) toast(!count&&!failed.length?'최근에 수집했어요. 1분 후 다시 시도하세요.':
+      `${count}곳 수집 · 신규 ${added}건 · 변경 ${changed}건`+
+      (partial.length?' · 일부 수집 '+partial.length+'곳':'')+(failed.length?' · 실패 '+failed.length+'곳':''));
   } finally {ui.busy=false;render()}
 }
 const collectedAt = stamp=>stamp?(stamp.startsWith(data.today)?'오늘':mmdd(stamp))+' '+stamp.slice(11,16):'수집 전';
@@ -331,6 +481,7 @@ function alerts() {
   </div>`,'wide greenDialog');
 }
 function dialog(title,body,cls='') {
+  hidePreview();
   modal.className=cls;
   modal.innerHTML=`<div class="dialogTop"><h2 id="dialogTitle">${esc(title)}</h2><button class="icon" data-action="close" aria-label="닫기">${icon('x',22)}</button></div>${body}`;
   if(!modal.open)modal.showModal();
@@ -344,14 +495,14 @@ function filters() {
     ${select('method','참여 방식',data.methods)}
     ${select('sns','소셜 미디어',[['no','SNS 없이 참여'],['yes','SNS 참여']])}
     ${select('winners','당첨 인원',['10','50','100','500'].map(v=>[v,v+'명 이상']))}
-    ${select('time','마감일',['1','3','7'].map(v=>[v,v+'일 이내 마감']))}
+    ${select('time','마감일',['1','3','7','30','90'].map(v=>[v,v+'일 이내 마감']))}
     <div class="bottom"><button class="outline" type="button" data-action="reset">초기화</button><button class="primary">필터 적용</button></div></form>`);
 }
 function details(e) {
   const info=(key,value)=>value?`<dt>${key}</dt><dd>${esc(value)}</dd>`:'';
   const similar=group(e);
   const manual=e.source==='직접 등록';
-  const target=directLink(e)||e.url;
+  const target=directLink(e);
   const steps=e.steps.split(/\s*→\s*|\n+/).map(s=>s.trim()).filter(Boolean);
   const due=e.closed?'마감':e.days===0?'오늘 마감':e.days===null?'마감일 미정':'D-'+e.days;
   dialog(!e.closed&&e.state==='open'&&target?'응모하기':'이벤트 상세',`<div class="detail">
@@ -395,8 +546,8 @@ async function settings() {
   dialog('설정 및 데이터',`<div class="settings"><h3>공개 이벤트 수집</h3>
     <p>${data.status.scheduled?'최근 예약 실행 · '+collectedAt(data.status.scheduled)+'<br>':'아직 예약 실행 기록이 없습니다.<br>'}Windows 예약 작업은 로그인할 때와 매시 5분에 실행됩니다. 화면을 열 때도 마지막 시도에서 1시간이 지난 사이트를 갱신합니다.</p>
     <button class="outline" data-action="alerts">${icon('bell',16)}알림함 열기</button>
-    <p>신규 이벤트는 이 대시보드에서만 알려드려요. 수동 수집은 사이트별 1분 간격으로 가능합니다.</p>
-    ${data.feeds.map(f=>`<div class="feed"><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.source)} ${icon('external',14)}</a><small>${f.fetched?f.fetched.slice(0,16).replace('T',' ')+' · '+f.size+'건':'수집 전'}</small></div>`).join('')}
+    <p>공개 목록을 사이트별로 최대 10페이지까지 확인해요. 새 공지만 알림함에 추가하고, 변경된 공지는 응모 기록을 유지하며 갱신해요. 수동 수집은 사이트별 1분 간격으로 가능합니다.</p>
+    ${data.feeds.map(f=>`<div class="feed"><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.source)} ${icon('external',14)}</a><small>${f.fetched?f.fetched.slice(0,16).replace('T',' ')+(f.pages?' · '+f.pages+'페이지':'')+' · '+f.size+'건'+(f.updated?' · 변경 '+f.updated+'건':''):'수집 전'}</small></div>`).join('')}
     <h3>SNS 연결</h3><p>${data.login?esc(data.login)+' 로그인 사용 중':'이 PC 전용'} · 예약 수집 계정 ${data.socialFeeds.length}개</p>
     <button class="outline" data-social="setup">계정과 확장 프로그램 설정</button>
     <h3>로컬 AI 요약</h3><p id="model">Ollama 연결 확인 중…</p>
@@ -475,6 +626,11 @@ async function click(event) {
   const id=d.id||d.row, e=eventById(id);
   if(d.nav)go(d.nav);
   else if(d.agent)await agentAction(d,btn);
+  else if(d.action==='editLink'){
+    details(e);
+    const editor=modal.querySelector('.linkEditor');
+    if(editor){editor.open=true;editor.querySelector('input').focus()}
+  }
   else if(d.action==='resetLink')await saveDestination(btn.form,'');
   else if(d.social)socialPanel(d.social);
   else if(d.action==='logout'){await api('logout',{});history.replaceState(null,'','/');location.reload()}
@@ -491,12 +647,28 @@ async function click(event) {
   else if(d.feed){
     modal.close();go();ui.filter.source=d.feed;list();$('#listing').scrollIntoView();
   }
-  else if(d.stat)go(['won','entered'].includes(d.stat)?'history':'home',d.stat);
-  else if(d.tab){ui.tab=d.tab;ui.page=1;list()}
+  else if(d.stat==='won'||d.stat==='entered')go('mine','entered',null,d.stat==='won'?'won':'');
+  else if(d.stat)go('home',d.stat);
+  else if(d.tab){
+    if(ui.view==='mine'&&d.tab!==ui.tab){
+      ui.mineStatus='';
+      if(d.tab==='entered'&&ui.sort==='end')ui.sort='applied';
+      else if(d.tab!=='entered'&&ui.sort==='applied')ui.sort='end';
+    }
+    ui.tab=d.tab;ui.page=1;syncViewLink();list();
+  }
   else if(d.query)await search(d.query);
   else if(d.page){ui.page=Number(d.page);list();$('#listing').scrollIntoView()}
   else if(d.clear){ui.filter[d.clear]='';ui.page=1;list()}
-  else if(d.day){ui.day=d.day;ui.tab='all';ui.page=1;render()}
+  else if(d.day){
+    const all=preview.contains(btn);
+    hidePreview();
+    ui.day=d.day;ui.tab='all';ui.page=1;
+    $('#calendar').querySelectorAll('[data-day]').forEach(day=>day.setAttribute('aria-pressed',String(day.dataset.day===ui.day)));
+    if(all){ui.filter=blank();$('#keyword').value=''}
+    list();
+    if(all)$('#listing').scrollIntoView();
+  }
   else if(d.month){
     const dt=new Date(ui.month+'-01T00:00:00Z');dt.setUTCMonth(dt.getUTCMonth()+Number(d.month));
     ui.day=d.month==='0'?data.today:dt.toISOString().slice(0,10);
@@ -575,6 +747,9 @@ modal.addEventListener('click',ev=>{
     if(ev.clientX<b.left||ev.clientX>b.right||ev.clientY<b.top||ev.clientY>b.bottom)modal.close();
   }
 });
+$('#mineStatus').addEventListener('change',e=>{
+  ui.mineStatus=e.target.value;ui.page=1;syncViewLink();list();
+});
 $('#keyword').addEventListener('input',()=>{ui.page=1;list()});
 $('#sort').addEventListener('change',e=>{ui.sort=e.target.value;ui.page=1;list()});
 async function checkUpdates(){
@@ -594,6 +769,15 @@ async function start() {
   syncAiSwitches();
   await load();
   function openPanel(){
+    const [page,section,status]=location.hash.slice(1).split('/');
+    if(page==='mine'){
+      const tab=Object.hasOwn(mineScopes,section)?section:'all';
+      go('mine',tab,null,availableStates(tab).some(([key])=>key===status)?status:'');
+    }
+    if(page==='saved'||page==='history')go('mine',page==='saved'?'saved':'entered');
+    if(Object.hasOwn(dateScopes,page))go('home',page);
+    if(!page&&(ui.view==='mine'||ui.view==='calendar'||dateScopes[ui.tab]))go('home');
+    if(location.hash==='#calendar')go('calendar');
     if(location.hash==='#agent')go('agent');
     if(location.hash==='#sites')sites();
     if(location.hash==='#alerts')alerts();
