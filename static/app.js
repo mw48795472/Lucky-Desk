@@ -268,20 +268,106 @@ function list() {
   for(let n=first;n<=Math.min(pages,first+4);n++) nums+=`<button class="${n===ui.page?'active':''}" data-page="${n}">${n}</button>`;
   $('#pages').innerHTML=pages<2?'':`<button data-page="${ui.page-1}" ${ui.page===1?'disabled':''} aria-label="이전 페이지">${icon('left')}</button>${nums}<button data-page="${ui.page+1}" ${ui.page===pages?'disabled':''} aria-label="다음 페이지">${icon('right')}</button>`;
 }
+const preview=$('#dayPreview');
+let previewDay=null, previewTimer;
+function hidePreview(){
+  clearTimeout(previewTimer);
+  previewDay?.removeAttribute('aria-controls');
+  previewDay=null;
+  preview.hidden=true;
+}
+function leavePreview(){
+  clearTimeout(previewTimer);
+  previewTimer=setTimeout(hidePreview,140);
+}
+function previewRow(e,announcement){
+  const state=e.state==='open'?(e.saved?'보관함':''):labels[e.state];
+  const kind=announcement?'발표':e.closed?'마감됨':'마감';
+  return `<button class="previewEvent" data-action="detail" data-id="${esc(e.id)}" aria-haspopup="dialog">
+    <span class="previewKind ${announcement?'result':''}">${kind}</span>
+    <span class="previewInfo"><b class="organizer">${esc(e.host)}</b>${state?`<small>${state}</small>`:''}
+      <span>${esc(e.title)}</span></span>${icon('right',14)}</button>`;
+}
+function showPreview(button,ends,results){
+  hidePreview();
+  if(!button.isConnected||modal.open||(!ends.length&&!results.length))return;
+  const day=button.dataset.day;
+  const caption=[ends.length&&'마감 '+ends.length,results.length&&'발표 '+results.length].filter(Boolean).join(' · ');
+  // Keep announcements visible even on dates with many deadlines.
+  preview.innerHTML=`<div class="previewHead"><strong>${Number(day.slice(5,7))}월 ${Number(day.slice(8))}일</strong>
+    <span>${caption}</span><button data-day="${day}">전체 보기 ${icon('right',14)}</button></div>
+    <div class="previewList">${results.map(e=>previewRow(e,true)).join('')}${ends.map(e=>previewRow(e,false)).join('')}</div>`;
+  previewDay=button;
+  button.setAttribute('aria-controls',preview.id);
+  const rect=button.getBoundingClientRect(), margin=10, gap=2;
+  const above=rect.top-margin-gap, below=innerHeight-rect.bottom-margin-gap;
+  preview.hidden=false;
+  preview.style.maxHeight=Math.min(360,Math.max(above,below))+'px';
+  const {width,height}=preview.getBoundingClientRect();
+  const left=Math.min(document.documentElement.clientWidth-width-margin,rect.left+(rect.width-width)/2);
+  preview.style.left=Math.max(margin,left)+'px';
+  preview.style.top=(below>=height||below>=above?rect.bottom+gap:rect.top-gap-height)+'px';
+}
+function bindPreview(button,ends,results){
+  const show=()=>showPreview(button,ends,results);
+  button.onpointerenter=ev=>{
+    if(ev.pointerType==='touch')return;
+    clearTimeout(previewTimer);
+    if(previewDay===button)return;
+    hidePreview();
+    previewTimer=setTimeout(show,120);
+  };
+  button.onpointerleave=leavePreview;
+  button.onfocus=()=>{if(button.matches(':focus-visible'))show()};
+  button.onblur=ev=>{if(!preview.contains(ev.relatedTarget))hidePreview()};
+  button.onkeydown=ev=>{
+    if(ev.key==='ArrowDown'&&previewDay===button){
+      ev.preventDefault();
+      preview.querySelector('button').focus();
+    }
+  };
+}
+preview.onpointerenter=()=>clearTimeout(previewTimer);
+preview.onpointerleave=leavePreview;
+preview.onfocusout=ev=>{if(!preview.contains(ev.relatedTarget))hidePreview()};
+document.addEventListener('keydown',ev=>{
+  if(ev.key==='Escape'&&previewDay){
+    if(preview.contains(document.activeElement))previewDay.focus({preventScroll:true});
+    hidePreview();
+  }
+});
+window.addEventListener('scroll',hidePreview,{passive:true});
+window.addEventListener('resize',hidePreview);
+window.addEventListener('blur',hidePreview);
+
 function calendar() {
   const month=new Date(ui.month+'-01T00:00:00Z'), year=month.getUTCFullYear(), m=month.getUTCMonth();
   const days=new Date(Date.UTC(year,m+1,0)).getUTCDate();
   let html='<div class="calHead"><button class="icon" data-month="-1" aria-label="이전 달">'+icon('left')+'</button><h2>'+year+'년 '+(m+1)+'월</h2><button class="icon" data-month="1" aria-label="다음 달">'+icon('right')+'</button><button class="outline" data-month="0">오늘</button></div>';
   html+='<div class="week">'+Array.from('일월화수목금토').map(d=>'<b>'+d+'</b>').join('')+'<span></span>'.repeat(month.getUTCDay());
+  const schedule=new Map();
+  function add(day,kind,e){
+    if(!day?.startsWith(ui.month+'-'))return;
+    if(!schedule.has(day))schedule.set(day,{ends:[],results:[]});
+    schedule.get(day)[kind].push(e);
+  }
+  for(const e of data.events){
+    add(e.end,'ends',e);
+    if(e.state!=='open')add(e.announcement,'results',e);
+  }
   for(let i=1;i<=days;i++) {
     const day=ui.month+'-'+String(i).padStart(2,'0');
-    const end=data.events.filter(e=>e.end===day).length;
-    const announce=data.events.filter(e=>e.state!=='open'&&e.announcement===day).length;
-    html+=`<button class="${ui.day===day?'chosen':''} ${day===data.today?'now':''}" data-day="${day}"><b>${i}</b>${end?'<small>마감 '+end+'</small>':''}${announce?'<small class="prize">발표 '+announce+'</small>':''}</button>`;
+    const slot=schedule.get(day),end=slot?.ends.length,announce=slot?.results.length;
+    html+=`<button class="${day===data.today?'now':''}" data-day="${day}" aria-pressed="${ui.day===day}"><b>${i}</b>${end?'<small>마감 '+end+'</small>':''}${announce?'<small class="prize">발표 '+announce+'</small>':''}</button>`;
   }
   $('#calendar').innerHTML=html+'</div>';
+  $('#calendar').querySelectorAll('[data-day]').forEach(button=>{
+    const slot=schedule.get(button.dataset.day);
+    if(slot)bindPreview(button,slot.ends,slot.results);
+  });
 }
 function render() {
+  hidePreview();
   const unread=data.events.filter(e=>e.unread).length;
   $('#badge').hidden=!unread;
   $('#badge').textContent=unread>99?'99+':unread;
@@ -310,14 +396,14 @@ function render() {
 }
 function syncViewLink(){
   let hash='';
-  if(ui.view==='agent') hash='#agent';
+  if(ui.view==='agent'||ui.view==='calendar') hash='#'+ui.view;
   if(ui.view==='home'&&dateScopes[ui.tab]) hash='#'+ui.tab;
   if(ui.view==='mine'){
     hash='#mine';
     if(ui.tab!=='all'||ui.mineStatus) hash+='/'+ui.tab;
     if(ui.mineStatus) hash+='/'+ui.mineStatus;
   }
-  if(hash!==location.hash&&(hash||/^#(agent|mine|saved|history|90days|2027)(\/|$)/.test(location.hash))){
+  if(hash!==location.hash&&(hash||/^#(agent|calendar|mine|saved|history|90days|2027)(\/|$)/.test(location.hash))){
     history.replaceState(null,'',location.pathname+location.search+hash);
   }
 }
@@ -372,6 +458,7 @@ function alerts() {
   </div>`,'wide greenDialog');
 }
 function dialog(title,body,cls='') {
+  hidePreview();
   modal.className=cls;
   modal.innerHTML=`<div class="dialogTop"><h2 id="dialogTitle">${esc(title)}</h2><button class="icon" data-action="close" aria-label="닫기">${icon('x',22)}</button></div>${body}`;
   if(!modal.open)modal.showModal();
@@ -550,7 +637,15 @@ async function click(event) {
   else if(d.query)await search(d.query);
   else if(d.page){ui.page=Number(d.page);list();$('#listing').scrollIntoView()}
   else if(d.clear){ui.filter[d.clear]='';ui.page=1;list()}
-  else if(d.day){ui.day=d.day;ui.tab='all';ui.page=1;render()}
+  else if(d.day){
+    const all=preview.contains(btn);
+    hidePreview();
+    ui.day=d.day;ui.tab='all';ui.page=1;
+    $('#calendar').querySelectorAll('[data-day]').forEach(day=>day.setAttribute('aria-pressed',String(day.dataset.day===ui.day)));
+    if(all){ui.filter=blank();$('#keyword').value=''}
+    list();
+    if(all)$('#listing').scrollIntoView();
+  }
   else if(d.month){
     const dt=new Date(ui.month+'-01T00:00:00Z');dt.setUTCMonth(dt.getUTCMonth()+Number(d.month));
     ui.day=d.month==='0'?data.today:dt.toISOString().slice(0,10);
@@ -658,7 +753,8 @@ async function start() {
     }
     if(page==='saved'||page==='history')go('mine',page==='saved'?'saved':'entered');
     if(Object.hasOwn(dateScopes,page))go('home',page);
-    if(!page&&(ui.view==='mine'||dateScopes[ui.tab]))go('home');
+    if(!page&&(ui.view==='mine'||ui.view==='calendar'||dateScopes[ui.tab]))go('home');
+    if(location.hash==='#calendar')go('calendar');
     if(location.hash==='#agent')go('agent');
     if(location.hash==='#sites')sites();
     if(location.hash==='#alerts')alerts();
