@@ -161,7 +161,9 @@ function row(e) {
   return `<article data-row="${e.id}" class="row ${e.closed?'past':''}">
     ${bookmark(e)}
     <button class="event" data-id="${e.id}" data-action="detail">${art(e)}
-      <span class="desc"><strong>${e.unread?'<b class="fresh">신규</b>':''}${esc(e.title)}</strong><small>${esc(e.host)}${e.host===e.source?'':'<em>·</em>'+esc(e.source)}${duplicate?' <b class="alert">유사 응모</b>':''}</small></span></button>
+      <span class="desc"><strong>${e.unread?'<b class="fresh">신규</b>':''}${esc(e.title)}</strong>
+        <small class="byline"><span class="organizer">${esc(e.host)}</span>${e.host===e.source?'':'<span class="sourceName"><em>·</em>'+esc(e.source)+'</span>'}${duplicate?' <b class="alert">유사 응모</b>':''}</small>
+      </span></button>
     <div class="type"><span class="tag m${data.methods.indexOf(e.method)}">${esc(e.method)}</span></div>
     <div class="people">${e.winners?e.winners.toLocaleString()+'명':'미정'}</div>
     ${deadline(e)}

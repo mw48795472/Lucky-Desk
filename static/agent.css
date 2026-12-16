@@ -38,6 +38,7 @@ header nav{gap:clamp(15px,1.75vw,25px)}
 .agentRow{background:#fff;border:1px solid var(--line);border-radius:15px;padding:19px 23px}
 .agentTitle{justify-content:flex-start;flex-wrap:wrap;gap:9px}
 .agentTitle button{font-size:16px;font-weight:680;white-space:normal;text-align:left;display:block}
+.agentTitle .organizer{font-size:1.125em;font-weight:700}
 .agentTitle span:not(.agentState){color:#94ab9e}
 .agentTitle small{margin-left:auto;color:#61766a}
 .agentState{border-radius:7px;font-weight:600;padding:4px 9px;font-size:12px}

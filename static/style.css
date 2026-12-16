@@ -176,6 +176,9 @@ h1{font-size:clamp(24px,2.3vw,32px);font-weight:760;color:#113c2a;letter-spacing
 .desc strong{font-size:16px;font-weight:650;color:#212b25;letter-spacing:-.04em}
 .event:hover strong{color:#088550}
 .desc small{color:#77807b;font-weight:420;margin-top:3px;letter-spacing:-.025em}
+.desc .byline{white-space:normal}
+.organizer{font-size:16px;font-weight:650;color:#215c43}
+.sourceName{white-space:nowrap;display:inline-block}
 em{font-style:normal;margin:0 7px;color:#9da5a1}
 .tag,.status{font-size:13px;border-radius:7px;padding:4px 10px;font-weight:550;line-height:1.45;background:#f0f3f1;color:#586460}
 .m0{background:#edf3ff;color:#456fc9}.m1{background:#f1eeff;color:#7758c8}.m2{background:#fff2e6;color:#c27032}.m3,.m5{background:#e4f8ee;color:#118c5b}.m4{background:#fcecf3;color:#c95188}
@@ -247,7 +250,7 @@ dt{color:var(--muted)}dd{white-space:pre-line}
 .greenDialog .detail{padding-top:0}
 .entryHero{margin:0 -26px;background:radial-gradient(circle at 92% 110%,#ffffff60 0 22%,transparent 22.5% 29%,#ffffff48 29.5% 38%,transparent 38.5%),linear-gradient(105deg,#e0f6e9,#c4f1dc);padding:21px 26px}
 .entryHero .heading{justify-content:space-between;align-items:flex-start}
-.entryHero .heading small{color:#34674f;font-size:14px;font-weight:550}
+.entryHero .heading small{color:#215c43;font-size:18px;font-weight:650}
 .entryHero .heading h3{font-size:22px;line-height:1.4;color:#103f2a}
 .entryHero .save{background:#ffffffbd;margin:0}
 .entryHero .save.on{color:var(--green)}
@@ -348,6 +351,7 @@ html[data-ticket-forward="ready"] .ticketForward+.entryTarget{display:none}
  .event{grid-area:1/1/2/4;gap:10px;padding-right:33px}
  .desc strong{white-space:normal;font-size:15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
  .desc small{font-size:12px}
+ .organizer{font-size:15px}
  .type{grid-area:2/1;text-align:left}
  .tag{font-size:12px;padding:3px 8px}
  .deadline{grid-area:2/2;display:flex;align-items:center;justify-content:flex-end;gap:5px}
@@ -363,6 +367,7 @@ html[data-ticket-forward="ready"] .ticketForward+.entryTarget{display:none}
  .dialogTop{padding:13px 16px}
  .directory{padding:16px}
  .entryHero{margin:0 -17px;padding:17px}
+ .entryHero .heading small{font-size:17px}
  .entryHero .heading h3{font-size:19px}
  .listLinks{gap:8px}
  .listLinks .refresh{height:31px;width:30px}

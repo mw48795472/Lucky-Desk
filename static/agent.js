@@ -47,7 +47,7 @@ function agentRow(e){
   return `<article class="agentRow">
     <div class="agentTitle">
       <span class="agentState ${!a?'pending':needsCheck(e)?'review':'ready'}">${state}</span>
-      <button data-action="detail" data-id="${e.id}">${esc(e.host)} <span>·</span> ${esc(e.title)}</button>
+      <button data-action="detail" data-id="${e.id}"><b class="organizer">${esc(e.host)}</b> <span>·</span> ${esc(e.title)}</button>
       <small>${!e.end?'마감일 미정':e.days===0?'오늘 마감':mmdd(e.end)+' 마감'} · ${esc(e.source)}</small>
     </div>
     <div class="agentText">${esc(e.steps||e.details?.slice(0,180)||'응모 절차는 원문에서 확인하세요.')}</div>
