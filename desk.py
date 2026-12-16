@@ -1,5 +1,5 @@
 """Persistent event metadata and independent personal records."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, date, timedelta
 from hashlib import sha256
 from http.client import HTTPException
@@ -12,9 +12,10 @@ import uuid
 from urllib.parse import urlsplit
 import social
 import destinations
+import entry_directory
 import event_agent
 
-from collect import MANUAL, METHODS, SOURCES, TICKET, download, now, public_link
+from collect import HOUSE, MANUAL, METHODS, SOURCES, TICKET, Listings, download, now, public_link
 
 STATES = ("open", "entered", "won", "lost")
 DEFAULT_DB = Path(__file__).resolve().parent / "runtime" / "desk.sqlite3"
@@ -126,16 +127,18 @@ class Desk:
         finally:
             db.close()
 
-    def events(self):
+    def events(self, key=None, connection=None):
         at = now()
-        with self.connect() as db:
+        with (nullcontext(connection) if connection is not None else self.connect()) as db:
             return [enrich(row, at) for row in db.execute("""
                 SELECT events.*, alerts.seq AS alert, alerts.unread, links.url AS destination,
                        a.payload AS analysis, a.fingerprint FROM events
                 LEFT JOIN agent_results a ON events.id=a.event_id
                 LEFT JOIN entry_links links ON links.event_id=events.id
                     AND links.deadline=json_extract(events.info,'$.end')
-                LEFT JOIN alerts ON alerts.event_id=events.id ORDER BY events.rowid DESC""")]
+                LEFT JOIN alerts ON alerts.event_id=events.id """ +
+                ("WHERE events.id=? " if key is not None else "") + "ORDER BY events.rowid DESC",
+                (key,) if key is not None else ())]
 
     def set_destination(self, fields):
         key = fields.get("id")
@@ -147,9 +150,9 @@ class Desk:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT info FROM events WHERE id=?", (key,)).fetchone()
             event = json.loads(row["info"]) if row else {}
-            if (event.get("source") != TICKET or event["end"] != fields.get("end")
+            if (event.get("source") not in (TICKET, HOUSE) or event["end"] != fields.get("end")
                     or expired(event, now())):
-                raise ValueError("진행 중인 프리티켓 공지와 마감일을 확인하세요.")
+                raise ValueError("진행 중인 공지와 마감일을 확인하세요.")
             if url:
                 db.execute("INSERT OR REPLACE INTO entry_links VALUES(?,?,?)", (key, event["end"], url))
             else:
@@ -249,6 +252,14 @@ class Desk:
                     continue
                 try:
                     items = social.download_feed(source, social_feed[1]) if social_feed else download(source)
+                    if source in (TICKET, HOUSE) and isinstance(items, Listings) and items:
+                        previous = {e["url"]: e for e in self.events() if e["source"] == source}
+                        try:
+                            entry_directory.fill(items, previous)
+                        except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
+                            # The public listings are still useful if the optional link index is down.
+                            note = "일부 응모 주소 대조에 실패했습니다. 다음 수집 때 다시 확인합니다."
+                            items.warning = " ".join(filter(None, (items.warning, note)))
                     changes[source] = self.update_feed(source, items)
                 except (ValueError, OSError, SyntaxError, HTTPException) as e:
                     failed.append(source)

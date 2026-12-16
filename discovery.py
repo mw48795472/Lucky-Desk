@@ -3,6 +3,7 @@ import re
 from urllib.parse import urlencode, urlsplit
 
 from agent_tools import clean
+from collect import HOUSE
 from destinations import normalize
 
 CHANNELS = {
@@ -31,7 +32,7 @@ def words(text):
 def options(event):
     owner = set(words(event["host"]))
     # FreeTicket titles often name only the prize. Prefer the campaign clues in the instructions.
-    for text in (event["steps"], event["title"]):
+    for text in (event["steps"], event.get("details", "") if event.get("source") == HOUSE else "", event["title"]):
         tokens = (w.removesuffix("에서") for w in words(text))
         terms = [w for w in tokens if 2 <= len(w) <= 16 and not w.isdigit()
                  and w not in owner and w not in COMMON and not IGNORE.fullmatch(w)]

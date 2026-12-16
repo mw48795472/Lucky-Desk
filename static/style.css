@@ -277,9 +277,15 @@ dt{color:var(--muted)}dd{white-space:pre-line}
 .entryLink .primary{height:45px;font-size:15px;border-radius:11px}
 .entryLink small{font-size:12px;color:#567165}
 .entryTarget,.ticketForward{display:grid;gap:7px}
+.channelPage,.agentDestinations{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.channelPage{justify-content:center;margin-top:6px}
+.channelPage small{color:#567165}
+.channelPage .outline{font-size:13px;color:#086846}
+.agentDestinations .agentDirect{background:var(--mint)}
 .ticketForward{display:none}
 html[data-ticket-forward="ready"] .ticketForward{display:grid}
-html[data-ticket-forward="ready"] .ticketForward+.entryTarget{display:none}
+.entryTarget b{font-size:15px;color:#244f3d}
+.entryTarget .outline,.ticketForward .outline{color:#08754d;border-color:#b4dfce}
 .ticketForward small a{color:#086846;display:inline-flex;gap:3px;vertical-align:middle}
 .relatedLinks{display:flex;justify-content:center;flex-wrap:wrap;gap:7px;margin-top:4px}
 .relatedLinks .outline{font-size:13px;color:#086846;padding:0 10px;height:34px}

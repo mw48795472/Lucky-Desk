@@ -90,10 +90,15 @@ function external(url,label,cls='') {
 const currentPages=()=>(data.officialPages||[]).filter(([,end])=>end>=localDate());
 function directLink(e) {
   if(e.closed)return '';
-  return e.directUrl||currentPages().find(([id,end])=>id===e.id&&end===e.end)?.[4]||'';
+  return e.directUrl||'';
 }
 function entryLabel(url) {
-  const host=new URL(url).hostname;
+  const {hostname:host,pathname}=new URL(url);
+  if(host==='s.kric.com')return '설문조사 열기';
+  if(host==='modu.go.kr')return '소통24에서 열기';
+  if(host==='form.naver.com')return '네이버폼 열기';
+  if(host==='forms.gle'||(host==='docs.google.com'&&pathname.startsWith('/forms/')))return '구글폼 열기';
+  if(host==='bizformplus.kakao.com')return '카카오폼 열기';
   if(/(^|\.)instagram\.com$/.test(host))return '인스타그램 게시물 열기';
   if(/(^|\.)(facebook\.com|fb\.me|fb\.watch)$/.test(host))return '페이스북에서 열기';
   if(/(^|\.)(x|twitter)\.com$/.test(host))return 'X 게시물 열기';
@@ -102,25 +107,43 @@ function entryLabel(url) {
   if(/(^|\.)(youtu\.be|youtube\.com)$/.test(host))return '유튜브에서 열기';
   return '응모 페이지 바로가기';
 }
+function entryButton(url){
+  const label=entryLabel(url);
+  return label==='응모 페이지 바로가기'?'바로가기':label.split(' ')[0].replace(/에서$/,'');
+}
+function channelLink(e){
+  if(!e.channelPage||e.closed||directLink(e))return '';
+  const [label,url]=e.channelPage;
+  return `<div class="channelPage">${external(url,label+' 열기','outline')}
+    <small>개별 응모 주소를 확인하기 전에는 안내용으로만 표시해요.</small></div>`;
+}
 function entryPanel(e) {
-  const direct=directLink(e), target=direct||e.url;
-  if(!target)return '';
-  const ticket=e.source==='프리티켓'&&!e.closed, saved=e.directKind==='saved';
-  const label=direct?entryLabel(direct):e.closed?'원문 열기':ticket?'프리티켓 원문 열기':
-    e.source==='직접 등록'?'등록한 링크 열기':'응모 페이지 열기';
-  const hint=ticket&&!direct?'원문에서 ‘공식 페이지에서 참여’를 눌러 주세요.':
-    esc(new URL(target).hostname)+(saved?' · 내가 저장한 링크':e.directKind==='detail'?' · 프리티켓 원문에 표시된 주소':'')+' · 새 탭에서 열립니다.';
-  const forward=ticket&&!direct&&e.until;
+  if(e.closed)return '';
+  const direct=directLink(e), saved=e.directKind==='saved';
+  const editable=['프리티켓','이벤트하우스'].includes(e.source);
+  const origin={saved:'내가 저장한 링크',detail:'공식 참여 버튼에서 확인',agent:'AI가 공식 경로와 대조',directory:'딸깍 공개 목록과 대조한 링크'}[e.directKind];
+  const hint=direct?[esc(new URL(direct).hostname),origin,'새 탭에서 열립니다.'].filter(Boolean).join(' · '):'';
+  const forward=e.source==='프리티켓'&&!direct&&e.until;
+  if(!direct&&!editable){
+    if(!e.url)return '';
+    const portal=['문화포털','경기도 여론조사'].includes(e.source);
+    const label=portal?'참여 목록 보기':e.source==='직접 등록'?'등록한 링크 보기':'공식 공지 보기';
+    return `<div class="entryLink">${external(e.url,label,'outline')}${portal?'<small>목록에서 같은 제목의 참여 버튼을 선택해 주세요.</small>':''}</div>`;
+  }
   return `<div class="entryLink">
+    ${direct?`<div class="entryTarget">${external(direct,entryLabel(direct),'primary')}<small>${hint}</small></div>`:
+    `<div class="entryTarget"><b>아직 응모 주소를 확인하지 못했어요</b>
+      ${e.lookup&&e.end?`<button type="button" class="outline" data-agent="run" data-id="${e.id}" ${data.agent.running?'disabled':''}>
+        ${icon('sparkles',16)}${data.agent.running?'분석 진행 중':e.analysis?'AI로 링크 다시 찾기':'AI로 응모 링크 찾기'}</button>`:''}
+      <small>수집처 링크는 아래 출처에서 열 수 있어요.</small></div>`}
     ${forward?`<div class="ticketForward">
-      <button class="primary" type="button" data-ticket-link="${esc(e.url)}" data-until="${esc(e.until)}">공식 페이지로 이동 ${icon('external',15)}</button>
-      <small>프리티켓을 거쳐 이동하며, 프리티켓에는 ‘참여함’으로 표시될 수 있어요.<br>
-        실제 응모와 Lucky Desk 기록은 직접 완료해 주세요. ${external(e.url,'원문 보기')}</small>
+      <button class="outline" type="button" data-ticket-link="${esc(e.url)}" data-until="${esc(e.until)}">확장 프로그램으로 공식 링크 확인 ${icon('external',15)}</button>
+      <small>프리티켓을 거쳐 이동하며, 프리티켓에는 ‘참여함’으로 표시될 수 있어요.</small>
     </div>`:''}
-    <div class="entryTarget">${external(target,label,'primary')}<small>${hint}</small></div>
     ${e.relatedLinks?.length?`<div class="relatedLinks">${e.relatedLinks.map(([label,url])=>external(url,label,'outline')).join('')}</div>`:''}
-    ${ticket&&!direct?googlePanel(e):''}
-    ${ticket?`<details class="linkEditor"><summary>${saved?'바로가기 수정':direct?'다른 응모 링크 지정':'응모 링크 저장'}</summary>
+    ${channelLink(e)}
+    ${!direct?googlePanel(e):''}
+    ${editable?`<details class="linkEditor"><summary>${saved?'바로가기 수정':direct?'다른 응모 링크 지정':'응모 링크 저장'}</summary>
       <form id="destination" class="form" data-id="${e.id}" data-end="${esc(e.end)}">
         <label>게시물 또는 응모 페이지 주소<input type="url" name="url" maxlength="2048" required
           placeholder="https://www.instagram.com/p/…" value="${saved?esc(direct):''}"></label>
@@ -150,7 +173,7 @@ function sites() {
     ${pages.length?`<h3>주최사 공식 페이지</h3>${pages.map(([,end,host,title,url])=>`<div class="feed">${external(url,host+' · '+title)}<small>~ ${mmdd(end)}</small></div>`).join('')}`:''}
     <h3>이벤트하우스 유형별 모아보기</h3>${grid(listings)}
     <h3>직접 찾아보기</h3>${grid(more)}
-    <p>다른 사이트에서 찾은 행사는 링크와 공지 본문을 직접 추가할 수 있어요.</p>
+    <p>슈퍼투데이는 개인용 자동 수집도 제한해 직접 열기만 지원합니다.</p>
     <button class="outline" data-action="create">${icon('plus')}이벤트 추가</button>
   </div>`,'wide greenDialog');
 }
@@ -169,8 +192,8 @@ function row(e) {
     ${deadline(e)}
     <div class="rowActions">
     ${entered?`<button class="status ${e.state}" data-id="${e.id}" data-action="detail">${icon(e.state==='won'?'trophy':'check',16)}${labels[e.state]}</button>`:
-    (direct?external(direct,'바로가기','outline direct'):
-    `<button class="outline" data-id="${e.id}" data-action="detail" aria-haspopup="dialog">${e.closed||!e.url?'상세 보기':'응모하기'}${icon('right',14)}</button>`) +
+    (direct?external(direct,entryButton(direct),'outline direct'):
+    `<button class="outline" data-id="${e.id}" data-action="detail" aria-haspopup="dialog">${e.lookup&&e.end?'링크 찾기':'상세 보기'}${icon('right',14)}</button>`) +
     `<button class="icon done" data-id="${e.id}" data-action="done" aria-label="${esc(e.title)} 응모 완료로 표시" title="응모 완료로 표시">${icon('checkCircle',22)}</button>`}
     </div></article>`;
 }
@@ -479,7 +502,7 @@ function details(e) {
   const info=(key,value)=>value?`<dt>${key}</dt><dd>${esc(value)}</dd>`:'';
   const similar=group(e);
   const manual=e.source==='직접 등록';
-  const target=directLink(e)||e.url;
+  const target=directLink(e);
   const steps=e.steps.split(/\s*→\s*|\n+/).map(s=>s.trim()).filter(Boolean);
   const due=e.closed?'마감':e.days===0?'오늘 마감':e.days===null?'마감일 미정':'D-'+e.days;
   dialog(!e.closed&&e.state==='open'&&target?'응모하기':'이벤트 상세',`<div class="detail">

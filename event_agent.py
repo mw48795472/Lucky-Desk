@@ -12,7 +12,8 @@ import uuid
 
 import agent_tools as ai
 import destinations
-from collect import SOURCES, TICKET, TicketDetails, now
+from collect import HOUSE, SOURCES, TICKET, TicketDetails, now
+import entry_directory
 import discovery
 import rag
 
@@ -30,6 +31,8 @@ CREATE TABLE IF NOT EXISTS agent_state(
 INSERT OR IGNORE INTO agent_state(id) VALUES(1);
 """
 LIMIT = 6
+LINK_SOURCES = (TICKET, HOUSE)
+BULK = ('pending', 'all', 'links')
 ERRORS = (ValueError, OSError, HTTPException, KeyError, TypeError, AttributeError, IndexError)
 PUBLIC = ("host", "title", "platform", "end", "until", "steps", "winners", "prize", "method", "source")
 # Only organizer-owned paths verified on prior notices. Anonymous /p/... links
@@ -46,6 +49,8 @@ OFFICIAL = {
 
 def fingerprint(event):
     fields = [event.get(k) for k in PUBLIC]
+    if event["source"] == HOUSE:
+        fields.extend([event.get("details"), event.get("announcement")])
     return sha256(json.dumps([1, ai.MODEL, fields]).encode()).hexdigest()
 
 
@@ -56,20 +61,26 @@ def eligible(event):
 
 def attach(event, row):
     if not eligible(event):
-        if (event["source"] == TICKET and event["state"] == "open"
+        if (event["source"] in LINK_SOURCES and event["state"] == "open"
                 and not event["closed"] and not event.get("directUrl")):
             event["lookup"] = discovery.lookup(event)
         return
     event["cues"] = ai.source_steps(event["steps"])
     if row["analysis"] and row["fingerprint"] == fingerprint(event):
         event["analysis"] = json.loads(row["analysis"])
-    if event["source"] != TICKET or event.get("directUrl"):
+    if event["source"] not in LINK_SOURCES or event.get("directUrl"):
         return
     result = event.get("analysis", {})
-    if result.get("verified"):
+    if result.get("directory"):
+        event["directory"] = result["directory"]
+        destinations.attach(event, "")
+    elif result.get("verified"):
         kind = "detail" if result.get("original") == "found" else "agent"
-        event.update(directUrl=result["verified"], directKind=kind)
-    else:
+        try:
+            event.update(directUrl=destinations.normalize(result["verified"]), directKind=kind)
+        except ValueError:
+            pass
+    if not event.get("directUrl"):
         event["lookup"] = discovery.lookup(event)
 
 
@@ -108,7 +119,7 @@ def trusted_match(event, url, text, trusted):
             return False
     elif platform not in ("웹사이트", "SNS"):
         return False
-    title = rag.compact(event["title"])
+    title = rag.compact(subject(event))
     winners = event["winners"]
     y, m, d = map(int, event["end"].split("-"))
     deadline = rf"(?<!\d){y}[./년 -]+\s*0?{m}[./월 -]+\s*0?{d}(?!\d)"
@@ -118,8 +129,13 @@ def trusted_match(event, url, text, trusted):
                 and not re.search(r"당첨자\s*발표\s*(?:명단|결과)|모집\s*종료|당첨자\s*명단", text))
 
 
+def subject(event):
+    # EventHouse titles contain only the first prize, details contain the campaign.
+    return (event.get("details") if event["source"] == HOUSE else "") or event["title"]
+
+
 def search(event, creds, trusted):
-    query = " ".join([ai.clean(event["host"], 56), ai.clean(event["title"], 70), "이벤트"])
+    query = " ".join([ai.clean(event["host"], 56), ai.clean(subject(event), 70), "이벤트"])
     if event["platform"] in ("인스타그램", "페이스북", "유튜브", "스레드", "X"):
         query += " " + event["platform"]
     hits = {}
@@ -144,12 +160,21 @@ def search(event, creds, trusted):
     return sorted(hits.values(), key=lambda x: not x["trusted"])[:5]
 
 
-def analyze(event, config, model_ready, timeout=50, *, details=None):
+def analyze(event, config, model_ready, timeout=50, *, details=None, directory=None):
     creds, trusted, config_state = config
     candidates, search_state, selected = [], "skip", 0
     source_state, verified, terms, keywords = "skip", "", [], []
-    if event["source"] == TICKET and (not event.get("directUrl") or event.get("directKind") in ("agent", "detail")):
-        source_state, verified = discovery.original(event, details or TicketDetails())
+    match = None
+    if event["source"] in LINK_SOURCES and (not event.get("directUrl") or event.get("directKind") in ("agent", "detail")):
+        if event["source"] == TICKET:
+            source_state, verified = discovery.original(event, details or TicketDetails())
+        if not verified and directory and (event["source"] == HOUSE or event.get("until")):
+            try:
+                match = directory.find(event)
+                if match:
+                    source_state, verified = "directory", match["url"]
+            except ERRORS:
+                source_state = "unavailable"
         if not verified:
             terms = discovery.options(event)
             search_state = config_state
@@ -163,7 +188,7 @@ def analyze(event, config, model_ready, timeout=50, *, details=None):
     labels, status = [], "offline"
     if model_ready:
         try:
-            selected, labels, keywords = ai.assess(event, candidates, timeout=timeout, terms=terms)
+            selected, labels, keywords = ai.assess(dict(event, title=subject(event)), candidates, timeout=timeout, terms=terms)
             status = "matched" if cues == labels and cues and "기타" not in labels else "review"
         except ERRORS:
             status = "error"
@@ -174,7 +199,7 @@ def analyze(event, config, model_ready, timeout=50, *, details=None):
     links = [dict(title=c["title"], url=c["url"]) for c in candidates]
     return dict(checked=now().isoformat(timespec="seconds"), status=status, labels=labels,
                 search=search_state, links=links, selected=selected, verified=verified,
-                original=source_state, keywords=keywords if not verified else [])
+                original=source_state, directory=match, keywords=keywords if not verified else [])
 
 
 def status(db):
@@ -196,7 +221,7 @@ def control(db, fields):
             raise ValueError("에이전트 설정을 확인하세요.")
 
 
-def worklist(db, key, config, model_ready):
+def worklist(db, key, config, model_ready, mode=''):
     events = [e for e in db.events() if eligible(e)]
     if key:
         matches = [e for e in events if e["id"] == key]
@@ -219,16 +244,24 @@ def worklist(db, key, config, model_ready):
             if result["checked"][:10] < now().date().isoformat():
                 return 3
         return 4
-    todo = [e for e in events if priority(e) < 4]
-    todo.sort(key=lambda e: (priority(e), not e["saved"], e["source"] != TICKET,
-                             e["end"], not e["sns"], e.get("analysis", {}).get("checked", ""), e["id"]))
-    return todo[:LIMIT]
+    if mode == "all":
+        todo = events
+    elif mode == "pending":
+        todo = [e for e in events if not e.get("analysis")]
+    elif mode == "links":
+        todo = [e for e in events if e.get("lookup")]
+    else:
+        todo = [e for e in events if priority(e) < 4]
+    todo.sort(key=lambda e: (priority(e), not e["saved"], not bool(e.get("lookup")),
+                             e["end"], e["source"] != TICKET, not e["sns"],
+                             e.get("analysis", {}).get("checked", ""), e["id"]))
+    return todo if mode else todo[:LIMIT]
 
 
-def run(db, key="", *, scheduled=False, background=False, budget=180):
+def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
     """SQLite lease shared by the web server and Task Scheduler, without locking HTTP calls."""
-    if not isinstance(key, str):
-        raise ValueError("잘못된 공지입니다.")
+    if not isinstance(key, str) or (mode != "" and (mode not in BULK or key or scheduled)):
+        raise ValueError("분석 대상과 실행 방법을 확인하세요.")
     if key and not any(e["id"] == key and eligible(e) for e in db.events()):
         raise ValueError("진행 중인 미응모 공지를 선택하세요.")
     start = now()
@@ -246,31 +279,45 @@ def run(db, key="", *, scheduled=False, background=False, budget=180):
 
     def worker():
         message = "분석할 새 공지가 없습니다."
-        deadline = time.monotonic() + budget
+        deadline = None if mode else time.monotonic() + budget
+        skipped = errors = 0
         try:
             config, online = settings(db), rag.ready()
-            todo = worklist(db, key, config, online)
+            todo = worklist(db, key, config, online, mode)
             details = TicketDetails()
+            directory = entry_directory.Directory()
             with db.connect() as conn:
-                conn.execute("UPDATE agent_state SET total=? WHERE token=?", (len(todo), token))
+                conn.execute("UPDATE agent_state SET total=?,revision=revision+1 WHERE token=?", (len(todo), token))
             for event in todo:
-                if time.monotonic()+3 >= deadline:
+                if deadline is not None and time.monotonic()+3 >= deadline:
                     message = "남은 공지는 다음 실행에서 처리합니다."
                     break
+                # Renew a short lease per item. A long manual run survives page reloads,
+                # and a crashed server cannot lock out the next scheduled task for hours.
                 with db.connect() as conn:
-                    if not conn.execute("""UPDATE agent_state SET current=?,revision=revision+1
-                        WHERE token=? AND stopping=0""", (event["host"][:56], token)).rowcount:
+                    lease = (now()+timedelta(seconds=270)).isoformat()
+                    if not conn.execute("""UPDATE agent_state SET current=?,lease=?,revision=revision+1
+                        WHERE token=? AND stopping=0""", (event["host"][:56], lease, token)).rowcount:
                         message = "사용자가 분석을 중지했습니다."
                         break
-                result = analyze(event, config, online, min(50, max(2, int(deadline-time.monotonic()))),
-                                 details=details)
+                current = db.events(event["id"])
+                if not current or not eligible(current[0]) or fingerprint(current[0]) != fingerprint(event):
+                    skipped += 1
+                    with db.connect() as conn:
+                        conn.execute("UPDATE agent_state SET total=total-1 WHERE token=?", (token,))
+                    continue
+                event = current[0]
+                timeout = 50 if deadline is None else min(50, max(2, int(deadline-time.monotonic())))
+                result = analyze(event, config, online, timeout, details=details, directory=directory)
                 with db.connect() as conn:
                     conn.execute("BEGIN IMMEDIATE")
                     if not conn.execute("SELECT 1 FROM agent_state WHERE token=? AND stopping=0", (token,)).fetchone():
                         message = "사용자가 분석을 중지했습니다."
                         break
-                    row = conn.execute("SELECT info,state FROM events WHERE id=?", (event["id"],)).fetchone()
-                    if not row or row["state"] != "open" or fingerprint(json.loads(row["info"])) != fingerprint(event):
+                    rows = db.events(event["id"], connection=conn)
+                    if not rows or not eligible(rows[0]) or fingerprint(rows[0]) != fingerprint(event):
+                        skipped += 1
+                        conn.execute("UPDATE agent_state SET total=total-1 WHERE token=?", (token,))
                         continue
                     conn.execute("INSERT OR REPLACE INTO agent_results VALUES(?,?,?)",
                                  (event["id"], fingerprint(event), json.dumps(result, ensure_ascii=False)))
@@ -281,8 +328,16 @@ def run(db, key="", *, scheduled=False, background=False, budget=180):
                 if config[2] == "error":
                     message = "네이버 검색에 실패했습니다. 키와 사용 한도를 확인하세요."
                 if result["status"] == "error":
-                    message = "모델 응답을 확인하지 못했습니다. 다시 분석할 수 있습니다."
-                    break
+                    errors += 1
+                    if not mode:
+                        message = "모델 응답을 확인하지 못했습니다. 다시 분석할 수 있습니다."
+                        break
+                    if not rag.ready():
+                        online = False
+            if errors and mode:
+                message += f" · 모델 오류 {errors}건"
+            if skipped:
+                message += f" · 변경 또는 마감 {skipped}건 제외"
         except Exception:
             message = "분석을 끝내지 못했습니다. 수집과 응모 기록은 유지됩니다."
             if not background:

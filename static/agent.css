@@ -16,7 +16,14 @@ header nav{gap:clamp(15px,1.75vw,25px)}
 }
 .agentIntro h1{font-size:26px;line-height:1.35;color:#123d2d;max-width:none}
 .agentIntro p{margin-top:7px;color:#5c7166}
-.agentIntro .primary{padding-inline:20px;height:43px}
+.agentIntro{flex-wrap:wrap}
+.agentBatch,.agentLinkBatch{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.agentLinkBatch{margin-bottom:15px;justify-content:space-between;color:#456354;font-size:13px}
+.agentBatch button,.agentLinkBatch .outline{height:41px;padding:0 14px;font-size:14px}
+.agentBatch .outline,.agentLinkBatch .outline{color:#08754d;border-color:#b4dfce}
+.agentBatch button:disabled,.agentLinkBatch button:disabled{opacity:.55;cursor:default}
+.agentFind summary{cursor:pointer;color:#496b5c;font-weight:600;padding:7px 0}
+.agentFind[open]{width:100%}
 .agentBoard{display:grid;grid-template-columns:1fr 1fr;background:linear-gradient(110deg,#e2f6ea,#f0faf7);
   border:1px solid #cde9dc;border-radius:18px;margin:22px 0 26px;padding:25px 28px;color:#174e39;gap:30px}
 .agentProgress,.agentTools{display:flex;flex-direction:column;justify-content:center;gap:9px}
@@ -79,7 +86,8 @@ header nav{gap:clamp(15px,1.75vw,25px)}
   .agentIntro{align-items:flex-start;flex-wrap:wrap;position:relative}
   .agentIntro h1{font-size:21px}
   .agentIntro p{font-size:13px;margin-top:14px}
-  .agentIntro button,.agentIntro .primary{position:absolute;right:0;top:0;height:32px;padding:0 10px;font-size:13px}
+  .agentIntro button,.agentIntro .primary{height:36px;padding:0 10px;font-size:13px}
+  .agentBatch{width:100%}
   .agentBar .keyword{width:100%;flex-basis:100%}
   .agentRow{padding:15px}
   .agentTitle button{order:3;width:100%;font-size:15px}
