@@ -1,12 +1,20 @@
 "use strict";
 const agentView={tab:'all',keyword:'',limit:10,model:null,polling:false};
+function isLinkBatch(a){
+  return a.mode==='links'||a.mode==='links_full';
+}
+function needsAnalysis(e){
+  return !e.analysis||e.analysis.status==='links_only';
+}
 function needsCheck(e){
   const a=e.analysis;
-  return a&&(a.status!=='matched'||(a.links.length&&!e.directUrl)||a.search==='error');
+  if(!a)return false;
+  return (!needsAnalysis(e)&&a.status!=='matched')||(a.links.length&&!e.directUrl)||a.search==='error';
 }
 function agentSummary(e){
   const a=e.analysis;
-  const labels={matched:'조건 일치',review:'조건 대조 필요',offline:'Ollama 연결 대기',error:'분석 재시도 필요'};
+  const labels={matched:'조건 일치',review:'조건 대조 필요',offline:'Ollama 연결 대기',error:'분석 재시도 필요',
+    links_only:'링크 확인 완료 · 참여 조건 분석 대기'};
   const literal=e.cues?.join(' → ')||'원문 확인 필요';
   return `<div class="analysisNote">
     <div><b>${icon('sparkles',15)} ${labels[a.status]}</b><small>${mmdd(a.checked.slice(0,10))} · ${esc(a.checked.slice(11,16))}</small></div>
@@ -44,10 +52,10 @@ function agentLinks(e){
 }
 function agentRow(e){
   const a=e.analysis;
-  const state=!e.end?'수동 검색':!a?'대기 중':needsCheck(e)?'검토 필요':'분석 완료';
+  const state=!e.end?'수동 검색':needsAnalysis(e)?'대기 중':needsCheck(e)?'검토 필요':'분석 완료';
   return `<article class="agentRow">
     <div class="agentTitle">
-      <span class="agentState ${!a?'pending':needsCheck(e)?'review':'ready'}">${state}</span>
+      <span class="agentState ${needsAnalysis(e)?'pending':needsCheck(e)?'review':'ready'}">${state}</span>
       <button data-action="detail" data-id="${e.id}"><b class="organizer">${esc(e.host)}</b> <span>·</span> ${esc(e.title)}</button>
       <small>${!e.end?'마감일 미정':e.days===0?'오늘 마감':mmdd(e.end)+' 마감'} · ${esc(e.source)}</small>
     </div>
@@ -56,23 +64,62 @@ function agentRow(e){
     <div class="agentFoot">${agentLinks(e)}
       <div class="agentButtons"><button data-action="${e.lookup?'editLink':'detail'}" data-id="${e.id}">${e.lookup?'응모 링크 저장':'상세 보기'} ${icon('right',14)}</button>
       ${e.end?`<button class="outline" data-agent="run" data-id="${e.id}" ${data.agent.running?'disabled':''}>
-      ${icon('sparkles',15)}${a?'다시 분석':'개별 분석'}</button>`:''}</div>
+      ${icon('sparkles',15)}${needsAnalysis(e)?'개별 분석':'다시 분석'}</button>`:''}</div>
     </div></article>`;
+}
+function agentDuration(seconds){
+  const hours=Math.floor(seconds/3600), minutes=Math.floor(seconds/60)%60;
+  return (hours?hours+'시간 ':'')+(hours||minutes?minutes+'분 ':'')+seconds%60+'초';
+}
+function agentAverage(seconds){
+  if(seconds===0)return '0초';
+  return seconds<0.1?'0.1초 미만':seconds.toFixed(1)+'초';
+}
+function linkBreakdown(a){
+  if(a.modelAverageSeconds==null)return '';
+  const model=a.modelAverageSeconds, other=Math.max(0,a.averageSeconds-model);
+  const advice=model===0?'이번 분석에서는 Ollama를 사용하지 않았습니다.':
+    model>other?'Ollama 응답에 더 많은 시간이 걸렸습니다. GPU 사용 여부를 먼저 확인하세요.':
+    '원문 조회·검색 등이 전체 시간의 절반 이상입니다. 모델을 바꿔도 이 부분은 그대로 걸립니다.';
+  return `<p>완료 ${a.done}건 기준 · <b>Ollama ${agentAverage(model)}</b> · <b>원문 조회·검색 등 ${agentAverage(other)}</b><br>${advice}</p>`;
+}
+function updateLinkTimes(a){
+  if(!$('#linkTimes'))return;
+  const {averageSeconds:avg,remainingSeconds:left,elapsedSeconds:elapsed}=a;
+  $('#linkAverage').textContent=avg==null?(a.running&&!a.stopping?'측정 중':'—'):agentAverage(avg);
+  $('#linkElapsed').textContent=a.running&&elapsed!=null?'경과 '+agentDuration(Math.floor(elapsed)):'';
+  if(!a.running){
+    $('#linkEstimate').textContent=elapsed==null?'—':agentDuration(Math.ceil(elapsed));
+  }else if(a.stopping){
+    $('#linkEstimate').textContent='중지 중';
+  }else if(left==null){
+    $('#linkEstimate').textContent='첫 건 완료 후';
+  }else{
+    $('#linkEstimate').textContent=left===0&&a.done<a.total?'예상 시간 초과':agentDuration(Math.ceil(left));
+  }
 }
 function renderAgent(){
   const a=data.agent;
   const items=data.events.filter(e=>e.cues&&e.state==='open'&&!e.closed);
-  const queue=items.filter(e=>!e.analysis);
+  const queue=items.filter(needsAnalysis);
   const review=items.filter(needsCheck);
   const direct=items.filter(e=>e.directUrl);
   const lookup=data.events.filter(e=>e.lookup);
   const views={all:items,waiting:queue,review,lookup,direct};
   const filters=[['all','전체'],['waiting','분석 대기'],['review','검토 필요'],['lookup','링크 찾기'],['direct','응모 바로가기']];
   const checked=items.length-queue.length;
-  const total=a.running?a.total:items.length, done=a.running?a.done:checked;
   const missing=lookup.filter(e=>e.end).length;
-  const note=a.running?(a.stopping?'현재 분석을 중지하고 있습니다.':a.total?`${esc(a.current||'준비 중')} · ${a.done} / ${a.total}건`:'분석할 공지를 확인하고 있습니다.'):
+  const links=isLinkBatch(a), timing=a.running?links:agentView.tab==='lookup';
+  const recent=timing&&links&&!a.running;
+  const total=a.running||recent?a.total:timing?missing:items.length;
+  const done=a.running||recent?a.done:timing?0:checked;
+  const batchName=a.mode==='links_full'?'링크 + AI 상세 분석':'빠른 링크 일괄 찾기';
+  const heading=timing?(recent?'최근 '+batchName:batchName):a.running?'이번 분석':'전체 분석 현황';
+  const note=a.running?(a.stopping?'현재 분석을 중지하고 있습니다.':a.total?esc(a.current||'준비 중'):'분석할 공지를 확인하고 있습니다.'):
+    timing&&!links?'첫 건을 마치면 평균과 남은 시간이 표시됩니다.':
+    recent&&!a.finished?'작업이 중단되었습니다.':
     a.finished?`${mmdd(a.finished.slice(0,10))} ${a.finished.slice(11,16)} · ${esc(a.message)} (${a.done}건)`:'아직 분석을 실행하지 않았습니다.';
+  const tipsOpen=$('#linkSpeedTips')?.open;
   const focus=document.activeElement?.id==='agentSearch', pos=focus?document.activeElement.selectionStart:0;
   $('#agent').innerHTML=`<div class="agentIntro">
     <div><h1>AI 에이전트</h1><p>마감일이 있는 미응모 공지에서 참여 조건과 실제 응모 주소를 찾습니다.</p></div>
@@ -83,9 +130,13 @@ function renderAgent(){
     </div></div>
     <div class="agentBoard">
       <div class="agentProgress">
-        <div><b>${a.running?'이번 분석':'전체 분석 현황'}</b><span><strong>${done}</strong> / ${total}건</span></div>
+        <div><b>${heading}</b><span><strong>${done}</strong> / ${total}건</span></div>
         <progress value="${done}" max="${total||1}" aria-label="분석 진행 상황"></progress>
-        <small role="status">${note}</small>
+        <p class="agentStatus"><small role="status">${note}</small>${timing?'<span id="linkElapsed"></span>':''}</p>
+        ${timing?`<dl id="linkTimes">
+          <div><dt>1건당 평균 처리 시간</dt><dd id="linkAverage"></dd></div>
+          <div><dt>${recent?'총 소요 시간':'예상 남은 시간'}</dt><dd id="linkEstimate"></dd></div>
+        </dl>`:''}
       </div>
       <div class="agentTools">
         <button class="aiSwitch" data-agent="auto" role="switch" aria-checked="${!!a.enabled}">예약 수집 후 분석<span></span></button>
@@ -99,9 +150,21 @@ function renderAgent(){
       <label class="keyword">${icon('search',16)}<input id="agentSearch" type="search" placeholder="주최사, 경품 검색" aria-label="분석 목록 검색" value="${esc(agentView.keyword)}" maxlength="100"></label>
     </div>
     ${agentView.tab==='lookup'?`<div class="agentLinkBatch">
-      <span>주소가 없는 공지 전체를 대조합니다. 마감일 미정은 수동 검색만 가능합니다.</span>
-      <button class="outline" data-agent="run" data-mode="links" ${a.running||!missing?'disabled':''}>링크 일괄 찾기 · ${missing}건</button></div>`:''}
+      <span>빠른 찾기는 새 네이버 검색 후보가 있을 때만 AI로 비교합니다.<br>상세 분석은 모든 대상의 참여 조건과 검색어도 확인합니다.</span>
+      <div class="agentBatch">
+        <button class="primary" data-agent="run" data-mode="links" ${a.running||!missing?'disabled':''}>빠른 링크 일괄 찾기 · ${missing}건</button>
+        <button class="outline" data-agent="run" data-mode="links_full" ${a.running||!missing?'disabled':''}>링크 + AI 상세 분석</button>
+      </div>
+      <details id="linkSpeedTips" ${tipsOpen?'open':''}><summary>처리 시간 줄이는 방법</summary>
+        ${linkBreakdown(a)}
+        <ul>
+          <li>첫 건만 느리면 일괄 찾기 직전에 터미널에서 <code>ollama run ${esc(a.model)}</code>을 실행하세요. 모델이 준비되면 <code>/bye</code>로 나와 일괄 찾기를 시작하세요.</li>
+          <li>매번 느리면 분석 중에 <code>ollama ps</code>를 실행하세요. GPU가 있는데도 PROCESSOR 열에 CPU 비중이 높게 나오면 다른 AI 작업이나 GPU 메모리를 많이 쓰는 앱을 잠시 종료해 보세요.</li>
+          <li>몇 건만 급하면 해당 공지의 ‘개별 분석’을 이용하세요. 검색어를 입력해도 일괄 찾기 범위는 줄어들지 않습니다.</li>
+        </ul>
+      </details></div>`:''}
     <section id="agentRows"></section>`;
+  if(timing)updateLinkTimes(a);
   const input=$('#agentSearch');
   function showRows(){
     const q=agentView.keyword.trim().toLowerCase();
@@ -129,6 +192,9 @@ async function pollAgent(){
     if(state.revision!==data.agent.revision||state.running!==data.agent.running||state.naver!==data.agent.naver){
       await load();
       if(!state.running)await checkAgentModel();
+    }else if(state.running&&isLinkBatch(state)){
+      data.agent=state;
+      updateLinkTimes(state);
     }
   }finally{agentView.polling=false}
 }
@@ -169,30 +235,35 @@ async function agentAction(d,btn){
     await load();
     if(d.agent==='run'){
       toast(d.mode?'일괄 분석을 시작했습니다.':'응모 주소와 참여 조건을 확인합니다.');
-      if(d.id&&modal.open)watchEntry(d.id).catch(error);
+      if(modal.open&&modal.contains(btn))await watchEntry(btn);
     }
   }finally{btn.disabled=false}
 }
 
-// Only replace the links. Preserve any in-progress edits to the record in this dialog.
-async function watchEntry(id){
-  const original=modal.querySelector('.entryLink');
-  if(!original)return;
-  while(modal.open&&original.isConnected){
-    const state=await api('agent');
-    if(!state.running){
-      await load();
-      if(!modal.open||!original.isConnected)return;
-      const e=eventById(id);
-      if(!e)return;
-      const editor=original.querySelector('.linkEditor');
-      if(editor?.open){toast('분석을 마쳤습니다. 상세 창을 다시 열면 결과를 볼 수 있어요.');return}
-      original.outerHTML=entryPanel(e);
-      const summary=modal.querySelector('.analysisNote');
-      if(summary&&e.analysis)summary.outerHTML=agentSummary(e);
-      toast(e.directUrl?'응모 주소를 찾았습니다.':'개별 응모 주소를 확인하지 못했습니다.');
-      return;
+// Follow only the dialog that started this lookup. Keep its record and link drafts intact.
+async function watchEntry(btn){
+  const original=btn.closest('.entryLink');
+  const label=btn.innerHTML;
+  btn.textContent='분석 진행 중…';
+  try{
+    while(modal.open&&original.isConnected){
+      const state=await api('agent');
+      if(!state.running){
+        await load();
+        if(!modal.open||!original.isConnected)return;
+        const e=eventById(btn.dataset.id);
+        if(!e)return;
+        modal.querySelector('.analysisNote')?.remove();
+        if(e.analysis)original.insertAdjacentHTML('afterend',agentSummary(e));
+        const editor=original.querySelector('.linkEditor');
+        if(editor?.open||editor?.querySelector('input').value){
+          toast('분석을 마쳤습니다. 상세 창을 다시 열면 링크를 확인할 수 있어요.');return;
+        }
+        original.outerHTML=entryPanel(e);
+        toast(e.directUrl?'응모 주소를 찾았습니다.':'개별 응모 주소를 확인하지 못했습니다.');
+        return;
+      }
+      await new Promise(resolve=>setTimeout(resolve,2000));
     }
-    await new Promise(resolve=>setTimeout(resolve,2000));
-  }
+  }finally{btn.innerHTML=label}
 }

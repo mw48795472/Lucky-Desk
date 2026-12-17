@@ -1,5 +1,8 @@
 """Bounded, read-only analysis for Lucky Desk. No submission tools or navigation."""
-from datetime import timedelta
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from datetime import datetime, timedelta
+from functools import lru_cache
 from hashlib import sha256
 from http.client import HTTPException
 import json
@@ -32,7 +35,10 @@ INSERT OR IGNORE INTO agent_state(id) VALUES(1);
 """
 LIMIT = 6
 LINK_SOURCES = (TICKET, HOUSE)
-BULK = ('pending', 'all', 'links')
+CONFLICTS = ("multiple", "mismatch", "invalid")
+LINK_MODES = ("links", "links_full")
+BULK = ("pending", "all", *LINK_MODES)
+SEARCH_KINDS = ("webkr", "blog")
 ERRORS = (ValueError, OSError, HTTPException, KeyError, TypeError, AttributeError, IndexError)
 PUBLIC = ("host", "title", "platform", "end", "until", "steps", "winners", "prize", "method", "source")
 # Only organizer-owned paths verified on prior notices. Anonymous /p/... links
@@ -60,27 +66,30 @@ def eligible(event):
 
 
 def attach(event, row):
-    if not eligible(event):
-        if (event["source"] in LINK_SOURCES and event["state"] == "open"
-                and not event["closed"] and not event.get("directUrl")):
-            event["lookup"] = discovery.lookup(event)
+    if event["closed"] or event["source"] not in SOURCES:
         return
-    event["cues"] = ai.source_steps(event["steps"])
-    if row["analysis"] and row["fingerprint"] == fingerprint(event):
-        event["analysis"] = json.loads(row["analysis"])
+    # A recorded entry can still use its verified links without joining the analysis queue.
+    result = {}
+    if event.get("end") and row["analysis"] and row["fingerprint"] == fingerprint(event):
+        result = json.loads(row["analysis"])
+    if eligible(event):
+        event["cues"] = ai.source_steps(event["steps"])
+        if result:
+            event["analysis"] = result
     if event["source"] not in LINK_SOURCES or event.get("directUrl"):
         return
-    result = event.get("analysis", {})
     if result.get("directory"):
         event["directory"] = result["directory"]
         destinations.attach(event, "")
     elif result.get("verified"):
         kind = "detail" if result.get("original") == "found" else "agent"
         try:
-            event.update(directUrl=destinations.normalize(result["verified"]), directKind=kind)
+            url = destinations.normalize(result["verified"])
+            if destinations.compatible(event, url):
+                event.update(directUrl=url, directKind=kind)
         except ValueError:
             pass
-    if not event.get("directUrl"):
+    if event["state"] == "open" and not event.get("directUrl"):
         event["lookup"] = discovery.lookup(event)
 
 
@@ -110,23 +119,30 @@ def trusted_match(event, url, text, trusted):
     if not any(url.startswith(p) and len(url) > len(p) for p in trusted.get(event["host"], [])):
         return False
     host = urlsplit(url).hostname
-    expected = {"인스타그램": "instagram.com", "페이스북": "facebook.com", "블로그": "blog.naver.com",
-                "유튜브": "youtube.com", "스레드": "threads.com", "X": "x.com"}
     platform = event["platform"]
-    if platform in expected:
-        domain = expected[platform]
-        if host != domain and not host.endswith("." + domain):
+    if platform in destinations.POST_DOMAINS:
+        if not any(host == d or host.endswith("." + d) for d in destinations.POST_DOMAINS[platform]):
             return False
     elif platform not in ("웹사이트", "SNS"):
         return False
     title = rag.compact(subject(event))
     winners = event["winners"]
-    y, m, d = map(int, event["end"].split("-"))
-    deadline = rf"(?<!\d){y}[./년 -]+\s*0?{m}[./월 -]+\s*0?{d}(?!\d)"
-    return bool(len(title) >= 5 and title in rag.compact(text) and winners and
+    return bool(len(title) >= 5 and title in rag.compact(text) and winners and destinations.compatible(event, url) and
                 re.search(rf"(?<!\d){winners}\s*명", text.replace(",", "")) and
-                re.search(rf"(?:마감|까지|~|∼|종료)\s*[:：]?\s*{deadline}|{deadline}일?\s*(?:까지|마감|종료)", text)
+                deadline_matches(event["end"], text)
                 and not re.search(r"당첨자\s*발표\s*(?:명단|결과)|모집\s*종료|당첨자\s*명단", text))
+
+
+def deadline_matches(end, text):
+    # Collect dates explicitly marked as closing dates, not publication or result dates.
+    # A snippet describing two different deadlines needs manual review.
+    dates = set()
+    for match in re.finditer(r"(?<!\d)(20\d\d)[./년 -]+\s*(\d{1,2})[./월 -]+\s*(\d{1,2})(?!\d)", text):
+        before, after = text[:match.start()], text[match.end():]
+        if (re.search(r"(?:마감일?|~|∼|종료일?)\s*[:：]?\s*$", before)
+                or re.match(r"[일.]?\s*(?:\([월화수목금토일]\)\s*)?(?:까지|마감|종료)", after)):
+            dates.add("%04d-%02d-%02d" % tuple(map(int, match.groups())))
+    return dates == {end}
 
 
 def subject(event):
@@ -134,20 +150,32 @@ def subject(event):
     return (event.get("details") if event["source"] == HOUSE else "") or event["title"]
 
 
-def search(event, creds, trusted):
+def batch_search(creds):
+    """Share raw hits only within this run. Ranking and trust are per event."""
+    @lru_cache(maxsize=64)
+    def fetch(query):
+        # Only the two independent endpoints for one notice may overlap.
+        # Keep web before blog for stable deduplication, even if blog finishes first.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            return tuple(pool.map(lambda kind: ai.naver_items(query, *creds, kind), SEARCH_KINDS))
+    return fetch
+
+
+def search(event, creds, trusted, batch=None):
     query = " ".join([ai.clean(event["host"], 56), ai.clean(subject(event), 70), "이벤트"])
-    if event["platform"] in ("인스타그램", "페이스북", "유튜브", "스레드", "X"):
+    if event["platform"] in destinations.POST_DOMAINS:
         query += " " + event["platform"]
     hits = {}
-    for kind in ("webkr", "blog"):
-        for item in ai.naver_items(query, *creds, kind):
+    groups = batch(query) if batch else (ai.naver_items(query, *creds, kind) for kind in SEARCH_KINDS)
+    for group in groups:
+        for item in group:
             try:
                 url = destinations.normalize(item.get("link"))
             except ValueError:
                 continue
             parts = urlsplit(url)
             if (not parts.path.strip("/") or re.search(r"(?i)/(?:redirect|out|go|l\.php)(?:/|$)", parts.path)
-                    or parts.hostname in ("www.eventhouse.kr", "www.suto.co.kr")
+                    or not destinations.compatible(event, url)
                     or url in hits):
                 continue
             title, desc = ai.clean(item.get("title", ""), 120), ai.clean(item.get("description", ""), 180)
@@ -157,18 +185,34 @@ def search(event, creds, trusted):
                 continue
             hits[url] = dict(url=url, title=title or parts.hostname, description=desc,
                              platform=parts.hostname, trusted=verified)
-    return sorted(hits.values(), key=lambda x: not x["trusted"])[:5]
+    campaign = rag.compact(subject(event))
+
+    def rank(hit):
+        text = hit["title"] + " " + hit["description"]
+        return hit["trusted"], campaign in rag.compact(text), deadline_matches(event["end"], text)
+
+    return sorted(hits.values(), key=rank, reverse=True)[:5]
 
 
-def analyze(event, config, model_ready, timeout=50, *, details=None, directory=None):
+def analyze(event, config, model_ready, timeout=50, *, details=None, directory=None, fast=False, batch=None):
     creds, trusted, config_state = config
     candidates, search_state, selected = [], "skip", 0
     source_state, verified, terms, keywords = "skip", "", [], []
     match = None
-    if event["source"] in LINK_SOURCES and (not event.get("directUrl") or event.get("directKind") in ("agent", "detail")):
+    previous = event.get("analysis", {})
+    if event.get("directKind") in ("directory", "saved"):
+        # Only the conditions are being reanalyzed. Keep the matching public evidence
+        # for the default link, never the user's override.
+        if previous.get("verified"):
+            source_state = previous.get("original", "skip")
+            verified = previous["verified"]
+            match = previous.get("directory")
+    elif event["source"] in LINK_SOURCES and (not event.get("directUrl")
+                                              or event.get("directKind") in ("agent", "detail")):
         if event["source"] == TICKET:
             source_state, verified = discovery.original(event, details or TicketDetails())
-        if not verified and directory and (event["source"] == HOUSE or event.get("until")):
+        if (not verified and source_state not in CONFLICTS and directory
+                and (event["source"] == HOUSE or event.get("until"))):
             try:
                 match = directory.find(event)
                 if match:
@@ -180,33 +224,70 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
             search_state = config_state
         if not verified and creds:
             try:
-                candidates = search(event, creds, trusted)
+                candidates = search(event, creds, trusted, batch)
                 search_state = "found" if candidates else "empty"
             except ERRORS:
                 search_state = "error"
     cues = ai.source_steps(event["steps"])
-    labels, status = [], "offline"
-    if model_ready:
+    labels, status, model_seconds = [], "offline", None
+    # attach() only restores results matching this notice's fingerprint. Never
+    # reuse a selected number if a fresh search changed order, evidence or trust.
+    prior_ok = previous.get("status") in ("matched", "review")
+    candidate_key = ""
+    if candidates:
+        inputs = [fingerprint(event), source_state, candidates, terms]
+        candidate_key = sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+    if fast and not candidates:
+        # With no choices the model can only return candidate 0. Keep earlier
+        # classification, or leave the notice pending for a full analysis.
+        status = "links_only"
+        if prior_ok:
+            status, labels = previous["status"], previous["labels"]
+            keywords = previous.get("keywords", [])
+    elif fast and prior_ok and previous.get("candidateKey") == candidate_key:
+        selected, labels = previous["selected"], previous["labels"]
+        status, keywords = previous["status"], previous.get("keywords", [])
+    elif model_ready:
+        model_start = time.monotonic()
         try:
             selected, labels, keywords = ai.assess(dict(event, title=subject(event)), candidates, timeout=timeout, terms=terms)
             status = "matched" if cues == labels and cues and "기타" not in labels else "review"
         except ERRORS:
             status = "error"
+        finally:
+            model_seconds = time.monotonic() - model_start
     matches = [i for i, c in enumerate(candidates, 1) if c["trusted"]]
-    if selected and matches == [selected] and status == "matched" and source_state not in ("multiple", "mismatch", "invalid"):
+    if selected and matches == [selected] and status == "matched" and source_state not in CONFLICTS:
         verified = candidates[selected-1]["url"]
-    # Keep only the candidate title, URL and decision. No body, credentials or model text.
+    # Save the digest, never the candidate descriptions, credentials or model text.
     links = [dict(title=c["title"], url=c["url"]) for c in candidates]
     return dict(checked=now().isoformat(timespec="seconds"), status=status, labels=labels,
                 search=search_state, links=links, selected=selected, verified=verified,
-                original=source_state, directory=match, keywords=keywords if not verified else [])
+                original=source_state, directory=match, keywords=keywords if not verified else [],
+                candidateKey=candidate_key, model_seconds=model_seconds)
 
 
-def status(db):
-    with db.connect() as conn:
+def status(db, connection=None):
+    with (nullcontext(connection) if connection is not None else db.connect()) as conn:
         state = dict(conn.execute("SELECT * FROM agent_state WHERE id=1").fetchone())
-    state["running"] = bool(state.pop("token")) and state["lease"] > now().isoformat()
+    at = now()
+    state["running"] = bool(state.pop("token")) and state["lease"] > at.isoformat()
     state.pop("lease")
+    processed = state.pop("processed_seconds")
+    model = state.pop("model_seconds")
+    item_started = state.pop("item_started")
+    if state["mode"] in LINK_MODES:
+        average = processed / state["done"] if state["done"] else None
+        remaining = elapsed = None
+        if state["running"] or state["finished"]:
+            end = at if state["running"] else datetime.fromisoformat(state["finished"])
+            elapsed = max(0, (end - datetime.fromisoformat(state["started"])).total_seconds())
+        if state["running"] and not state["stopping"] and average is not None:
+            # A slow current item cannot use up the time reserved for later items.
+            spent = max(0, (at - datetime.fromisoformat(item_started)).total_seconds()) if item_started else 0
+            remaining = max(0, average * (state["total"] - state["done"]) - min(average, spent))
+        state.update(averageSeconds=average, remainingSeconds=remaining, elapsedSeconds=elapsed,
+                     modelAverageSeconds=model / state["done"] if state["done"] else None)
     state.update(enabled=bool(state["enabled"]), naver=settings(db)[2], limit=LIMIT, model=ai.MODEL)
     return state
 
@@ -221,6 +302,16 @@ def control(db, fields):
             raise ValueError("에이전트 설정을 확인하세요.")
 
 
+def needs_analysis(event):
+    return not event.get("analysis") or event["analysis"]["status"] == "links_only"
+
+
+def still_eligible(rows, event, mode):
+    """Recheck immediately before lookup and again when committing the result."""
+    return (bool(rows) and eligible(rows[0]) and fingerprint(rows[0]) == fingerprint(event)
+            and (mode not in LINK_MODES or bool(rows[0].get("lookup"))))
+
+
 def worklist(db, key, config, model_ready, mode=''):
     events = [e for e in db.events() if eligible(e)]
     if key:
@@ -230,7 +321,7 @@ def worklist(db, key, config, model_ready, mode=''):
         return matches
     def priority(e):
         result = e.get("analysis")
-        if not result:
+        if needs_analysis(e):
             return 0
         if e.get("lookup") and "original" not in result:
             return 1
@@ -247,8 +338,8 @@ def worklist(db, key, config, model_ready, mode=''):
     if mode == "all":
         todo = events
     elif mode == "pending":
-        todo = [e for e in events if not e.get("analysis")]
-    elif mode == "links":
+        todo = [e for e in events if needs_analysis(e)]
+    elif mode in LINK_MODES:
         todo = [e for e in events if e.get("lookup")]
     else:
         todo = [e for e in events if priority(e) < 4]
@@ -267,11 +358,11 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
     start = now()
     token = uuid.uuid4().hex
     with db.connect() as conn:
-        acquired = conn.execute("""UPDATE agent_state SET token=?,lease=?,started=?,stopping=0,
-            total=0,done=0,current='',message='',revision=revision+1
+        acquired = conn.execute("""UPDATE agent_state SET token=?,lease=?,started=?,finished='',stopping=0,
+            mode=?,processed_seconds=0,model_seconds=0,item_started='',total=0,done=0,current='',message='',revision=revision+1
             WHERE id=1 AND lease<=? AND (enabled=1 OR ?=0)""",
             (token, (start+timedelta(seconds=max(90,budget+90))).isoformat(),
-             start.isoformat(timespec="seconds"), start.isoformat(), int(scheduled))).rowcount
+             start.isoformat(timespec="milliseconds"), mode, start.isoformat(), int(scheduled))).rowcount
     if not acquired:
         if scheduled:
             return False
@@ -280,9 +371,13 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
     def worker():
         message = "분석할 새 공지가 없습니다."
         deadline = None if mode else time.monotonic() + budget
-        skipped = errors = 0
+        skipped = errors = calls = 0
+        fast = mode == "links"
         try:
-            config, online = settings(db), rag.ready()
+            config = settings(db)
+            batch = batch_search(config[0]) if mode in LINK_MODES and config[0] else None
+            # Without a search provider, fast mode only reads public source links.
+            online = (not fast or batch is not None) and rag.ready()
             todo = worklist(db, key, config, online, mode)
             details = TicketDetails()
             directory = entry_directory.Directory()
@@ -295,34 +390,47 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
                 # Renew a short lease per item. A long manual run survives page reloads,
                 # and a crashed server cannot lock out the next scheduled task for hours.
                 with db.connect() as conn:
-                    lease = (now()+timedelta(seconds=270)).isoformat()
-                    if not conn.execute("""UPDATE agent_state SET current=?,lease=?,revision=revision+1
-                        WHERE token=? AND stopping=0""", (event["host"][:56], lease, token)).rowcount:
+                    at = now()
+                    started = time.monotonic()
+                    lease = (at+timedelta(seconds=270)).isoformat()
+                    if not conn.execute("""UPDATE agent_state SET current=?,lease=?,item_started=?,revision=revision+1
+                        WHERE token=? AND stopping=0""", (event["host"][:56], lease, at.isoformat(), token)).rowcount:
                         message = "사용자가 분석을 중지했습니다."
                         break
                 current = db.events(event["id"])
-                if not current or not eligible(current[0]) or fingerprint(current[0]) != fingerprint(event):
+                if not still_eligible(current, event, mode):
                     skipped += 1
                     with db.connect() as conn:
-                        conn.execute("UPDATE agent_state SET total=total-1 WHERE token=?", (token,))
+                        conn.execute("""UPDATE agent_state SET total=total-1,current='',item_started='',
+                            revision=revision+1 WHERE token=?""", (token,))
                     continue
                 event = current[0]
                 timeout = 50 if deadline is None else min(50, max(2, int(deadline-time.monotonic())))
-                result = analyze(event, config, online, timeout, details=details, directory=directory)
+                result = analyze(event, config, online, timeout, details=details, directory=directory,
+                                 fast=fast, batch=batch)
+                # Timing belongs to this batch, never to a saved event or its next analysis.
+                model_seconds = result.pop("model_seconds")
                 with db.connect() as conn:
                     conn.execute("BEGIN IMMEDIATE")
                     if not conn.execute("SELECT 1 FROM agent_state WHERE token=? AND stopping=0", (token,)).fetchone():
                         message = "사용자가 분석을 중지했습니다."
                         break
                     rows = db.events(event["id"], connection=conn)
-                    if not rows or not eligible(rows[0]) or fingerprint(rows[0]) != fingerprint(event):
+                    if not still_eligible(rows, event, mode):
                         skipped += 1
-                        conn.execute("UPDATE agent_state SET total=total-1 WHERE token=?", (token,))
+                        conn.execute("""UPDATE agent_state SET total=total-1,current='',item_started='',
+                            revision=revision+1 WHERE token=?""", (token,))
                         continue
                     conn.execute("INSERT OR REPLACE INTO agent_results VALUES(?,?,?)",
                                  (event["id"], fingerprint(event), json.dumps(result, ensure_ascii=False)))
-                    conn.execute("UPDATE agent_state SET done=done+1,revision=revision+1 WHERE token=?", (token,))
-                message = "분석 완료" if online else "Ollama 연결 대기 · 원문 단서만 정리했습니다."
+                    conn.execute("""UPDATE agent_state SET done=done+1,current='',item_started='',
+                        processed_seconds=processed_seconds+?,model_seconds=model_seconds+?,
+                        revision=revision+1 WHERE token=?""", (time.monotonic() - started, model_seconds or 0, token))
+                calls += model_seconds is not None
+                if fast:
+                    message = "링크 확인 완료"
+                else:
+                    message = "분석 완료" if online else "Ollama 연결 대기 · 원문 단서만 정리했습니다."
                 if result["search"] == "error":
                     config = (None, {}, "error")
                 if config[2] == "error":
@@ -334,6 +442,8 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
                         break
                     if not rag.ready():
                         online = False
+            if mode in LINK_MODES:
+                message += f" · Ollama {calls}회"
             if errors and mode:
                 message += f" · 모델 오류 {errors}건"
             if skipped:
@@ -344,9 +454,9 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
                 raise
         finally:
             with db.connect() as conn:
-                conn.execute("""UPDATE agent_state SET token='',lease='',current='',stopping=0,
+                conn.execute("""UPDATE agent_state SET token='',lease='',current='',item_started='',stopping=0,
                     finished=?,message=?,revision=revision+1 WHERE token=?""",
-                    (now().isoformat(timespec="seconds"), message, token))
+                    (now().isoformat(timespec="milliseconds"), message, token))
     if background:
         threading.Thread(target=worker, daemon=True, name="lucky-agent").start()
     else:

@@ -107,8 +107,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(event_agent.status(self.server.db))
         if self.path == "/api/data":
             db = self.server.db
-            return self.respond(dict(status=db.status(), events=db.events(), feeds=db.feeds(),
-                                     agent=event_agent.status(db), officialPages=destinations.PAGES,
+            return self.respond(dict(**db.dashboard(), feeds=db.feeds(), officialPages=destinations.PAGES,
                                      watch=db.watchlist(), socialFeeds=list(db.social_feeds),
                                      socialError=db.social_error, login=login.name if login else "",
                                      today=now().date().isoformat(), methods=METHODS))

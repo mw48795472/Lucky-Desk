@@ -37,7 +37,7 @@ const modal = $('#modal');
 const pageSize = 12;
 let autoAI=false;
 function syncAiSwitches() {
-  document.querySelectorAll('.aiSwitch').forEach(el=>el.setAttribute('aria-checked',String(autoAI)));
+  document.querySelectorAll('[data-action="autoAI"]').forEach(el=>el.setAttribute('aria-checked',String(autoAI)));
 }
 function toggleAutoAI() {
   autoAI=!autoAI;
@@ -96,6 +96,9 @@ function entryLabel(url) {
   const {hostname:host,pathname}=new URL(url);
   if(host==='s.kric.com')return '설문조사 열기';
   if(host==='modu.go.kr')return '소통24에서 열기';
+  if(host==='www.epeople.go.kr')return '국민생각함 설문 열기';
+  if(host==='mvoting.seoul.go.kr')return '엠보팅 투표 열기';
+  if(host==='blog.naver.com'||host==='m.blog.naver.com')return '네이버 블로그 글 열기';
   if(host==='form.naver.com')return '네이버폼 열기';
   if(host==='forms.gle'||(host==='docs.google.com'&&pathname.startsWith('/forms/')))return '구글폼 열기';
   if(host==='bizformplus.kakao.com')return '카카오폼 열기';
@@ -109,6 +112,7 @@ function entryLabel(url) {
 }
 function entryButton(url){
   const label=entryLabel(url);
+  if(label==='네이버 블로그 글 열기')return '블로그';
   return label==='응모 페이지 바로가기'?'바로가기':label.split(' ')[0].replace(/에서$/,'');
 }
 function channelLink(e){
@@ -121,7 +125,7 @@ function entryPanel(e) {
   if(e.closed)return '';
   const direct=directLink(e), saved=e.directKind==='saved';
   const editable=['프리티켓','이벤트하우스'].includes(e.source);
-  const origin={saved:'내가 저장한 링크',detail:'공식 참여 버튼에서 확인',agent:'AI가 공식 경로와 대조',directory:'딸깍 공개 목록과 대조한 링크'}[e.directKind];
+  const origin={saved:'내가 저장한 링크',detail:'공식 참여 버튼에서 확인',agent:'AI가 공식 경로와 대조',directory:'딸깍에서 주최사·마감일·당첨 인원·경품 확인'}[e.directKind];
   const hint=direct?[esc(new URL(direct).hostname),origin,'새 탭에서 열립니다.'].filter(Boolean).join(' · '):'';
   const forward=e.source==='프리티켓'&&!direct&&e.until;
   if(!direct&&!editable){
@@ -791,7 +795,11 @@ async function start() {
   });
   setInterval(()=>checkUpdates().catch(error),30000);
   document.addEventListener('visibilitychange',()=>checkUpdates().catch(error));
-  setInterval(()=>pollAgent().catch(error),2500);
+  let agentTick=0;
+  setInterval(()=>{
+    agentTick=(agentTick+1)%3;
+    if(!agentTick||(data.agent.running&&isLinkBatch(data.agent)))pollAgent().catch(error);
+  },1000);
   if(pendingClip)await saveCapture();
   if(data.feeds.some(f=>!data.socialFeeds.includes(f.source)&&(!f.attempted||Date.now()-Date.parse(f.attempted)>=3600000)))await refresh(true);
 }

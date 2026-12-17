@@ -134,6 +134,31 @@ def normalize(value):
     return value
 
 
+POST_DOMAINS = {"인스타그램": ("instagram.com",), "페이스북": ("facebook.com", "fb.watch", "fb.me"),
+                "블로그": ("blog.naver.com",), "유튜브": ("youtube.com", "youtu.be"),
+                "스레드": ("threads.com", "threads.net"), "X": ("x.com", "twitter.com")}
+FORM_DOMAINS = {"form.naver.com": "네이버폼", "docs.google.com": "구글폼", "forms.gle": "구글폼",
+                "bizformplus.kakao.com": "카카오폼"}
+POST_ACTION = re.compile(r"댓글|덧글|태그|공유|좋아요|게시물|게시글|멘션|리그램")
+
+
+def compatible(event, url):
+    """Reject known channel conflicts in automatic links. A user may still override them."""
+    host = urlsplit(url).hostname
+    steps = re.sub(r"\s+", "", event.get("steps", ""))
+    form = FORM_DOMAINS.get(host)
+    if form and any(name != form and name in steps for name in FORM_DOMAINS.values()):
+        return False
+    platform = event.get("platform")
+    if platform in POST_DOMAINS and POST_ACTION.search(steps):
+        if form:
+            return False
+        for name, domains in POST_DOMAINS.items():
+            if any(host == d or host.endswith("." + d) for d in domains):
+                return platform == name
+    return True
+
+
 def attach(event, saved):
     if event["closed"]:
         return
@@ -147,6 +172,8 @@ def attach(event, saved):
     if key in RELATED:
         event["relatedLinks"] = RELATED[key]
     directory = event.get("directory", {})
+    if directory.get("announcement") and event.get("announcement") and directory["announcement"] != event["announcement"]:
+        directory = {}
     for kind, value in (("saved", saved), ("checked", CHECKED.get(key)),
                         ("listing", event.get("entryUrl")), ("directory", directory.get("url"))):
         if not value:
@@ -154,6 +181,8 @@ def attach(event, saved):
         try:
             url = normalize(value)
         except ValueError:
+            continue
+        if kind in ("listing", "directory") and not compatible(event, url):
             continue
         event.update(directUrl=url, directKind=kind)
         if kind == "directory":
