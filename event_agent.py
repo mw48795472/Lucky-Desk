@@ -60,17 +60,18 @@ def eligible(event):
 
 
 def attach(event, row):
-    if not eligible(event):
-        if (event["source"] in LINK_SOURCES and event["state"] == "open"
-                and not event["closed"] and not event.get("directUrl")):
-            event["lookup"] = discovery.lookup(event)
+    if event["closed"] or event["source"] not in SOURCES:
         return
-    event["cues"] = ai.source_steps(event["steps"])
-    if row["analysis"] and row["fingerprint"] == fingerprint(event):
-        event["analysis"] = json.loads(row["analysis"])
+    # A recorded entry can still use its verified links without joining the analysis queue.
+    result = {}
+    if event.get("end") and row["analysis"] and row["fingerprint"] == fingerprint(event):
+        result = json.loads(row["analysis"])
+    if eligible(event):
+        event["cues"] = ai.source_steps(event["steps"])
+        if result:
+            event["analysis"] = result
     if event["source"] not in LINK_SOURCES or event.get("directUrl"):
         return
-    result = event.get("analysis", {})
     if result.get("directory"):
         event["directory"] = result["directory"]
         destinations.attach(event, "")
@@ -80,7 +81,7 @@ def attach(event, row):
             event.update(directUrl=destinations.normalize(result["verified"]), directKind=kind)
         except ValueError:
             pass
-    if not event.get("directUrl"):
+    if event["state"] == "open" and not event.get("directUrl"):
         event["lookup"] = discovery.lookup(event)
 
 
@@ -165,7 +166,15 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
     candidates, search_state, selected = [], "skip", 0
     source_state, verified, terms, keywords = "skip", "", [], []
     match = None
-    if event["source"] in LINK_SOURCES and (not event.get("directUrl") or event.get("directKind") in ("agent", "detail")):
+    if event.get("directKind") in ("directory", "saved"):
+        # Only the conditions are being reanalyzed. Keep the matching public evidence
+        # for the default link, never the user's override.
+        previous = event.get("analysis", {})
+        if previous.get("verified"):
+            source_state = previous.get("original", "skip")
+            verified = previous["verified"]
+            match = previous.get("directory")
+    elif event["source"] in LINK_SOURCES and (not event.get("directUrl") or event.get("directKind") in ("agent", "detail")):
         if event["source"] == TICKET:
             source_state, verified = discovery.original(event, details or TicketDetails())
         if not verified and directory and (event["source"] == HOUSE or event.get("until")):

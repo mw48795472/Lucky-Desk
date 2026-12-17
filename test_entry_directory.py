@@ -125,7 +125,41 @@ class BulkTests(unittest.TestCase):
         agent.run(self.db, mode="all")
         self.assertEqual(agent.status(self.db)["done"], 9)
         self.assertEqual(self.db.events(self.key)[0]["directUrl"], FB)
+        self.assertEqual(self.fetch.call_count, 6)
+        self.db.set_destination(dict(id=self.key, url="", end=EVENT["end"]))
+        for item in self.db.events():
+            self.assertEqual((item.get("directKind"), item.get("directUrl")), ("directory", FORM))
+            self.assertEqual(item["relatedLinks"], [("주최자 공지", POST)])
+            self.assertNotIn("lookup", item)
         self.assertTrue(all(e["unread"] and e["state"] == "open" for e in self.db.events()))
+
+    def test_verified_post_survives_model_retry_and_entry_history(self):
+        item = dict(EVENT, key="post", platform="인스타그램", steps="댓글 작성 후 캡처 제출")
+        self.db.update_feed(collect.HOUSE, [item])
+        key = self.db.events()[0]["id"]
+        self.model.return_value = False
+        agent.run(self.db, key)
+        self.assertEqual(self.db.events(key)[0]["analysis"]["status"], "offline")
+        self.model.return_value = True
+        self.assess.return_value = (0, ["댓글", "인증"], [])
+        agent.run(self.db, key)
+        event = self.db.events(key)[0]
+        self.assertEqual(event["analysis"]["status"], "matched")
+        self.assertEqual(event.get("directUrl"), POST)
+        self.assertEqual(self.fetch.call_count, 3)
+        for state in ("entered", "won", "lost"):
+            self.db.mark(dict(id=key, state=state, memo="기록 유지"))
+            event = self.db.events(key)[0]
+            self.assertFalse(agent.eligible(event))
+            for field in ("lookup", "analysis", "cues"):
+                self.assertNotIn(field, event)
+            self.assertEqual(event.get("directUrl"), POST)
+            self.assertEqual(event["relatedLinks"], [("응모 폼", FORM)])
+        self.db.update_feed(collect.HOUSE, [dict(item, steps="설문 응답")])
+        changed = self.db.events(key)[0]
+        self.assertNotIn("directUrl", changed)
+        self.assertNotIn("relatedLinks", changed)
+        self.assertEqual(changed["memo"], "기록 유지")
 
     def test_links_only_and_scheduled_limit(self):
         self.db.set_destination(dict(id=self.key, url=POST, end=EVENT["end"]))

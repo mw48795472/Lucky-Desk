@@ -124,6 +124,9 @@ class DiscoveryTests(unittest.TestCase):
             db.set_destination(dict(id=record["id"], end=EVENT["end"], url="https://example.org/chosen"))
             event_agent.run(db, record["id"])
             self.assertEqual(db.events()[0]["directKind"],"saved")
+            db.set_destination(dict(id=record["id"], end=EVENT["end"], url=""))
+            restored = db.events()[0]
+            self.assertEqual((restored.get("directKind"), restored.get("directUrl")), ("detail", POST))
             self.assertEqual(fetch.call_count, 2)
             naver.assert_not_called()
 

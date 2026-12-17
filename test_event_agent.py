@@ -98,6 +98,20 @@ class AgentTests(unittest.TestCase):
         self.assertNotIn("directUrl", changed)
         self.assertNotIn("analysis", changed)
 
+    def test_verified_link_in_entry_history_is_read_only(self):
+        self.config()
+        agent.run(self.db, self.key)
+        self.db.mark(dict(id=self.key, state="entered"))
+        agent.run(self.db, mode="all")
+        event = self.db.events()[0]
+        self.assertEqual((event.get("directKind"), event.get("directUrl")), ("agent", self.url))
+        self.assertNotIn("analysis", event)
+        self.assertNotIn("lookup", event)
+        self.decide.assert_called_once()
+        self.assertEqual(self.search.call_count, 2)
+        with patch("desk.now", return_value=agent.now().replace(year=2100)):
+            self.assertNotIn("directUrl", self.db.events()[0])
+
     def test_no_keys_then_configured(self):
         self.decide.return_value = (0, ["공유"], [])
         agent.run(self.db)

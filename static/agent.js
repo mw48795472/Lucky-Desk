@@ -169,30 +169,35 @@ async function agentAction(d,btn){
     await load();
     if(d.agent==='run'){
       toast(d.mode?'일괄 분석을 시작했습니다.':'응모 주소와 참여 조건을 확인합니다.');
-      if(d.id&&modal.open)watchEntry(d.id).catch(error);
+      if(modal.open&&modal.contains(btn))await watchEntry(btn);
     }
   }finally{btn.disabled=false}
 }
 
-// Only replace the links. Preserve any in-progress edits to the record in this dialog.
-async function watchEntry(id){
-  const original=modal.querySelector('.entryLink');
-  if(!original)return;
-  while(modal.open&&original.isConnected){
-    const state=await api('agent');
-    if(!state.running){
-      await load();
-      if(!modal.open||!original.isConnected)return;
-      const e=eventById(id);
-      if(!e)return;
-      const editor=original.querySelector('.linkEditor');
-      if(editor?.open){toast('분석을 마쳤습니다. 상세 창을 다시 열면 결과를 볼 수 있어요.');return}
-      original.outerHTML=entryPanel(e);
-      const summary=modal.querySelector('.analysisNote');
-      if(summary&&e.analysis)summary.outerHTML=agentSummary(e);
-      toast(e.directUrl?'응모 주소를 찾았습니다.':'개별 응모 주소를 확인하지 못했습니다.');
-      return;
+// Follow only the dialog that started this lookup. Keep its record and link drafts intact.
+async function watchEntry(btn){
+  const original=btn.closest('.entryLink');
+  const label=btn.innerHTML;
+  btn.textContent='분석 진행 중…';
+  try{
+    while(modal.open&&original.isConnected){
+      const state=await api('agent');
+      if(!state.running){
+        await load();
+        if(!modal.open||!original.isConnected)return;
+        const e=eventById(btn.dataset.id);
+        if(!e)return;
+        modal.querySelector('.analysisNote')?.remove();
+        if(e.analysis)original.insertAdjacentHTML('afterend',agentSummary(e));
+        const editor=original.querySelector('.linkEditor');
+        if(editor?.open||editor?.querySelector('input').value){
+          toast('분석을 마쳤습니다. 상세 창을 다시 열면 링크를 확인할 수 있어요.');return;
+        }
+        original.outerHTML=entryPanel(e);
+        toast(e.directUrl?'응모 주소를 찾았습니다.':'개별 응모 주소를 확인하지 못했습니다.');
+        return;
+      }
+      await new Promise(resolve=>setTimeout(resolve,2000));
     }
-    await new Promise(resolve=>setTimeout(resolve,2000));
-  }
+  }finally{btn.innerHTML=label}
 }

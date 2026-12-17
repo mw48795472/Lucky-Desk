@@ -37,7 +37,7 @@ const modal = $('#modal');
 const pageSize = 12;
 let autoAI=false;
 function syncAiSwitches() {
-  document.querySelectorAll('.aiSwitch').forEach(el=>el.setAttribute('aria-checked',String(autoAI)));
+  document.querySelectorAll('[data-action="autoAI"]').forEach(el=>el.setAttribute('aria-checked',String(autoAI)));
 }
 function toggleAutoAI() {
   autoAI=!autoAI;
