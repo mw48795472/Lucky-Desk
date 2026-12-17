@@ -1,0 +1,20 @@
+.surveyDraft{margin:14px 0 16px;border:1px solid #b4e1ce;border-radius:15px;background:#f0faf5;color:#104b35;overflow-wrap:anywhere}
+.surveyDraft>summary{display:flex;align-items:center;gap:8px;padding:15px;cursor:pointer;color:#006f47;font-weight:750;font-size:15px}
+.surveyDraft>summary::-webkit-details-marker{display:none}
+.surveyDraft>summary:after{content:"＋";margin-left:auto}
+.surveyDraft[open]>summary:after{content:"−"}
+.sd-body{display:grid;gap:12px;padding:0 15px 16px;grid-template-columns:minmax(0,1fr)}
+.sd-body label{display:grid;gap:6px;font-size:14px;font-weight:650;min-width:0}
+.sd-body :is(input[type=url],textarea,select){width:100%;min-width:0;max-width:100%;padding:10px 11px;border:1px solid #c7ded1;font-weight:400;font-size:14px;line-height:1.55;resize:vertical;background:white;border-radius:9px;color:#14362c}
+.sd-body :is(p,small,.sd-length){display:block;font-size:13px;line-height:1.55;color:#456657;margin:0}
+.sd-body p:empty{display:none}
+.sd-body .sd-agree{display:flex;align-items:flex-start;font-size:13px;line-height:1.55;font-weight:500;gap:8px}
+.sd-agree input{width:17px;height:17px;flex:none;accent-color:#038055;margin:2px 0}
+.sd-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.sd-actions a,.sd-list summary{cursor:pointer;font-weight:650;font-size:14px;color:#00714c}
+.sd-list{background:white;border-radius:10px;padding:12px;font-size:14px;line-height:1.6}
+.sd-list ol{margin:10px 0 0;padding-left:24px;max-height:255px;overflow:auto}
+.sd-list li+li{margin-top:10px}
+.sd-body .sd-answer{min-height:112px}
+.sd-body [hidden]{display:none!important}
+@media(max-width:480px){.sd-body{padding:0 11px 12px}.sd-body :is(input[type=url],textarea,select){font-size:16px}.surveyDraft>summary{font-size:14px;padding:13px 11px}}
