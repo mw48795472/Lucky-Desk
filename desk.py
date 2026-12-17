@@ -134,8 +134,11 @@ class Desk:
 
     def events(self, key=None, connection=None):
         at = now()
+        return [enrich(row, at) for row in self._event_rows(key, connection)]
+
+    def _event_rows(self, key=None, connection=None):
         with (nullcontext(connection) if connection is not None else self.connect()) as db:
-            return [enrich(row, at) for row in db.execute("""
+            return db.execute("""
                 SELECT events.*, alerts.seq AS alert, alerts.unread, links.url AS destination,
                        a.payload AS analysis, a.fingerprint FROM events
                 LEFT JOIN agent_results a ON events.id=a.event_id
@@ -143,7 +146,18 @@ class Desk:
                     AND links.deadline=json_extract(events.info,'$.end')
                 LEFT JOIN alerts ON alerts.event_id=events.id """ +
                 ("WHERE events.id=? " if key is not None else "") + "ORDER BY events.rowid DESC",
-                (key,) if key is not None else ())]
+                (key,) if key is not None else ()).fetchall()
+
+    def dashboard(self):
+        # A fast batch can finish between reads. Capture the results and both
+        # revisions together, then release the read lock before formatting rows.
+        with self.connect() as conn:
+            conn.execute("BEGIN")
+            status = self.status(connection=conn)
+            agent = event_agent.status(self, connection=conn)
+            rows = self._event_rows(connection=conn)
+        at = now()
+        return dict(status=status, agent=agent, events=[enrich(row, at) for row in rows])
 
     def set_destination(self, fields):
         key = fields.get("id")
@@ -163,8 +177,8 @@ class Desk:
             else:
                 db.execute("DELETE FROM entry_links WHERE event_id=?", (key,))
 
-    def status(self):
-        with self.connect() as db:
+    def status(self, connection=None):
+        with (nullcontext(connection) if connection is not None else self.connect()) as db:
             return dict(db.execute("""SELECT scheduled,completed,added,
                 (SELECT revision FROM agent_state WHERE id=1) AS agentRevision,
                 (SELECT count(*) FROM alerts WHERE unread=1) AS unread,

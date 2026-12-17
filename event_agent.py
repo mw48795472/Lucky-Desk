@@ -1,5 +1,6 @@
 """Bounded, read-only analysis for Lucky Desk. No submission tools or navigation."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from functools import lru_cache
 from hashlib import sha256
@@ -266,8 +267,8 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
                 candidateKey=candidate_key, model_seconds=model_seconds)
 
 
-def status(db):
-    with db.connect() as conn:
+def status(db, connection=None):
+    with (nullcontext(connection) if connection is not None else db.connect()) as conn:
         state = dict(conn.execute("SELECT * FROM agent_state WHERE id=1").fetchone())
     at = now()
     state["running"] = bool(state.pop("token")) and state["lease"] > at.isoformat()

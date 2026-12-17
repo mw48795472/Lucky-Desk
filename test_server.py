@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from desk import Desk
+from desk import Desk, enrich
 from signin import configured
 from collect import listing, SEOUL, TICKET
 import rag
@@ -78,6 +78,23 @@ class WebTests(unittest.TestCase):
         self.assertFalse(self.call("agent",{"action":"auto","enabled":False})["enabled"])
         self.call("agent",{"action":"run","id":self.key},status=400)
         self.assertFalse(self.call("data")["agent"]["enabled"])
+
+    def test_dashboard_progress_and_rows_share_a_snapshot(self):
+        # Simulate the batch committing its last result while the server formats
+        # an earlier row. The response must not report completion prematurely.
+        def finish_during_render(row, at):
+            with self.server.db.connect() as conn:
+                conn.execute("UPDATE events SET memo='updated' WHERE id=?", (self.key,))
+                conn.execute("UPDATE agent_state SET done=1,total=1,revision=revision+1")
+            return enrich(row, at)
+
+        with patch("desk.enrich", side_effect=finish_during_render):
+            first = self.call("data")
+        last = self.call("data")
+        for response in (first, last):
+            self.assertEqual(response["status"]["agentRevision"], response["agent"]["revision"])
+        self.assertEqual((first["events"][0]["memo"], first["agent"]["done"]), ("", 0))
+        self.assertEqual((last["events"][0]["memo"], last["agent"]["done"]), ("updated", 1))
 
     def test_ticket_destination_api(self):
         item = listing(TICKET, "key", "퀴즈", "2099-12-01", link="/deal/123/")
