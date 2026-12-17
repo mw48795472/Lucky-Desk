@@ -23,6 +23,11 @@ class Snapshot {
       version = data['status']['version'] as Object,
       events = (data['events'] as List).cast<Json>();
   String get key => account.isEmpty ? '@email' : account;
+
+  String get displayName =>
+      account.isEmpty || RegExp(r'^em[a-f0-9]{30}$').hasMatch(account)
+      ? '내 계정'
+      : account;
 }
 
 typedef Transport =
@@ -53,7 +58,7 @@ class Session {
         final response = await request.close();
         final content = await response.transform(utf8.decoder).join();
         if (response.statusCode == 401) {
-          clear();
+          if (op != 'mail-options') clear();
           throw const CloudError('로그인 정보 또는 세션을 확인해 주세요.', 401);
         }
         final result = jsonDecode(content) as Json;
@@ -63,6 +68,8 @@ class Session {
             response.statusCode,
           );
         }
+        // A delayed feature check must not overwrite a newer login session.
+        if (op == 'mail-options') return result;
         for (final c in response.cookies) {
           if (c.value.isEmpty || c.maxAge == 0) {
             _cookies.remove(c.name);
@@ -88,13 +95,168 @@ class Cloud {
   final Transport send;
   Cloud(this.send);
   Future<Snapshot> login(String user, String password) async {
-    final id = user.trim();
+    final id = user.trim().toLowerCase();
+    if (id.isEmpty || password.isEmpty) {
+      throw const CloudError('아이디 또는 이메일과 비밀번호를 입력하세요.');
+    }
     final email = id.contains('@');
     await send(email ? 'password-login' : 'sign-in', {
-      if (email) 'email': id else 'username': id,
+      if (email) 'email': _address(id) else 'username': id,
       'password': password,
     }, null);
     return load();
+  }
+
+  String _identifier(String value) {
+    final id = value.trim().toLowerCase();
+    if (id.contains('@')) {
+      if (id.length > 254 || !RegExp(r'^[!-~]+$').hasMatch(id)) {
+        throw const CloudError('이메일 주소를 확인하세요.');
+      }
+      return _address(id);
+    }
+    if (!RegExp(r'^[a-z0-9][a-z0-9_.-]{3,31}$').hasMatch(id)) {
+      throw const CloudError(
+        '아이디는 영문이나 숫자로 시작하는 4~32자로 입력하세요. 마침표, 밑줄, 하이픈도 사용할 수 있어요.',
+      );
+    }
+    return id;
+  }
+
+  Future<Snapshot> register(
+    String user,
+    String password,
+    String confirm,
+  ) async {
+    final id = _identifier(user);
+    _checkPassword(password, confirm);
+    // Initialize the signup cookie without attaching any prior owner's data.
+    await send('signup-info', {}, null);
+    await send('register', {
+      'username': id,
+      'password': password,
+      'confirm': confirm,
+      'attach': false,
+    }, null);
+    return load();
+  }
+
+  String _address(String email) {
+    final address = email.trim();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(address)) {
+      throw const CloudError('올바른 이메일 주소를 입력하세요.');
+    }
+    return address;
+  }
+
+  Future<void> requestRecoveryEmail(String email) async {
+    await send('login', {'email': _address(email).toLowerCase()}, null);
+  }
+
+  Future<bool> hasRecoveryMail(Snapshot? account) async {
+    try {
+      return (await send('mail-options', {}, account?.key))['enabled'] == true;
+    } on Exception {
+      return false;
+    }
+  }
+
+  Future<void> _mail(String op, Json body, [Snapshot? account]) async {
+    if (account != null && (body['current'] as String).isEmpty) {
+      throw const CloudError('현재 비밀번호를 입력하세요.');
+    }
+    final result = await send(op, body, account?.key);
+    if (result['ok'] != true) throw const CloudError('이메일 요청을 처리하지 못했습니다.');
+  }
+
+  String _otp(String value) {
+    if (!RegExp(r'^[0-9]{8}$').hasMatch(value.trim())) {
+      throw const CloudError('메일로 받은 8자리 숫자를 입력하세요.');
+    }
+    return value.trim();
+  }
+
+  Future<void> bindMail(
+    Snapshot account,
+    String current,
+    String email, {
+    String? otp,
+  }) => _mail(otp == null ? 'mail-bind' : 'mail-confirm', {
+    'current': current,
+    'email': _address(email),
+    if (otp != null) 'otp': _otp(otp),
+  }, account);
+
+  Future<void> removeMail(Snapshot account, String current) =>
+      _mail('mail-remove', {'current': current}, account);
+
+  Future<void> requestOtp(String username, String email) async {
+    final id = _identifier(username);
+    await _mail('mail-reset', {'username': id, 'email': _address(email)});
+  }
+
+  Future<void> recoverWithOtp(
+    String id,
+    String otp,
+    String password,
+    String confirm,
+  ) {
+    return recover(id, _otp(otp), password, confirm);
+  }
+
+  void _checkPassword(String password, String confirm) {
+    final length = password.runes.length;
+    if (password.trim().isEmpty || length < 8 || length > 256) {
+      throw const CloudError('비밀번호는 8~256자로 입력하세요. 공백만 사용할 수는 없어요.');
+    }
+    if (password != confirm) {
+      throw const CloudError('비밀번호가 일치하지 않습니다.');
+    }
+  }
+
+  Future<void> recover(
+    String username,
+    String code,
+    String password,
+    String confirm,
+  ) async {
+    final id = _identifier(username);
+    if (code.trim().isEmpty) throw const CloudError('복구 코드를 입력하세요.');
+    _checkPassword(password, confirm);
+    final result = await send('recover', {
+      'username': id,
+      'code': code.trim(),
+      'password': password,
+      'confirm': confirm,
+    }, null);
+    if (result['ok'] != true) throw const CloudError('계정 복구를 확인할 수 없습니다.');
+  }
+
+  Future<String> issueCode(Snapshot account, String current) async {
+    if (current.isEmpty) throw const CloudError('현재 비밀번호를 입력하세요.');
+    final result = await send('recovery-code', {
+      'current': current,
+    }, account.key);
+    final code = result['code'];
+    if (code is! String || code.trim().isEmpty) {
+      throw const CloudError('복구 코드를 발급받지 못했습니다.');
+    }
+    return code;
+  }
+
+  Future<void> changePassword(
+    Snapshot account,
+    String current,
+    String password,
+    String confirm,
+  ) async {
+    if (current.isEmpty) throw const CloudError('현재 비밀번호를 입력하세요.');
+    _checkPassword(password, confirm);
+    await send('set-password', {
+      'current': current,
+      'password': password,
+      'confirm': confirm,
+    }, account.key);
   }
 
   Future<Snapshot> load([Snapshot? previous]) async {
