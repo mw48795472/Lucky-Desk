@@ -73,10 +73,13 @@ class DirectoryTests(unittest.TestCase):
         self.assertEqual(directory.candidate(event, index), ROW)
         found = directory.extract(ROW, PAGE.replace(POST, blog))
         result = directory.target(event, found)
-        self.assertEqual((result["url"], result["form"]), (blog, FORM))
+        self.assertEqual((result["url"], result["notice"]), (FORM, blog))
+        post_only = directory.target(dict(event, steps="이웃 추가 후 댓글 작성"), found)
+        self.assertEqual((post_only["url"], post_only["form"]), (blog, FORM))
         self.assertIsNone(directory.target(event, directory.extract(ROW, PAGE)))
         self.assertIsNone(directory.target(dict(event, platform="인스타그램"), found))
         self.assertIsNone(directory.candidate(dict(event, steps="구글 폼 응모"), index))
+        self.assertIsNone(directory.candidate(dict(event, steps="구글 설문지 작성"), index))
         self.assertIsNone(directory.candidate(dict(event, steps="DM으로 인증"), index))
 
     def test_government_surveys_are_limited_to_known_entry_pages(self):
@@ -97,6 +100,45 @@ class DirectoryTests(unittest.TestCase):
         self.assertIsNone(directory.candidate(dict(EVENT, steps="퀴즈 정답 확인"), index))
         other_date = directory.extract(ROW, PAGE.replace("2099.6.02", "6월 3일"))
         self.assertIsNone(directory.target(EVENT, other_date))
+
+    def test_proof_form_requires_channel_evidence_even_when_announcement_is_elsewhere(self):
+        blog = "https://blog.naver.com/example_city/12345"
+        page = PAGE.replace(POST, blog)
+        event = dict(EVENT, platform="인스타그램", steps="댓글 작성 후 캡처 네이버폼 제출")
+        self.assertIsNone(directory.target(event, directory.extract(ROW, page)))
+        instructions = "<h2>응모 순서</h2><ol><li>인스타그램 댓글 작성</li><li>댓글 캡처 첨부 및 제출</li></ol>"
+        result = directory.target(event, directory.extract(ROW, page + instructions))
+        self.assertEqual((result["url"], result["notice"]), (FORM, ""))
+        for channel in ["유튜브", "SNS", "인스타그램 또는 페이스북"]:
+            other = page + instructions.replace("인스타그램", channel)
+            self.assertIsNone(directory.target(event, directory.extract(ROW, other)))
+
+    def test_directory_uses_only_validated_form_behind_share_link(self):
+        row = dict(ROW, channel="google_form")
+        response = "https://docs.google.com/forms/d/e/123456789abcde/viewform"
+        link = "https://www.google.com/url?q=" + response + "%3Fusp%3Dsf_link"
+        self.assertEqual(directory.extract(row, PAGE.replace(FORM, link))["url"], response)
+        personal = response.replace("/forms/", "/forms/u/1/")
+        self.assertEqual(directory.extract(row, PAGE.replace(FORM, personal))["url"], response)
+        self.assertEqual(destinations.normalize(personal + "?entry.123=abc"), response + "?entry.123=abc")
+        self.assertIsNone(directory.extract(ROW, PAGE.replace(FORM, link)))
+        self.assertIsNone(directory.extract(row, PAGE.replace(FORM, link.replace("viewform", "edit"))))
+
+    @patch("entry_directory.time.sleep")
+    def test_intermediate_listing_does_not_hide_directory_match(self, _sleep):
+        item = dict(EVENT, entryUrl="https://linktr.ee/city")
+        with patch("collect.fetch", side_effect=responses()):
+            directory.fill([item], {})
+        self.assertEqual(item["directory"]["url"], FORM)
+
+    def test_old_directory_pair_uses_form_as_primary_without_mutating_cache(self):
+        old = dict(url=POST, form=FORM, notice="", announcement=EVENT["announcement"])
+        item = dict(EVENT, id="legacy", closed=False, platform="인스타그램",
+                    steps="댓글 작성 후 네이버폼에 캡처 제출", directory=old)
+        destinations.attach(item, "")
+        self.assertEqual(item["directUrl"], FORM)
+        self.assertEqual(item["relatedLinks"], [("주최자 공지", POST)])
+        self.assertEqual(old["url"], POST)
 
     def test_page_and_links_are_distinct(self):
         for page in (PAGE.replace("5.28", "5.27"), PAGE.replace("test-city", "different"),

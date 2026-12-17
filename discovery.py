@@ -1,10 +1,10 @@
 """FreeTicket link discovery. Google URLs are for user clicks only, never fetched."""
 import re
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from agent_tools import clean
 from collect import HOUSE
-from destinations import compatible, normalize
+from destinations import choose_entry
 
 CHANNELS = {
     "인스타그램": "instagram.com", "페이스북": "facebook.com", "X": "x.com",
@@ -70,20 +70,4 @@ def lookup(event):
 
 def original(event, details):
     state, links = details.lookup(event)
-    if state != "found":
-        return state, ""
-    targets = set()
-    for link in links:
-        try:
-            url = normalize(link)
-        except ValueError:
-            return "invalid", ""
-        parts = urlsplit(url)
-        if (parts.hostname in ("calendar.google.com", "www.google.com", "search.naver.com")
-                or re.search(r"(?i)/(?:share|sharer|redirect|out|go|l\.php|intent|login)(?:[./]|$)", parts.path)):
-            return "invalid", ""
-        targets.add(url)
-    if len(targets) != 1:
-        return "multiple", ""
-    target = targets.pop()
-    return ("found", target) if compatible(event, target) else ("mismatch", "")
+    return choose_entry(event, links) if state == "found" else (state, "")

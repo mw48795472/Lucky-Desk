@@ -65,6 +65,32 @@ def eligible(event):
             and bool(event.get("end")))
 
 
+def candidate_url(event, value):
+    try:
+        url = destinations.normalize(value)
+    except ValueError:
+        return ""
+    return url if destinations.compatible(event, url) else ""
+
+
+def check_saved_candidates(event, result):
+    """Apply current URL rules to old AI suggestions without shifting a recommendation."""
+    links, selected, seen = [], 0, set()
+    for index, item in enumerate(result.get("links", []), 1):
+        url = candidate_url(event, item.get("url"))
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        links.append(dict(item, url=url))
+        if index == result.get("selected"):
+            selected = len(links)
+    if links != result.get("links", []):
+        result.update(links=links, selected=selected)
+        result.pop("candidateKey", None)
+        if not links and result.get("search") == "found":
+            result["search"] = "empty"
+
+
 def attach(event, row):
     if event["closed"] or event["source"] not in SOURCES:
         return
@@ -75,6 +101,7 @@ def attach(event, row):
     if eligible(event):
         event["cues"] = ai.source_steps(event["steps"])
         if result:
+            check_saved_candidates(event, result)
             event["analysis"] = result
     if event["source"] not in LINK_SOURCES or event.get("directUrl"):
         return
@@ -83,12 +110,11 @@ def attach(event, row):
         destinations.attach(event, "")
     elif result.get("verified"):
         kind = "detail" if result.get("original") == "found" else "agent"
-        try:
-            url = destinations.normalize(result["verified"])
-            if destinations.compatible(event, url):
-                event.update(directUrl=url, directKind=kind)
-        except ValueError:
-            pass
+        url = candidate_url(event, result["verified"])
+        if url:
+            event.update(directUrl=url, directKind=kind)
+        else:
+            result.update(verified="", original="intermediate")
     if event["state"] == "open" and not event.get("directUrl"):
         event["lookup"] = discovery.lookup(event)
 
@@ -169,15 +195,10 @@ def search(event, creds, trusted, batch=None):
     groups = batch(query) if batch else (ai.naver_items(query, *creds, kind) for kind in SEARCH_KINDS)
     for group in groups:
         for item in group:
-            try:
-                url = destinations.normalize(item.get("link"))
-            except ValueError:
+            url = candidate_url(event, item.get("link"))
+            if not url or url in hits:
                 continue
             parts = urlsplit(url)
-            if (not parts.path.strip("/") or re.search(r"(?i)/(?:redirect|out|go|l\.php)(?:/|$)", parts.path)
-                    or not destinations.compatible(event, url)
-                    or url in hits):
-                continue
             title, desc = ai.clean(item.get("title", ""), 120), ai.clean(item.get("description", ""), 180)
             text = title + " " + desc
             verified = trusted_match(event, url, text, trusted)
@@ -189,7 +210,8 @@ def search(event, creds, trusted, batch=None):
 
     def rank(hit):
         text = hit["title"] + " " + hit["description"]
-        return hit["trusted"], campaign in rag.compact(text), deadline_matches(event["end"], text)
+        response = destinations.requires_form(event) and hit["platform"] in destinations.FORM_DOMAINS
+        return hit["trusted"], response, campaign in rag.compact(text), deadline_matches(event["end"], text)
 
     return sorted(hits.values(), key=rank, reverse=True)[:5]
 

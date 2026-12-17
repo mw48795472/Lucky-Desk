@@ -70,14 +70,20 @@ class TestDesk(unittest.TestCase):
 
     def test_only_explicit_entry_urls(self):
         post = "https://www.instagram.com/p/sample"
-        def sync(extra):
-            html = TICKET_HTML.replace("</article>", extra + "</article>", 1)
+        def sync(extra, steps="인스타그램 댓글 작성"):
+            html = TICKET_HTML.replace("설문 제출", steps).replace("</article>", extra + "</article>", 1)
             self.db.update_feed(TICKET, parse(TICKET, html, DAY))
             return self.search("커피")[0]
         ad = '<a href="https://example.org/post">공유</a>'
         official = f'<a href="{post}/?igsh=abc">공식 페이지에서 참여 <span>↗</span></a>'
         self.assertNotIn("directUrl", sync(ad + '<button data-go="123">공식 페이지에서 참여</button>'))
         self.assertNotIn("directUrl", sync(official + '<a href="https://example.org/other">응모하기</a>'))
+        self.assertNotIn("directUrl", sync(official, "설문 제출"))
+        self.assertNotIn("directUrl", sync(official + '<a href="https://example.org/other">응모하기</a>', "설문 제출"))
+        form = "https://form.naver.com/response/abcd1234"
+        response = f'<a href="{form}">네이버폼 바로가기</a>'
+        self.assertEqual(sync(official + response, "인스타그램 댓글 작성 후 네이버폼 인증")["directUrl"], form)
+        self.assertNotIn("directUrl", sync(response + response.replace("abcd", "efgh"), "네이버폼 인증"))
         self.assertNotIn("directUrl", sync(official.replace("href", 'data-go-for="announce" href')))
         event = sync(ad + official)
         self.assertEqual(event["directUrl"], post)

@@ -27,7 +27,8 @@ function googlePanel(e,compact=false){
   if(!e.lookup||directLink(e))return '';
   const {phrase,ai,links}=e.lookup;
   const states={empty:'개별 응모 주소 미확인',unavailable:'원문 연결 실패',multiple:'원문 주소 여러 개',
-    invalid:'원문 주소 확인 필요',mismatch:'원문 정보 불일치',blocked:'원문 자동 확인 제한'};
+    invalid:'원문 주소 확인 필요',mismatch:'원문 정보 불일치',blocked:'원문 자동 확인 제한',
+    intermediate:'경유 링크만 확인됨'};
   const state=states[e.analysis?.original]||'공식 링크 미확인';
   return `<div class="googlePanel">
     <div class="googleTitle"><b>${icon('search',15)} Google에서 공식 글 찾기</b><small>${esc(state)}</small></div>

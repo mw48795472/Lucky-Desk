@@ -100,7 +100,7 @@ function entryLabel(url) {
   if(host==='mvoting.seoul.go.kr')return '엠보팅 투표 열기';
   if(host==='blog.naver.com'||host==='m.blog.naver.com')return '네이버 블로그 글 열기';
   if(host==='form.naver.com')return '네이버폼 열기';
-  if(host==='forms.gle'||(host==='docs.google.com'&&pathname.startsWith('/forms/')))return '구글폼 열기';
+  if(host==='docs.google.com'&&pathname.startsWith('/forms/'))return '구글폼 열기';
   if(host==='bizformplus.kakao.com')return '카카오폼 열기';
   if(/(^|\.)instagram\.com$/.test(host))return '인스타그램 게시물 열기';
   if(/(^|\.)(facebook\.com|fb\.me|fb\.watch)$/.test(host))return '페이스북에서 열기';
@@ -125,7 +125,7 @@ function entryPanel(e) {
   if(e.closed)return '';
   const direct=directLink(e), saved=e.directKind==='saved';
   const editable=['프리티켓','이벤트하우스'].includes(e.source);
-  const origin={saved:'내가 저장한 링크',detail:'공식 참여 버튼에서 확인',agent:'AI가 공식 경로와 대조',directory:'딸깍에서 주최사·마감일·당첨 인원·경품 확인'}[e.directKind];
+  const origin={saved:'내가 저장한 링크',listing:'공개 목록의 응모 주소',detail:'공식 참여 버튼에서 확인',agent:'AI가 공식 경로와 대조',directory:'딸깍에서 주최사·마감일·당첨 인원·경품 확인'}[e.directKind];
   const hint=direct?[esc(new URL(direct).hostname),origin,'새 탭에서 열립니다.'].filter(Boolean).join(' · '):'';
   const forward=e.source==='프리티켓'&&!direct&&e.until;
   if(!direct&&!editable){
@@ -140,6 +140,8 @@ function entryPanel(e) {
       ${e.lookup&&e.end?`<button type="button" class="outline" data-agent="run" data-id="${e.id}" ${data.agent.running?'disabled':''}>
         ${icon('sparkles',16)}${data.agent.running?'분석 진행 중':e.analysis?'AI로 링크 다시 찾기':'AI로 응모 링크 찾기'}</button>`:''}
       <small>수집처 링크는 아래 출처에서 열 수 있어요.</small></div>`}
+    ${e.directKind==='directory'&&e.directory?.proofChannel&&e.directory.proofChannel===e.platform&&!e.directory.form&&e.directory.url===direct?
+      `<small>폼을 제출하기 전에 ${esc(e.platform)} 댓글 작성과 캡처 등 응모 절차를 확인하세요.</small>`:''}
     ${forward?`<div class="ticketForward">
       <button class="outline" type="button" data-ticket-link="${esc(e.url)}" data-until="${esc(e.until)}">확장 프로그램으로 공식 링크 확인 ${icon('external',15)}</button>
       <small>프리티켓을 거쳐 이동하며, 프리티켓에는 ‘참여함’으로 표시될 수 있어요.</small>
@@ -151,7 +153,7 @@ function entryPanel(e) {
       <form id="destination" class="form" data-id="${e.id}" data-end="${esc(e.end)}">
         <label>게시물 또는 응모 페이지 주소<input type="url" name="url" maxlength="2048" required
           placeholder="https://www.instagram.com/p/…" value="${saved?esc(direct):''}"></label>
-        <small>공개 주소를 한 번 저장하면 다음부터 이 행사에서 바로 열려요.</small>
+        <small>단축 링크나 링크 모음은 먼저 열고, 실제 제출 폼이나 참여 게시물의 주소를 저장하세요.</small>
         <div class="bottom">${saved?'<button type="button" class="outline" data-action="resetLink">기본 링크로 복원</button>':''}
           <button class="primary">바로가기 저장</button></div>
       </form></details>`:''}</div>`;
