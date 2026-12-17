@@ -6,13 +6,13 @@ enum AccountOutcome { changed, recovered, expired, emailRequested }
 enum _Action {
   issue('복구 코드', '복구 코드 발급'),
   change('비밀번호 변경', '비밀번호 변경'),
-  recover('아이디', '비밀번호 재설정'),
-  email('이메일', '복구 메일 받기'),
+  recover('복구 코드', '비밀번호 재설정'),
+  email('소유자 이메일', '복구 메일 받기'),
   bind('복구 이메일 등록', '인증번호 받기'),
   verify('복구 이메일 등록', '인증번호 확인'),
   remove('복구 이메일 해제', '연결 해제'),
-  request('아이디 계정 이메일 복구', '인증번호 받기'),
-  reset('아이디 계정 이메일 복구', '비밀번호 재설정');
+  request('복구 이메일로 인증', '인증번호 받기'),
+  reset('복구 이메일로 인증', '비밀번호 재설정');
 
   const _Action(this.label, this.submit);
   final String label;
@@ -39,9 +39,7 @@ class _AccountPageState extends State<AccountPage> {
   late final actions = signedIn
       ? [_Action.issue, _Action.change]
       : [_Action.recover, _Action.email];
-  late _Action action = !signedIn && widget.loginId.contains('@')
-      ? _Action.email
-      : actions.first;
+  late _Action action = actions.first;
   late final id = TextEditingController(text: widget.loginId);
   final secret = TextEditingController();
   final password = TextEditingController();
@@ -62,7 +60,7 @@ class _AccountPageState extends State<AccountPage> {
 
   void switchTo(_Action next) {
     setState(() {
-      if (action == _Action.email || next == _Action.email) id.clear();
+      if (next == _Action.email && !id.text.contains('@')) id.clear();
       action = next;
       error = null;
       address.clear();
@@ -209,7 +207,7 @@ class _AccountPageState extends State<AccountPage> {
     return PopScope(
       canPop: !busy,
       child: Scaffold(
-        appBar: AppBar(title: Text(signedIn ? '계정 설정' : '계정 복구')),
+        appBar: AppBar(title: Text(signedIn ? '계정 설정' : '비밀번호 찾기')),
         body: SafeArea(
           child: Align(
             alignment: Alignment.topCenter,
@@ -263,7 +261,7 @@ class _AccountPageState extends State<AccountPage> {
                                   signedIn ? _Action.bind : _Action.request,
                                 ),
                           icon: const Icon(Icons.mark_email_read_outlined),
-                          label: Text(signedIn ? '복구 이메일 관리' : '아이디 계정 이메일 복구'),
+                          label: Text(signedIn ? '복구 이메일 관리' : '복구 이메일로 인증'),
                         ),
                       const SizedBox(height: 18),
                       Text(switch (action) {
@@ -273,9 +271,10 @@ class _AccountPageState extends State<AccountPage> {
                           '메일에 있는 8자리 인증번호를 입력하세요. 10분 안에 한 번만 사용할 수 있습니다.',
                         _Action.remove =>
                           '이메일 복구 기능을 해제하려면 현재 비밀번호를 입력하세요. 복구 코드는 계속 사용할 수 있습니다.',
-                        _Action.request => '아이디와 미리 인증한 복구 이메일을 입력하세요.',
+                        _Action.request =>
+                          '로그인에 쓰는 아이디 또는 이메일과 미리 등록한 복구 이메일을 입력하세요.',
                         _Action.reset =>
-                          '아이디와 이메일이 일치하는 경우에만 8자리 인증번호를 보냅니다. 10분 안에 한 번만 사용할 수 있습니다.',
+                          '계정과 복구 이메일이 일치하는 경우에만 8자리 인증번호를 보냅니다. 10분 안에 한 번만 사용할 수 있습니다.',
                         _Action.issue =>
                           '비밀번호를 잊었을 때 사용할 코드를 미리 받아 두세요. 비밀번호를 바꾸면 새 코드가 필요합니다.',
                         _Action.change =>
@@ -288,7 +287,7 @@ class _AccountPageState extends State<AccountPage> {
                       if (!signedIn)
                         field(
                           id,
-                          action == _Action.email ? '등록한 이메일' : '아이디',
+                          action == _Action.email ? '등록한 이메일' : '아이디 또는 이메일',
                           email: action == _Action.email,
                         ),
                       if (mailEnabled &&

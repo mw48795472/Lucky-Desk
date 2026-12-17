@@ -89,9 +89,9 @@ void main() {
     }
 
     await t.pumpWidget(MaterialApp(home: Desk(transport: fake)));
-    await tap(t, '계정 복구');
-    expect(find.text('아이디 계정 이메일 복구'), findsNothing);
-    await t.enterText(field('아이디'), 'Bunny');
+    await tap(t, '비밀번호 찾기');
+    expect(find.text('복구 이메일로 인증'), findsNothing);
+    await t.enterText(field('아이디 또는 이메일'), 'Bunny');
     await t.enterText(field('복구 코드'), 'saved-code');
     await t.enterText(field('새 비밀번호 (8~256자)'), '12345678');
     await t.enterText(field('새 비밀번호 확인'), '12345678');
@@ -113,9 +113,9 @@ void main() {
     }
 
     await t.pumpWidget(MaterialApp(home: Desk(transport: fake)));
-    await tap(t, '계정 복구');
-    expect(find.text('아이디 계정 이메일 복구'), findsNothing);
-    await tap(t, '이메일');
+    await tap(t, '비밀번호 찾기');
+    expect(find.text('복구 이메일로 인증'), findsNothing);
+    await tap(t, '소유자 이메일');
     await t.enterText(field('등록한 이메일'), 'bunny@example.org');
     await tap(t, '복구 메일 받기');
     expect(find.textContaining('메일함을 확인하세요'), findsOneWidget);
@@ -241,9 +241,9 @@ void main() {
       }
 
       await t.pumpWidget(MaterialApp(home: Desk(transport: fake)));
-      await tap(t, '계정 복구');
-      await tap(t, '아이디 계정 이메일 복구');
-      await t.enterText(field('아이디'), 'Bunny');
+      await tap(t, '비밀번호 찾기');
+      await tap(t, '복구 이메일로 인증');
+      await t.enterText(field('아이디 또는 이메일'), 'Bunny');
       await t.enterText(field('복구 이메일'), 'bunny@example.org');
       await tap(t, '인증번호 받기');
       expect(find.textContaining('일치하는 경우에만'), findsOneWidget);

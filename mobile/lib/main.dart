@@ -61,9 +61,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   late final cloud = Cloud(widget.transport ?? session.send);
   final user = TextEditingController(),
       password = TextEditingController(),
+      confirm = TextEditingController(),
       query = TextEditingController();
   Snapshot? snapshot;
   bool busy = false, stale = false;
+  bool joining = false, showPassword = false;
   String error = '', filter = '전체';
   int page = 0;
   DateTime? synced;
@@ -76,7 +78,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    for (final c in [user, password, query]) {
+    for (final c in [user, password, confirm, query]) {
       c.dispose();
     }
     session.clear();
@@ -97,7 +99,8 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     snapshot = null;
     query.clear();
     user.clear();
-    password.clear();
+    clearPasswords();
+    joining = false;
     page = 0;
     filter = '전체';
     synced = null;
@@ -114,7 +117,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       await action();
     } catch (e) {
       if (!mounted) return;
-      if (e is CloudError && e.status == 401) {
+      if (snapshot != null && e is CloudError && e.status == 401) {
         reset();
       }
       error = e is CloudError ? e.message : '웹앱 데이터를 확인할 수 없습니다.';
@@ -136,11 +139,42 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   Future<void> refresh() => run(() async {
     accept(await cloud.load(snapshot));
   });
-  void login() => run(() async {
-    session.clear();
-    final secret = password.text;
+  void clearPasswords() {
     password.clear();
-    accept(await cloud.login(user.text, secret));
+    confirm.clear();
+    showPassword = false;
+  }
+
+  void switchMode() {
+    if (busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      clearPasswords();
+      joining = !joining;
+      error = '';
+    });
+  }
+
+  void authenticate() => run(() async {
+    FocusScope.of(context).unfocus();
+    session.clear();
+    showPassword = false;
+    try {
+      final value = joining
+          ? await cloud.register(user.text, password.text, confirm.text)
+          : await cloud.login(user.text, password.text);
+      if (!mounted) return;
+      clearPasswords();
+      joining = false;
+      accept(value);
+    } on CloudError catch (e) {
+      session.clear();
+      if (!joining && e.status == 401) {
+        if (mounted) clearPasswords();
+        throw const CloudError('아이디 또는 이메일과 비밀번호를 확인하세요.');
+      }
+      rethrow;
+    }
   });
   void logout() => run(() async {
     try {
@@ -155,7 +189,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       await browse(context, '$origin/#password');
       return;
     }
-    password.clear();
+    clearPasswords();
     if (snapshot == null) session.clear();
     setState(() => error = '');
     final outcome = await Navigator.push<AccountOutcome>(
@@ -202,66 +236,153 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     });
   }
 
-  Widget signIn() => Center(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(26),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 430),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Image.asset('assets/bunny.png', height: 104),
-            const Text(
-              'Luck Bunny',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: pine,
-                fontSize: 33,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-            const Text('웹에서 쓰던 계정으로 이어서 관리하세요.', textAlign: TextAlign.center),
-            const SizedBox(height: 32),
-            TextField(
-              controller: user,
-              autocorrect: false,
-              enableSuggestions: false,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: '아이디 또는 이메일'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: password,
-              obscureText: true,
-              onSubmitted: (_) => login(),
-              decoration: const InputDecoration(labelText: '비밀번호'),
-            ),
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: busy ? null : login,
-              style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
-              child: const Text('로그인'),
-            ),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 16,
-              children: [
-                TextButton(
-                  onPressed: busy ? null : accountSettings,
-                  child: const Text('계정 복구'),
+  Widget signIn() => PopScope(
+    canPop: !joining,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && joining) switchMode();
+    },
+    child: Center(
+      child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Image.asset('assets/bunny.png', height: joining ? 62 : 94),
+              const SizedBox(height: 8),
+              Text(
+                joining ? '회원가입' : 'Luck Bunny',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: pine,
+                  fontSize: joining ? 27 : 34,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.8,
                 ),
-                TextButton(
-                  onPressed: () => browse(context, '$origin/#signup'),
-                  child: const Text('웹에서 회원가입'),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                joining ? '아이디나 이메일 중 하나로 가입하세요.' : '웹과 앱에서 같은 계정으로 로그인하세요.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: ink),
+              ),
+              const SizedBox(height: 26),
+              TextField(
+                controller: user,
+                enabled: !busy,
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: '아이디 또는 이메일',
+                  prefixIcon: const Icon(Icons.person_outline),
+                  helperText: joining ? '아이디는 영문·숫자로 시작하는 4~32자' : null,
+                  helperMaxLines: 2,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: password,
+                enabled: !busy,
+                autocorrect: false,
+                enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
+                obscureText: !showPassword,
+                textInputAction: joining
+                    ? TextInputAction.next
+                    : TextInputAction.done,
+                onSubmitted: joining ? null : (_) => authenticate(),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  labelText: '비밀번호',
+                  hintText: joining ? '8자 이상' : null,
+                  suffixIcon: IconButton(
+                    tooltip: showPassword ? '비밀번호 숨기기' : '비밀번호 보기',
+                    onPressed: busy
+                        ? null
+                        : () => setState(() => showPassword = !showPassword),
+                    icon: Icon(
+                      showPassword
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                  ),
+                ),
+              ),
+              if (joining) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: confirm,
+                  enabled: !busy,
+                  obscureText: !showPassword,
+                  enableSuggestions: false,
+                  autocorrect: false,
+                  enableIMEPersonalizedLearning: false,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => authenticate(),
+                  decoration: const InputDecoration(
+                    labelText: '비밀번호 확인',
+                    prefixIcon: Icon(Icons.lock_outline),
+                  ),
                 ),
               ],
-            ),
-            const Text(
-              '앱을 완전히 종료하면 다시 로그인해야 합니다.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12),
-            ),
-          ],
+              if (error.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      error,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: busy ? null : authenticate,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 52),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                child: Text(
+                  joining ? '가입하기' : '로그인',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                children: [
+                  if (!joining)
+                    TextButton(
+                      onPressed: busy ? null : accountSettings,
+                      child: const Text(
+                        '비밀번호 찾기',
+                        style: TextStyle(color: ink),
+                      ),
+                    ),
+                  TextButton(
+                    onPressed: busy ? null : switchMode,
+                    child: Text(
+                      joining ? '로그인으로 돌아가기' : '회원가입',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -277,9 +398,16 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               title: Row(
                 children: [
                   Image.asset('assets/bunny.png', height: 34),
-                  const Text(
-                    ' Luck Bunny',
-                    style: TextStyle(fontWeight: FontWeight.w900, color: pine),
+                  const Flexible(
+                    child: Text(
+                      ' Luck Bunny',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: pine,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -305,7 +433,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
         child: Column(
           children: [
             if (busy) const LinearProgressIndicator(),
-            if (error.isNotEmpty)
+            if (data != null && error.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: Text(error, style: const TextStyle(color: Colors.red)),
@@ -377,7 +505,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${data.account.isEmpty ? "내 계정" : data.account}   ·   ${TimeOfDay.fromDateTime(synced!).format(context)} 동기화',
+                        '${data.displayName}   ·   ${TimeOfDay.fromDateTime(synced!).format(context)} 동기화',
                         style: const TextStyle(color: mint),
                       ),
                       TextButton.icon(

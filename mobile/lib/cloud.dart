@@ -23,6 +23,11 @@ class Snapshot {
       version = data['status']['version'] as Object,
       events = (data['events'] as List).cast<Json>();
   String get key => account.isEmpty ? '@email' : account;
+
+  String get displayName =>
+      account.isEmpty || RegExp(r'^em[a-f0-9]{30}$').hasMatch(account)
+      ? '내 계정'
+      : account;
 }
 
 typedef Transport =
@@ -90,11 +95,48 @@ class Cloud {
   final Transport send;
   Cloud(this.send);
   Future<Snapshot> login(String user, String password) async {
-    final id = user.trim();
+    final id = user.trim().toLowerCase();
+    if (id.isEmpty || password.isEmpty) {
+      throw const CloudError('아이디 또는 이메일과 비밀번호를 입력하세요.');
+    }
     final email = id.contains('@');
     await send(email ? 'password-login' : 'sign-in', {
-      if (email) 'email': id else 'username': id,
+      if (email) 'email': _address(id) else 'username': id,
       'password': password,
+    }, null);
+    return load();
+  }
+
+  String _identifier(String value) {
+    final id = value.trim().toLowerCase();
+    if (id.contains('@')) {
+      if (id.length > 254 || !RegExp(r'^[!-~]+$').hasMatch(id)) {
+        throw const CloudError('이메일 주소를 확인하세요.');
+      }
+      return _address(id);
+    }
+    if (!RegExp(r'^[a-z0-9][a-z0-9_.-]{3,31}$').hasMatch(id)) {
+      throw const CloudError(
+        '아이디는 영문이나 숫자로 시작하는 4~32자로 입력하세요. 마침표, 밑줄, 하이픈도 사용할 수 있어요.',
+      );
+    }
+    return id;
+  }
+
+  Future<Snapshot> register(
+    String user,
+    String password,
+    String confirm,
+  ) async {
+    final id = _identifier(user);
+    _checkPassword(password, confirm);
+    // Initialize the signup cookie without attaching any prior owner's data.
+    await send('signup-info', {}, null);
+    await send('register', {
+      'username': id,
+      'password': password,
+      'confirm': confirm,
+      'attach': false,
     }, null);
     return load();
   }
@@ -102,7 +144,7 @@ class Cloud {
   String _address(String email) {
     final address = email.trim();
     if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(address)) {
-      throw const CloudError('등록한 이메일 주소를 입력하세요.');
+      throw const CloudError('올바른 이메일 주소를 입력하세요.');
     }
     return address;
   }
@@ -149,8 +191,7 @@ class Cloud {
       _mail('mail-remove', {'current': current}, account);
 
   Future<void> requestOtp(String username, String email) async {
-    final id = username.trim().toLowerCase();
-    if (id.isEmpty || id.contains('@')) throw const CloudError('아이디를 입력하세요.');
+    final id = _identifier(username);
     await _mail('mail-reset', {'username': id, 'email': _address(email)});
   }
 
@@ -166,10 +207,10 @@ class Cloud {
   void _checkPassword(String password, String confirm) {
     final length = password.runes.length;
     if (password.trim().isEmpty || length < 8 || length > 256) {
-      throw const CloudError('새 비밀번호는 공백만 사용할 수 없으며 8~256자로 입력하세요.');
+      throw const CloudError('비밀번호는 8~256자로 입력하세요. 공백만 사용할 수는 없어요.');
     }
     if (password != confirm) {
-      throw const CloudError('새 비밀번호가 일치하지 않습니다.');
+      throw const CloudError('비밀번호가 일치하지 않습니다.');
     }
   }
 
@@ -179,10 +220,8 @@ class Cloud {
     String password,
     String confirm,
   ) async {
-    final id = username.trim().toLowerCase();
-    if (id.isEmpty || id.contains('@') || code.trim().isEmpty) {
-      throw const CloudError('아이디와 미리 보관한 복구 코드를 입력하세요.');
-    }
+    final id = _identifier(username);
+    if (code.trim().isEmpty) throw const CloudError('복구 코드를 입력하세요.');
     _checkPassword(password, confirm);
     final result = await send('recover', {
       'username': id,
