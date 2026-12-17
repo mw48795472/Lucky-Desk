@@ -1,6 +1,7 @@
 "use strict";
 const $ = selector => document.querySelector(selector);
 const paths = {
+  chart:'<path d="M4 3v17h17M9 15v-4m5 4V5m5 10V8"/>',
   bell:'<path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20a2.4 2.4 0 0 0 4 0"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
   bookmark:'<path d="M5.5 5a2 2 0 012-2h9a2 2 0 012 2v16L12 17l-6.5 4z"/>',
@@ -398,6 +399,16 @@ function calendar() {
     if(slot)bindPreview(button,slot.ends,slot.results);
   });
 }
+const insights = WinInsights.create($('#insights'), {
+  error: toast,
+  edit: e => details(e),
+  save: async (e,counts) => {
+    await api('draw',{id:e.id,end:e.end,listed:e.winners,...counts});
+    await load();
+    toast(counts.clear?'인원 설정을 지웠습니다.':'추첨 인원을 저장했습니다.');
+  },
+  add: () => edit()
+});
 function render() {
   hidePreview();
   const unread=data.events.filter(e=>e.unread).length;
@@ -408,8 +419,14 @@ function render() {
   $('#hero').hidden=ui.view!=='home';
   $('#stats').hidden=ui.view!=='home'||!!ui.query;
   $('#calendar').hidden=ui.view!=='calendar';
-  $('#listing').hidden=ui.view==='agent';
+  $('#listing').hidden=['agent','insights'].includes(ui.view);
   $('#agent').hidden=ui.view!=='agent';
+  $('#insights').hidden=ui.view!=='insights';
+  if(ui.view==='insights'){
+    $('#response').hidden=true;
+    insights.update(data.events,data.today);
+    return;
+  }
   if(ui.view==='agent'){
     $('#response').hidden=true;
     renderAgent();
@@ -428,6 +445,7 @@ function render() {
 }
 function syncViewLink(){
   let hash='';
+  if(ui.view==='insights') hash='#insights';
   if(ui.view==='agent'||ui.view==='calendar') hash='#'+ui.view;
   if(ui.view==='agent'&&agentView.tab==='lookup')hash='#agent/web';
   if(ui.view==='agent'&&agentView.tab==='forms')hash='#agent/forms';
@@ -437,7 +455,7 @@ function syncViewLink(){
     if(ui.tab!=='all'||ui.mineStatus) hash+='/'+ui.tab;
     if(ui.mineStatus) hash+='/'+ui.mineStatus;
   }
-  if(hash!==location.hash&&(hash||/^#(agent|calendar|mine|saved|history|90days|2027)(\/|$)/.test(location.hash))){
+  if(hash!==location.hash&&(hash||/^#(agent|calendar|insights|mine|saved|history|90days|2027)(\/|$)/.test(location.hash))){
     history.replaceState(null,'',location.pathname+location.search+hash);
   }
 }
@@ -523,6 +541,7 @@ function details(e) {
         ${e.winners?`<span>당첨 ${e.winners.toLocaleString()}명</span>`:''}</div>
     </div>
     ${entryPanel(e)}
+    <button type="button" class="drawShortcut" data-action="draw" data-id="${e.id}">${icon('chart')} 당첨 확률 계산${e.applicants?' · '+WinInsights.percent(WinInsights.chance(e)):''}</button>
     ${e.analysis?agentSummary(e):''}
     ${similar.length?`<section class="notice">주최사와 마감일, 인원이 같은 공지가 있습니다. 중복 응모 여부를 확인하세요.
     ${similar.map(s=>`<button data-action="detail" data-id="${s.id}">${esc(s.title)} · ${labels[s.state]} ${icon('right',14)}</button>`).join('')}</section>`:''}
@@ -636,6 +655,7 @@ async function click(event) {
   const d=hit.dataset;
   const id=d.id||d.row, e=eventById(id);
   if(d.nav)go(d.nav);
+  else if(d.action==='draw'){modal.close();go('insights');insights.select(e.id)}
   else if(d.agent)await agentAction(d,btn);
   else if(d.action==='editLink'){
     details(e);
@@ -739,7 +759,7 @@ async function submit(form) {
     await mark(id,fields);modal.close();toast('기록을 저장했습니다.');
   } else if(form.id==='edit') {
     const result=await api('save',{...fields,id,sns:fields.sns==='on'});
-    modal.close();await load();go('home','manual');details(eventById(result.id));toast('저장했습니다.');
+    modal.close();await load();if(ui.view!=='insights')go('home','manual');details(eventById(result.id));toast('저장했습니다.');
   }
 }
 document.addEventListener('click',ev=>click(ev).catch(error));
@@ -787,7 +807,8 @@ async function start() {
     }
     if(page==='saved'||page==='history')go('mine',page==='saved'?'saved':'entered');
     if(Object.hasOwn(dateScopes,page))go('home',page);
-    if(!page&&(ui.view==='mine'||ui.view==='calendar'||dateScopes[ui.tab]))go('home');
+    if(!page&&(ui.view==='mine'||ui.view==='calendar'||ui.view==='insights'||dateScopes[ui.tab]))go('home');
+    if(location.hash==='#insights')go('insights');
     if(location.hash==='#calendar')go('calendar');
     if(location.hash==='#agent')go('agent');
     if(location.hash==='#agent/web'||location.hash==='#agent/forms'){

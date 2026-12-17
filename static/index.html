@@ -8,6 +8,8 @@
   <link rel="icon" href="/icon.svg">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/agent.css">
+  <link rel="stylesheet" href="/insights.css">
+  <script src="/insights.js" defer></script>
   <script src="/agent.js" defer></script>
   <script src="/social.js" defer></script>
   <script src="/app.js" defer></script>
@@ -18,6 +20,7 @@
   <nav aria-label="주 메뉴">
     <button data-nav="home" class="active"><i data-icon="grid"></i>대시보드</button>
     <button data-nav="mine"><i data-icon="bookmark"></i>내 이벤트</button>
+    <button data-nav="insights"><i data-icon="chart"></i>당첨 분석</button>
     <button data-nav="calendar"><i data-icon="calendar"></i>캘린더</button>
     <button data-nav="agent"><i data-icon="sparkles"></i>AI 에이전트</button>
   </nav>
@@ -52,6 +55,7 @@
   <section id="calendar" hidden></section>
   <aside id="dayPreview" aria-label="일정 미리보기" hidden></aside>
   <section id="agent" hidden aria-label="AI 에이전트"></section>
+  <section id="insights" hidden aria-label="당첨 분석"></section>
   <section id="listing">
     <div class="titlebar">
       <div class="titles"><h2 id="listTitle">이벤트 목록</h2><span id="count"></span></div>

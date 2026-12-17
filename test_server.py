@@ -55,6 +55,36 @@ class WebTests(unittest.TestCase):
         self.call("delete", {"id": self.key})
         self.assertEqual(self.call("data")["events"], [])
 
+    def test_draw_counts_survive_refresh_but_not_a_changed_campaign(self):
+        event = dict(listing(SEOUL, "8", "나들이 추첨", "2099-01-01", winners=20), source=SEOUL)
+        self.server.db.update_feed(SEOUL, [event])
+        key = self.call("data")["events"][0]["id"]
+        counts = dict(id=key, end=event["end"], listed=20, drawWinners=15, applicants=200)
+        self.call("draw", counts)
+        self.call("mark", dict(id=key, state="entered", memo="추첨 전"))
+        self.server.db.update_feed(SEOUL, [dict(event, details="수정된 공지")])
+        row = self.call("data")["events"][0]
+        self.assertEqual((row["winners"], row["drawWinners"], row["applicants"]), (20, 15, 200))
+        self.server.db.update_feed(SEOUL, [dict(event, winners=25)])
+        row = self.call("data")["events"][0]
+        self.assertNotIn("applicants", row)
+        self.assertEqual((row["state"], row["memo"]), ("entered", "추첨 전"))
+        self.call("draw", counts, status=400)
+        self.server.db.update_feed(SEOUL, [dict(event, end="2099-01-02")])
+        self.assertNotIn("applicants", self.call("data")["events"][0])
+
+    def test_draw_validate_and_clear(self):
+        base = dict(id=self.key, end="", listed=0, drawWinners=1, applicants=20)
+        self.call("draw", base, {"Origin": "https://example.org"}, status=403)
+        for change in (dict(drawWinners=0), dict(drawWinners=True), dict(applicants=0),
+                       dict(drawWinners=21), dict(applicants=2.5), dict(applicants=10**10),
+                       dict(id="missing"), dict(end="2099-12-01")):
+            self.call("draw", dict(base, **change), status=400)
+        self.call("draw", base)
+        self.assertEqual(self.call("data")["events"][0]["applicants"], 20)
+        self.call("draw", dict(base, clear=True))
+        self.assertNotIn("applicants", self.call("data")["events"][0])
+
     def test_notification_api(self):
         self.assertEqual(self.call("status")["unread"], 0)
         item = listing(SEOUL, "1", "첫 행사", "2099-12-01", link="/missions/1")
