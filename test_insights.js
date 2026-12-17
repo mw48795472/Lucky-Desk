@@ -41,3 +41,55 @@ for(const period of [0,30,90]){
   for(let i=1;i<bins.length;i++)assert.equal(shift(bins[i-1].to,1),bins[i].from);
 }
 console.log('Win rates, independent draws, missing results and date boundaries OK');
+
+const {estimates,estimateLabel,explanation}=require('./static/insights.js');
+const hostEvent={...pending,host:'가을 재단',source:'딸깍',id:'current'};
+const settled=(i,overrides={})=>({...hostEvent,state:i===0?'won':'lost',id:'event'+i,...overrides});
+const history=[settled(0,{host:'가을재단'}),settled(1,{winners:30,applicants:300})];
+const estimate=estimates([...history,history[0],{...pending,host:'가을재단',applicants:99999},
+  {...hostEvent,id:'future',state:'won',applied:'2099-01-01'},
+  settled(2,{host:'봄 재단',applicants:1000})],year);
+const result=estimate(hostEvent);
+assert.equal(result.host.known,2);
+assert.equal(result.host.slots,40);
+assert.equal(result.host.applicants,400);
+assert.equal(result.history.n,2);
+assert.equal(result.history.won,1);
+assert.equal(result.scope,'같은 주최사');
+assert.equal(result.direct,.1);
+assert.equal(result.expected,.2);
+assert.equal(result.factor,1.25);
+assert.ok(Math.abs(result.probability-.125/1.025)<1e-12);
+assert.equal(estimateLabel(result),'내 예상 12.2%');
+assert.ok(explanation(result).includes('10 대 1'));
+assert.ok(explanation(result).includes('5건 미만'));
+const noCounts={...hostEvent,applicants:null,state:'open'};
+assert.equal(estimate(noCounts).probability,result.probability);
+assert.equal(estimate(noCounts).kind,'주최사 기준');
+assert.equal(estimate({...hostEvent,applicants:200}).base,.05);
+assert.ok(estimate({...hostEvent,applicants:200}).probability<result.probability);
+assert.equal(estimate({...hostEvent,drawWinners:100}).probability,1);
+assert.equal(estimate({...hostEvent,closed:true}).kind,'인원 기준');
+for(const other of history.concat([{...noCounts,closed:true},{...noCounts,end:'2025-01-01'}])){
+  assert.equal(estimate(other),null);
+}
+assert.equal(estimate({...hostEvent,host:'다른 재단'}).scope,'같은 참여 방식');
+assert.equal(estimate({...hostEvent,host:'',method:'퀴즈'}).scope,'전체');
+assert.equal(estimate({...hostEvent,source:hostEvent.host}).host,undefined);
+const empty=estimates([],year);
+assert.equal(empty(noCounts).probability,null);
+assert.equal(empty(hostEvent).probability,.1);
+assert.equal(empty(hostEvent).kind,'추첨 기준');
+assert.equal(estimates([settled(0,{applicants:10})],year)(noCounts).probability,null);
+const personal=Array.from({length:5},(_,i)=>settled(i,{applicants:null}));
+assert.equal(estimates(personal.slice(0,4),year)(noCounts).probability,null);
+const only=estimates(personal,year)(noCounts);
+assert.equal(only.kind,'기록만 반영');
+assert.equal(only.probability,1.5/6);
+for(const [state,bound] of [['won',2],['lost',.5]]){
+  const group=Array.from({length:100},(_,i)=>settled(i,{state}));
+  const info=estimates(group,year)(hostEvent);
+  assert.equal(info.factor,bound);
+  assert.ok(info.probability>0&&info.probability<1);
+}
+console.log('Organizer competition, separate draw odds, personal estimates and fallback checks OK');

@@ -129,3 +129,52 @@
   .head nav button{padding-inline:1px}
 }
 @media(max-width:375px){.head nav{overflow-x:auto;gap:10px}#insights{--wi-card:14px}.wi-chart{margin-left:32px}.wi-point b,.wi-tick{font-size:.75rem}.wi-head .wi-switch button{padding-inline:6px}}
+
+/* Forecasts and their evidence use the same labels on the desktop and web. */
+#winPredictions{margin:20px 0;scroll-margin-top:16px}
+.wi-rank-head,.wi-rank{display:grid;grid-template-columns:minmax(0,1fr) 17% 14% 13% 13%;align-items:center;gap:10px;padding:12px 16px;text-align:right}
+.wi-rank-head{font-size:.875rem;color:var(--wi-muted);background:#f3f7f5;border-radius:10px;margin-top:18px}
+.wi-rank-head span:first-child{text-align:left}
+.wi-rank+.wi-rank{border-top:1px solid var(--wi-line)}
+.wi-rank.current{background:#f0faf5;border-radius:9px}
+#insights .wi-rank button{display:flex;flex-direction:column;align-items:flex-end;gap:0;min-width:0;white-space:normal;text-align:right}
+#insights .wi-rank .wi-rank-event{align-items:flex-start;text-align:left}
+.wi-rank b{display:block;font-size:1rem;font-weight:650}
+.wi-rank small{display:block;color:var(--wi-muted);font-size:.875rem;font-weight:450;margin-top:2px}
+.wi-rank .wi-base small{display:none}
+.wi-rank .wi-base b{color:#55706b}
+.wi-rank .wi-estimate b{color:#03744e;font-size:1.12rem;text-decoration:underline;text-decoration-color:#a6d3c1;text-underline-offset:4px}
+.wi-estimate:hover b,.wi-rank-event:hover b{color:#048253;text-decoration:underline}
+.wi-expand{width:100%;padding:12px;border-radius:10px;background:#f1f6f3;color:#046948}
+#winPredictions .wi-help{padding-bottom:0;border-top:1px solid var(--wi-line);margin-top:8px}
+.wi-evidence{font-size:.875rem;color:#45635b;padding:15px 0 3px;line-height:1.65}
+.wi-evidence>div{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;margin-bottom:6px}
+.wi-evidence b{font-size:1.1rem;color:#046a4d;font-weight:700}
+.wi-evidence span{font-size:.875rem;color:#274f78;background:#eaf2fc;padding:3px 9px;border-radius:6px}
+.wi-evidence p{margin:2px 0}
+.detail .wi-evidence{padding:14px 16px;background:#f4f9f7;border-radius:12px;margin:7px 0 12px}
+.desc .estimateMini,.agentTitle .estimateMini{color:#04754d;font-weight:650;background:#e9f7ef;padding:2px 6px;border-radius:6px;font-size:.84rem;display:inline-block;margin-left:5px}
+.desc .estimateMini.unknown,.agentTitle .estimateMini.unknown{color:#64756d;background:#f1f4f3}
+@media(max-width:800px){
+  .wi-rank-head{display:none}
+  .wi-rank{grid-template-columns:1fr 1fr 1fr 1fr;gap:8px 5px;padding:14px 10px;text-align:left}
+  .wi-rank-event{grid-column:1/-1}
+  .wi-rank b{font-size:.92rem}
+  .wi-rank small{font-size:.8125rem}
+  .wi-rank .wi-person,.wi-rank .wi-base{text-align:center}
+  .wi-rank .wi-base small{display:block}
+  .wi-rank .wi-estimate b{font-size:1rem}
+  #winPredictions>.wi-sub{margin-bottom:14px!important}
+  .wi-rank .wi-person small::before{content:'내 기록 · '}
+  #winPredictions .wi-head{flex-wrap:wrap}
+}
+@media(max-width:520px){
+  .desc .estimateMini{margin-left:0;display:table;margin-top:4px}
+  .wi-rank{padding-inline:9px;grid-template-columns:1fr 1fr}
+  .wi-rank .wi-person{text-align:right}
+  .wi-rank .wi-base{text-align:left}
+  .wi-rank .wi-base,.wi-rank .wi-estimate{border-top:1px dashed #deebe5!important;padding-top:9px!important}
+  .wi-rank .wi-person small::before{content:''}
+  .wi-rank .wi-person b::before{content:'당첨 ';font-weight:450;font-size:.8125rem}
+  #winPredictions .wi-head h3{flex-wrap:wrap;gap:6px}
+}

@@ -17,6 +17,91 @@ const WinInsights = (()=>{
     const k=e.drawWinners??e.winners, n=e.applicants;
     return Number.isInteger(k)&&Number.isInteger(n)&&k>0&&k<=n&&n<=999999999?k/n:null;
   }
+
+  // The lottery odds stay separate from this descriptive, uncalibrated estimate.
+  const normalize=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+  function organizer(e){
+    const host=normalize(e.host);
+    if(!host||host===normalize(e.source)||['직접등록','미정','미상','주최사미상','알수없음','기타','-'].includes(host))return '';
+    return host;
+  }
+  const eligible=(e,today)=>e.state==='entered'||(e.state==='open'&&!e.closed&&(!e.end||e.end>=today));
+  const competition=group=>group?.known?num(Number((group.applicants/group.slots).toFixed(2)))+' 대 1':'인원 미등록';
+  function estimates(events,today){
+    const hosts=new Map(),methods=new Map(),seen=new Set();
+    const stats=()=>({n:0,won:0,known:0,applicants:0,slots:0});
+    const all=stats();
+    function add(group,e){
+      group.n++;
+      if(e.state==='won')group.won++;
+      if(chance(e)!==null){
+        group.known++;
+        group.applicants+=e.applicants;
+        group.slots+=e.drawWinners??e.winners;
+      }
+    }
+    function collect(map,key,e){
+      if(!key)return;
+      if(!map.has(key))map.set(key,stats());
+      add(map.get(key),e);
+    }
+    // Build once per data snapshot, independent of table pagination and the reporting period.
+    for(const e of events){
+      if(!['won','lost'].includes(e.state)||day(e)>today||(e.id&&seen.has(e.id)))continue;
+      if(e.id)seen.add(e.id);
+      add(all,e);
+      collect(hosts,organizer(e),e);
+      if(e.method!=='기타')collect(methods,e.method,e);
+    }
+    return e=>{
+      if(!eligible(e,today))return null;
+      const host=hosts.get(organizer(e)),method=methods.get(e.method);
+      const history=host||method||all;
+      const scope=host?'같은 주최사':method?'같은 참여 방식':'전체';
+      const direct=chance(e);
+      const pooled=host?.known?host.slots/host.applicants:null;
+      // A past all-winners event cannot guarantee a win in the next round.
+      const base=direct??(pooled===1?null:pooled);
+      const result={host,scope,history,direct,base,probability:null,kind:'자료 부족'};
+      if(base===null){
+        if(history.n>=5){
+          result.kind='기록만 반영';
+          result.probability=(history.won+.5)/(history.n+1);
+        }
+        return result;
+      }
+      if(!history.n||base===1)return {...result,probability:base,kind:'추첨 기준'};
+
+      // Smooth the observed/expected win ratio and bound its influence on the odds.
+      const reference=history.known?history.slots/history.applicants:base;
+      const expected=history.n*reference;
+      const factor=Math.min(2,Math.max(.5,(history.won+3)/(expected+3)));
+      const probability=base*factor/(1-base+base*factor);
+      return {...result,probability,factor,expected,kind:direct===null?'주최사 기준':'인원 기준'};
+    };
+  }
+  function estimateLabel(info){
+    if(!info)return '';
+    if(info.probability===null)return '예상 자료 부족';
+    const title=info.kind==='추첨 기준'?'추첨':info.kind==='기록만 반영'?'기록 기반 예상':'내 예상';
+    return title+' '+percent(info.probability);
+  }
+  function explanation(info){
+    if(!info)return '';
+    const {history,scope,host,kind,factor,expected,base}=info;
+    const ratio=host?.known?competition(host)+' ('+num(host.known)+'건)':'인원 미등록';
+    const historyText=history.n?scope+' '+num(history.n)+'건 중 '+num(history.won)+'건 당첨':'결과 확정 전';
+    let note;
+    if(factor){
+      note=(info.direct===null?'주최사 과거 경쟁률':'입력한 인원')+'로 계산한 '+percent(base)
+        +'에 내 이력을 반영했습니다. 과거 기대 당첨 '+Number(expected.toFixed(2))+'건, 오즈 보정 '+factor.toFixed(2)+'배.';
+    }else if(kind==='기록만 반영')note='적용할 경쟁률이 없어 내 당첨 기록만으로 추정했습니다. 인원을 입력하면 다시 계산합니다.';
+    else if(kind==='추첨 기준')note=base===1?'입력한 당첨 인원과 응모자 수가 같습니다.':'개인 이력이 없어 균등 추첨 확률만 표시합니다.';
+    else note='이 행사의 인원을 입력하거나 과거 행사에 추첨 인원을 기록해 주세요.';
+    return '<div class="wi-evidence"><div><b>'+estimateLabel(info)+'</b><span>'+kind+'</span></div>'+
+      '<p>주최사 과거 경쟁률 · '+ratio+'</p><p>내 기록 · '+historyText+'</p>'+
+      '<p>'+note+(history.n&&history.n<5?' 확정 표본이 5건 미만입니다.':'')+'</p></div>';
+  }
   function records(events,today,days){
     const from=days?shift(today,1-days):'';
     return events.filter(e=>recorded(e)&&(!days||(day(e)>=from&&day(e)<=today)));
@@ -132,9 +217,44 @@ const WinInsights = (()=>{
 
   function create(root,actions){
     let events=[],today='',days=0,key='method',status='all',page=0,chosen=null,draft=null;
+    let estimate,pool='all',limit=5;
     const size=8;
     const find=s=>root.querySelector(s);
     const target=()=>events.find(e=>e.id===chosen);
+    function ranked(){
+      const items=events.map((e,i)=>({e,i,info:estimate(e)}))
+        .filter(({e,info})=>info&&(pool==='all'||e.state===pool))
+        .sort((a,b)=>(b.info.probability??-1)-(a.info.probability??-1)||
+          Number(b.e.state==='entered')-Number(a.e.state==='entered'));
+      return `<section id="winPredictions" class="wi-card">
+        <div class="wi-head"><h3>${icon('trophy')}이벤트별 내 예상 당첨 확률 <span>${num(items.length)}건</span></h3>
+        ${segments('pool',[['all','전체'],['entered','결과 대기'],['open','미응모']],pool)}</div>
+        <p class="wi-sub">${actions.demo?.()?'예시 데이터 · ':''}전체 확정 기록을 사용한 참고값입니다. ‘내 예상’을 누르면 계산 근거를 볼 수 있어요.</p>
+        <div class="wi-rank-head" aria-hidden="true"><span>이벤트</span><span>주최사 과거 경쟁률</span><span>내 당첨 / 확정</span><span>균등 추첨</span><span>내 예상</span></div>
+        ${items.slice(0,limit).map(({e,i,info})=>{
+          const {host,history,probability,kind,scope}=info;
+          return `<div class="wi-rank ${chosen===e.id?'current':''}">
+            <button type="button" class="wi-rank-event" data-wi="edit" data-i="${i}" title="이벤트 상세">
+              <b>${escape(e.title)}</b><small>${escape(e.host||'주최사 미정')} · ${states[e.state]||'미응모'}</small>
+            </button>
+            <span class="wi-host"><b>${competition(host)}</b><small>${host?.known?'주최사 '+num(host.known)+'건':'주최사 경쟁률'}</small></span>
+            <span class="wi-person"><b>${history.n?num(history.won)+' / '+num(history.n):'—'}</b><small>${scope}</small></span>
+            <span class="wi-base"><b>${percent(info.direct)}</b><small>균등 추첨</small></span>
+            <button type="button" class="wi-estimate" data-wi="calc" data-i="${i}" aria-label="${escape(e.title)} · ${estimateLabel(info)} · 계산 근거 보기">
+              <b>${probability===null?'인원 입력':percent(probability)}</b><small>${kind}</small>
+            </button>
+          </div>`;
+        }).join('')||'<p class="wi-sub">해당하는 행사가 없습니다. 미응모 또는 결과 대기 행사를 추가해 보세요.</p>'}
+        ${items.length>limit?`<button type="button" class="wi-expand" data-wi="more">${Math.min(items.length-limit,10)}건 더 보기</button>`:''}
+        <details class="wi-help"><summary>내 예상 확률은 어떻게 계산하나요?</summary>
+          <p>주최사 과거 경쟁률은 내 확정 기록 중 인원을 저장한 행사의 응모자 수 합계를 당첨 인원 합계로 나눈 값입니다. 현재 행사 인원이 있으면 그 비율을 우선하고, 없으면 같은 주최사의 과거 경쟁률을 사용합니다.</p>
+          <p>내 당첨 이력은 같은 주최사, 같은 참여 방식, 전체 순으로 처음 기록이 있는 한 집단을 씁니다. 해당 집단의 과거 추첨 비율로 기대 당첨 수를 계산합니다. 과거 인원이 없으면 현재 추첨 비율을 가정합니다.</p>
+          <p>기준 오즈(당첨 확률 ÷ 미당첨 확률)에 (내 당첨 수 + 3) ÷ (기대 당첨 수 + 3)을 곱해 확률로 환산합니다. 보정 배수는 0.5~2로 제한합니다. 경쟁률을 구할 수 없으면 확정 기록 5건부터 (당첨 수 + 0.5) ÷ (확정 수 + 1)로 추정합니다.</p>
+          <p>검증 전인 참고용 추정치입니다. 공정한 무작위 추첨에서는 과거 당첨 이력이 이번 추첨 확률을 바꾸지 않습니다. 결과 대기 전체의 합산 확률에는 인원으로 계산한 값만 사용합니다.</p>
+        </details>
+      </section>`;
+    }
+
     function calculator(){
       const e=target();
       const options=events.map((e,i)=>[e,i]).filter(([e])=>!e.closed||recorded(e))
@@ -149,12 +269,16 @@ const WinInsights = (()=>{
         <select aria-label="확률 계산할 이벤트" id="wi-event"><option value="">직접 계산</option>${selected}</select>
         <div class="wi-fields">${field('winners','당첨 인원','10')}${field('applicants','전체 응모자 수','500')}</div>
         <div class="wi-result"><div role="status" id="wi-odds"></div>${e?'<button type="button" data-wi="save">인원 저장</button>':''}</div>
+        <div id="wi-estimate" aria-live="polite"></div>
         <p class="wi-sub">1인 1회 균등 추첨을 가정합니다. 예상 인원을 넣으면 결과도 추정치입니다.</p></section>`;
     }
     function liveOdds(){
       const winners=Number(find('[name=winners]').value);
       const applicants=Number(find('[name=applicants]').value);
       const p=chance({winners,applicants});
+      const e=target();
+      const invalid=p===null&&find('[name=applicants]').value!=='';
+      find('#wi-estimate').innerHTML=e&&!invalid?explanation(estimate({...e,drawWinners:winners,applicants})):'';
       const save=find('[data-wi=save]');
       if(save)save.disabled=p===null;
       const prompt=!winners||!applicants?'두 인원을 모두 입력하세요.':
@@ -172,11 +296,11 @@ const WinInsights = (()=>{
         ${segments('status',[['all','전체'],['entered','결과 대기'],['won','당첨'],['lost','미당첨']],status)}</div>
         <div class="wi-lines">
         ${list.slice(page*size,(page+1)*size).map(e=>{
-          const i=events.indexOf(e);
+          const i=events.indexOf(e),info=estimate(e);
           return `<div class="wi-row">
             <button type="button" class="wi-title" data-wi="edit" data-i="${i}"><b>${escape(e.title)}</b>
               <span>${escape([e.host,e.method,day(e)?.replaceAll('-','.')||'응모일 미정'].filter(Boolean).join(' · '))}</span></button>
-            <button type="button" data-wi="calc" data-i="${i}" title="추첨 인원 입력">${chance(e)==null?'확률 계산':'추첨 '+percent(chance(e))}</button>
+            <button type="button" data-wi="calc" data-i="${i}" title="추첨 인원 입력">${info?.probability!=null?estimateLabel(info):chance(e)==null?'확률 계산':'추첨 '+percent(chance(e))}</button>
             <button type="button" class="wi-state ${e.state}" data-wi="edit" data-i="${i}" aria-label="${escape(e.title)} · ${states[e.state]} 수정">${states[e.state]}${icon('edit')}</button></div>`;
         }).join('')||'<p>이 조건에 해당하는 응모 기록이 없습니다.</p>'}
         </div>${pages>1?`<div class="wi-pages"><button type="button" data-wi="prev" ${page===0?'disabled':''}>이전</button>
@@ -188,7 +312,9 @@ const WinInsights = (()=>{
         <p>${days?shift(today,1-days).replaceAll('-','.')+' ~ ':''}${today.replaceAll('-','.')}${days?'':' 기준'} · 응모일 기준으로 집계합니다.</p></div>
         ${segments('period',[[30,'최근 30일'],[90,'최근 90일'],[0,'전체']],days)}</div>
         ${!events.some(recorded)?`<div class="wi-empty">응모 결과를 기록하면 내 당첨률을 볼 수 있어요. <button data-wi="add" type="button">기록 추가</button></div>`:''}
-        <div class="wi-layout">${overview(s)}${chart(rows,today,days)}${bars(rows,key)}${calculator()}</div>
+        <div class="wi-layout">${overview(s)}${chart(rows,today,days)}</div>
+        ${ranked()}
+        <div class="wi-layout">${bars(rows,key)}${calculator()}</div>
         ${forecast(s)}${table(rows)}
         <details class="wi-help"><summary>당첨률과 추첨 확률 계산법</summary>
           <p>내 당첨률은 당첨 건수를 당첨과 미당첨을 합한 건수로 나눕니다. 대기, 미응모, 보관만 한 행사는 제외하며, 확정된 결과가 없으면 — 로 표시합니다. 기록 한 건을 응모 한 건으로 집계합니다. 표본이 적거나 당첨만 기록하면 실제 경향과 다를 수 있습니다.</p>
@@ -201,6 +327,7 @@ const WinInsights = (()=>{
     }
     function select(id){
       chosen=id;draft=null;
+      find('#winPredictions').outerHTML=ranked();
       find('#winCalc').outerHTML=calculator();liveOdds();
       find('#winCalc').scrollIntoView({block:'center'});
       find('[name=applicants]').focus({preventScroll:true});
@@ -233,6 +360,8 @@ const WinInsights = (()=>{
         }catch(error){button.disabled=false;actions.error(error.message)}
         return;
       }
+      if(wi==='pool'){pool=param;limit=5}
+      if(wi==='more')limit+=10;
       if(wi==='period'){days=Number(param);page=0}
       if(wi==='group')key=param;
       if(wi==='status'){status=param;page=0}
@@ -244,8 +373,8 @@ const WinInsights = (()=>{
       if(wi==='next'||wi==='prev')find('#winRecords').scrollIntoView({block:'start'});
     });
     return {select,update(items,date,reset=false){
-      if(reset){chosen=null;draft=null;page=0;days=0;status='all'}
-      events=items;today=date;
+      if(reset){chosen=null;draft=null;page=0;days=0;status='all';pool='all';limit=5}
+      events=items;today=date;estimate=estimates(items,date);
       if(chosen===null||(chosen&&!target())){
         chosen=(items.find(e=>e.state==='entered'&&chance(e)!=null)||
           items.find(e=>e.state==='entered')||items.find(e=>!e.closed&&e.winners))?.id||'';
@@ -254,6 +383,6 @@ const WinInsights = (()=>{
       render();
     }};
   }
-  return {create,chance,records,breakdown,trend,percent,summary,escape,shift,icon};
+  return {create,chance,records,breakdown,trend,percent,summary,escape,shift,icon,estimates,estimateLabel,explanation};
 })();
 if(typeof module!=='undefined')module.exports=WinInsights;
