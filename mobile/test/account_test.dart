@@ -18,10 +18,15 @@ Future<void> tap(WidgetTester t, String label) async {
   await t.pumpAndSettle();
 }
 
-Future<void> openSettings(WidgetTester t, Transport endpoint) async {
+Future<void> openSettings(
+  WidgetTester t,
+  Transport endpoint, {
+  bool mailEnabled = false,
+}) async {
   Future<Json> fake(String op, Json body, String? key) async {
     if (op == 'sign-in') return {};
     if (op == 'data') return account;
+    if (op == 'mail-options' && !mailEnabled) return {'enabled': false};
     return endpoint(op, body, key);
   }
 
@@ -70,6 +75,7 @@ void main() {
   ) async {
     int calls = 0;
     Future<Json> fake(String op, Json body, String? account) async {
+      if (op == 'mail-options') return {'enabled': false};
       calls++;
       expect(op, 'recover');
       expect(account, isNull);
@@ -84,6 +90,7 @@ void main() {
 
     await t.pumpWidget(MaterialApp(home: Desk(transport: fake)));
     await tap(t, '계정 복구');
+    expect(find.text('아이디 계정 이메일 복구'), findsNothing);
     await t.enterText(field('아이디'), 'Bunny');
     await t.enterText(field('복구 코드'), 'saved-code');
     await t.enterText(field('새 비밀번호 (8~256자)'), '12345678');
@@ -98,6 +105,7 @@ void main() {
     t,
   ) async {
     Future<Json> fake(String op, Json body, String? account) async {
+      if (op == 'mail-options') throw const CloudError('not found', 404);
       expect(op, 'login');
       expect(account, isNull);
       expect(body, {'email': 'bunny@example.org'});
@@ -106,6 +114,7 @@ void main() {
 
     await t.pumpWidget(MaterialApp(home: Desk(transport: fake)));
     await tap(t, '계정 복구');
+    expect(find.text('아이디 계정 이메일 복구'), findsNothing);
     await tap(t, '이메일');
     await t.enterText(field('등록한 이메일'), 'bunny@example.org');
     await tap(t, '복구 메일 받기');
@@ -164,4 +173,86 @@ void main() {
     expect(find.textContaining('세션이 만료'), findsOneWidget);
     expect(find.text('로그인'), findsOneWidget);
   });
+
+  testWidgets(
+    'ID account binds, confirms, removes recovery email with current password',
+    (t) async {
+      final calls = <String>[];
+      await openSettings(t, (op, body, key) async {
+        calls.add(op);
+        expect(key, 'bunny');
+        if (op == 'mail-options') {
+          expect(body, isEmpty);
+          return {'enabled': true};
+        }
+        expect(body, {
+          'current': 'secret',
+          if (op != 'mail-remove') 'email': 'Bunny@example.org',
+          if (op == 'mail-confirm') 'otp': '01234567',
+        });
+        return {'ok': true};
+      }, mailEnabled: true);
+      await tap(t, '복구 이메일 관리');
+      await t.enterText(field('현재 비밀번호'), 'secret');
+      await t.enterText(field('복구 이메일'), 'Bunny@example.org');
+      await tap(t, '인증번호 받기');
+      await t.enterText(field('인증번호 8자리'), '0123456x');
+      await tap(t, '인증번호 확인');
+      expect(find.textContaining('8자리 숫자'), findsOneWidget);
+      await t.enterText(field('인증번호 8자리'), '01234567');
+      await tap(t, '인증번호 확인');
+      expect(find.text('복구 이메일을 등록했습니다.'), findsOneWidget);
+      await tap(t, '복구 이메일 관리');
+      await tap(t, '복구 이메일 해제');
+      await t.enterText(field('현재 비밀번호'), 'secret');
+      await tap(t, '연결 해제');
+      expect(calls, [
+        'mail-options',
+        'mail-bind',
+        'mail-confirm',
+        'mail-remove',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'ID email recovery uses an 8-digit code as the existing recover code',
+    (t) async {
+      final calls = <String>[];
+      Future<Json> fake(String op, Json body, String? key) async {
+        calls.add(op);
+        expect(key, isNull);
+        if (op == 'mail-options') {
+          expect(body, isEmpty);
+          return {'enabled': true};
+        }
+        if (op == 'mail-reset') {
+          expect(body, {'username': 'bunny', 'email': 'bunny@example.org'});
+        } else {
+          expect(op, 'recover');
+          expect(body, {
+            'username': 'bunny',
+            'code': '00000123',
+            'password': 'abcdefgh',
+            'confirm': 'abcdefgh',
+          });
+        }
+        return {'ok': true};
+      }
+
+      await t.pumpWidget(MaterialApp(home: Desk(transport: fake)));
+      await tap(t, '계정 복구');
+      await tap(t, '아이디 계정 이메일 복구');
+      await t.enterText(field('아이디'), 'Bunny');
+      await t.enterText(field('복구 이메일'), 'bunny@example.org');
+      await tap(t, '인증번호 받기');
+      expect(find.textContaining('일치하는 경우에만'), findsOneWidget);
+      await t.enterText(field('인증번호 8자리'), '00000123');
+      await t.enterText(field('새 비밀번호 (8~256자)'), 'abcdefgh');
+      await t.enterText(field('새 비밀번호 확인'), 'abcdefgh');
+      await tap(t, '비밀번호 재설정');
+      expect(find.text('새 비밀번호로 로그인하세요.'), findsOneWidget);
+      expect(calls, ['mail-options', 'mail-reset', 'recover']);
+    },
+  );
 }
