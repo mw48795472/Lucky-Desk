@@ -21,6 +21,7 @@ function examples(date){
       winners,applicants,state,applied});
   }
   for(let i=0;i<5;i++)add(i,'entered',shift(date,-i),[20,5,10,30,50][i],[400,200,0,600,1000][i]||null);
+  add(5,'open','',15,250);
   [3,2,4,1,2,1].forEach((wins,month)=>{
     const d=new Date(date.slice(0,7)+'-01T00:00Z');
     d.setUTCMonth(d.getUTCMonth()-month);
@@ -98,17 +99,21 @@ function editor(row){
     <label>이벤트명<input name="title" value="${esc(item.title)}" required maxlength="240" placeholder="예) 겨울 독서 퀴즈"></label>
     <div class="pair"><label>주최사<input name="host" value="${esc(item.host)}" maxlength="240"></label>
     <label>참여 방식<select name="method">${options(all.map(m=>[m,m]),item.method)}</select></label></div>
-    <div class="pair"><label>응모일<input type="date" name="applied" value="${esc(item.applied)}" required max="${today()}"></label>
-    <label>결과<select name="state">${options([['entered','결과 대기'],['won','당첨'],['lost','미당첨']],item.state)}</select></label></div>
+    <div class="pair"><label>응모일<input type="date" name="applied" value="${esc(item.applied||today())}" required max="${today()}"></label>
+    <label>상태<select name="state">${options([['open','미응모'],['entered','결과 대기'],['won','당첨'],['lost','미당첨']],item.state)}</select></label></div>
     <div class="pair"><label>당첨 인원<input name="winners" type="number" min="1" max="999999999" value="${item.drawWinners||item.winners||''}" placeholder="선택"></label>
     <label>전체 응모자 수<input name="applicants" type="number" min="1" max="999999999" value="${item.applicants||''}" placeholder="선택"></label></div>`,fields=>{
       const winners=Number(fields.winners), applicants=Number(fields.applicants)||null;
+      if(fields.state==='open')fields.applied='';
       if(applicants&&chance({winners,applicants})===null)throw Error('당첨 인원을 입력하고 응모자 수 이하인지 확인하세요.');
       const next=clean({...fields,id:row?.id||crypto.randomUUID(),source:item.source,end:item.end,closed:item.closed,winners,applicants});
       if(row)replace(row,next);
       else{storeMine([next,...mine]);demo=false;show(true)}
       notify(mySample?'예시를 변경했습니다.':'내 기록을 저장했습니다.');
     },'저장',row?()=>replace(row,null):null);
+  const state=sheet.querySelector('[name=state]'),date=sheet.querySelector('[name=applied]');
+  state.onchange=()=>{date.disabled=state.value==='open'};
+  state.onchange();
 }
 $('#switch').onclick=()=>{demo=!demo;show(true)};
 $('#add').onclick=()=>editor();
