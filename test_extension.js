@@ -92,6 +92,10 @@ async function test(){
   assert.equal(clicks,1);
   await land();
   assert.equal(clicks,1);
+  button.innerText='공식 페이지에서 참가하기 ↗';
+  await send(visit,{url:local});
+  await land();
+  assert.equal(clicks,2);
   for(const change of [()=>{ticketDoc.visibilityState='hidden'},
       ()=>{article.dataset.ends='2099-12-18'},()=>{button.innerText='발표 확인'},
       ()=>{article.querySelectorAll=()=>[button,button]}]){
@@ -99,7 +103,7 @@ async function test(){
     change();
     await send(visit,{url:local});
     await land();
-    assert.equal(clicks,1);
+    assert.equal(clicks,2);
   }
   console.log('Single requested visit, exact destination, deadline and original button OK');
 }

@@ -1,7 +1,19 @@
 "use strict";
 const agentView={tab:'all',keyword:'',limit:10,model:null,polling:false};
 function isLinkBatch(a){
-  return a.mode==='links'||a.mode==='links_full';
+  return ['links','links_full','web'].includes(a.mode);
+}
+function webProvider(provider){
+  return ({duck:'DuckDuckGo',naver:'네이버',ollama:'Ollama Web Search'})[provider]||'웹 검색';
+}
+function webResult(e){
+  const web=e.analysis?.web;
+  if(!web)return '';
+  const label={verified:'최종 응모 주소 확인',official:'프리티켓 공식 버튼 확인',review:'후보를 직접 확인하세요',
+    ok:'검색 결과 없음',restricted:'로그인 또는 접근 제한',unresolved:'최종 주소 미확인',
+    blocked:'검색 제한 또는 연결 오류',error:'MCP 또는 Ollama 도구 호출 실패'}[web.state];
+  const hops=web.hops?' · '+web.hops+'회 이동':'';
+  return `<small class="webResult">MCP · ${webProvider(web.provider)} · ${label||'확인 필요'}${hops}</small>`;
 }
 function needsAnalysis(e){
   return !e.analysis||e.analysis.status==='links_only';
@@ -29,7 +41,7 @@ function googlePanel(e,compact=false){
   const states={empty:'개별 응모 주소 미확인',unavailable:'원문 연결 실패',multiple:'원문 주소 여러 개',
     invalid:'원문 주소 확인 필요',mismatch:'원문 정보 불일치',blocked:'원문 자동 확인 제한',
     intermediate:'경유 링크만 확인됨'};
-  const state=states[e.analysis?.original]||'공식 링크 미확인';
+  const state=states[e.analysis?.original]||(e.analysis?'응모 주소 미확인':'분석 전');
   return `<div class="googlePanel">
     <div class="googleTitle"><b>${icon('search',15)} Google에서 공식 글 찾기</b><small>${esc(state)}</small></div>
     <p><span>${ai?'Ollama 추천':'기본 검색어'}</span> ${esc(phrase)}</p>
@@ -46,7 +58,12 @@ function agentLinks(e){
   }
   const panel=channelLink(e)+`<details class="agentFind"><summary>응모 주소 미확인 · 직접 검색</summary>${googlePanel(e,true)}</details>`;
   if(!a?.links.length)return panel+(a?.search==='error'?'<span class="agentMuted">네이버 검색 실패</span>':'');
-  return panel+`<div class="agentLinks"><b>검색 후보 · 원문을 먼저 확인하세요</b>
+  return panel+agentCandidates(e);
+}
+function agentCandidates(e){
+  const a=e.analysis;
+  if(!a?.links?.length||e.directUrl)return '';
+  return `<div class="agentLinks"><b>검색 후보 · 원문을 먼저 확인하세요</b>
     ${a.links.map((c,i)=>`<div>${external(c.url,(a.selected===i+1?'AI 추천 · ':'')+c.title)}
       <small>${esc(new URL(c.url).hostname)}</small>
       <button class="outline" data-agent="use" data-id="${e.id}" data-index="${i}">이 링크 사용</button></div>`).join('')}</div>`;
@@ -62,8 +79,9 @@ function agentRow(e){
     </div>
     <div class="agentText">${esc(e.steps||e.details?.slice(0,180)||'응모 절차는 원문에서 확인하세요.')}</div>
     ${a?agentSummary(e):e.cues?.length?`<p class="agentCues">원문 단서 · ${esc(e.cues.join(' → '))}</p>`:''}
-    <div class="agentFoot">${agentLinks(e)}
+    <div class="agentFoot">${webResult(e)}${agentLinks(e)}
       <div class="agentButtons"><button data-action="${e.lookup?'editLink':'detail'}" data-id="${e.id}">${e.lookup?'응모 링크 저장':'상세 보기'} ${icon('right',14)}</button>
+      ${e.lookup&&e.end?`<button class="outline" data-agent="web" data-id="${e.id}" ${data.agent.running?'disabled':''}>MCP 웹 탐색</button>`:''}
       ${e.end?`<button class="outline" data-agent="run" data-id="${e.id}" ${data.agent.running?'disabled':''}>
       ${icon('sparkles',15)}${needsAnalysis(e)?'개별 분석':'다시 분석'}</button>`:''}</div>
     </div></article>`;
@@ -114,7 +132,7 @@ function renderAgent(){
   const recent=timing&&links&&!a.running;
   const total=a.running||recent?a.total:timing?missing:items.length;
   const done=a.running||recent?a.done:timing?0:checked;
-  const batchName=a.mode==='links_full'?'링크 + AI 상세 분석':'빠른 링크 일괄 찾기';
+  const batchName=a.mode==='web'?'MCP 웹 탐색':a.mode==='links_full'?'링크 + AI 상세 분석':'빠른 링크 일괄 찾기';
   const heading=timing?(recent?'최근 '+batchName:batchName):a.running?'이번 분석':'전체 분석 현황';
   const note=a.running?(a.stopping?'현재 분석을 중지하고 있습니다.':a.total?esc(a.current||'준비 중'):'분석할 공지를 확인하고 있습니다.'):
     timing&&!links?'첫 건을 마치면 평균과 남은 시간이 표시됩니다.':
@@ -155,7 +173,9 @@ function renderAgent(){
       <div class="agentBatch">
         <button class="primary" data-agent="run" data-mode="links" ${a.running||!missing?'disabled':''}>빠른 링크 일괄 찾기 · ${missing}건</button>
         <button class="outline" data-agent="run" data-mode="links_full" ${a.running||!missing?'disabled':''}>링크 + AI 상세 분석</button>
+        <button class="outline" data-agent="web" ${a.running||!missing?'disabled':''}>MCP 웹 일괄 탐색 · ${missing}건</button>
       </div>
+      <small class="webResult">MCP는 ${webProvider(a.webProvider)}에 공개 행사 정보를 검색하고 경유 링크를 확인합니다. 일괄 탐색은 검색 필터와 관계없이 진행하며 방문 기록이 남을 수 있습니다.</small>
       <details id="linkSpeedTips" ${tipsOpen?'open':''}><summary>처리 시간 줄이는 방법</summary>
         ${linkBreakdown(a)}
         <ul>
@@ -200,7 +220,8 @@ async function pollAgent(){
   }finally{agentView.polling=false}
 }
 async function agentAction(d,btn){
-  if(d.agent==='tab'){agentView.tab=d.filter;agentView.limit=10;renderAgent();return}
+  if(d.agent==='web')d={agent:'run',mode:'web',id:d.id};
+  if(d.agent==='tab'){agentView.tab=d.filter;agentView.limit=10;syncViewLink();renderAgent();return}
   if(d.agent==='more'){agentView.limit+=10;renderAgent();return}
   if(d.agent==='model'){await checkAgentModel();return}
   if(d.agent==='naver'){
@@ -235,7 +256,7 @@ async function agentAction(d,btn){
     await api('agent',{action:d.agent,mode:d.mode||'',id:d.id||'',enabled:!data.agent.enabled});
     await load();
     if(d.agent==='run'){
-      toast(d.mode?'일괄 분석을 시작했습니다.':'응모 주소와 참여 조건을 확인합니다.');
+      toast(d.mode==='web'?'MCP 웹 탐색을 시작했습니다.':d.mode?'일괄 분석을 시작했습니다.':'응모 주소와 참여 조건을 확인합니다.');
       if(modal.open&&modal.contains(btn))await watchEntry(btn);
     }
   }finally{btn.disabled=false}
@@ -261,7 +282,7 @@ async function watchEntry(btn){
           toast('분석을 마쳤습니다. 상세 창을 다시 열면 링크를 확인할 수 있어요.');return;
         }
         original.outerHTML=entryPanel(e);
-        toast(e.directUrl?'응모 주소를 찾았습니다.':'개별 응모 주소를 확인하지 못했습니다.');
+        toast(e.directUrl?'응모 주소를 찾았습니다.':state.mode==='web'?state.message:'개별 응모 주소를 확인하지 못했습니다.');
         return;
       }
       await new Promise(resolve=>setTimeout(resolve,2000));

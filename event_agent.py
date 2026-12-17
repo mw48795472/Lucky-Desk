@@ -18,6 +18,7 @@ import destinations
 from collect import HOUSE, SOURCES, TICKET, TicketDetails, now
 import entry_directory
 import discovery
+import mcp_agent
 import rag
 
 SCHEMA = """
@@ -36,7 +37,7 @@ INSERT OR IGNORE INTO agent_state(id) VALUES(1);
 LIMIT = 6
 LINK_SOURCES = (TICKET, HOUSE)
 CONFLICTS = ("multiple", "mismatch", "invalid")
-LINK_MODES = ("links", "links_full")
+LINK_MODES = ("links", "links_full", "web")
 BULK = ("pending", "all", *LINK_MODES)
 SEARCH_KINDS = ("webkr", "blog")
 ERRORS = (ValueError, OSError, HTTPException, KeyError, TypeError, AttributeError, IndexError)
@@ -110,6 +111,8 @@ def attach(event, row):
         destinations.attach(event, "")
     elif result.get("verified"):
         kind = "detail" if result.get("original") == "found" else "agent"
+        if result.get("original") == "web":
+            kind = "web"
         url = candidate_url(event, result["verified"])
         if url:
             event.update(directUrl=url, directKind=kind)
@@ -117,6 +120,12 @@ def attach(event, row):
             result.update(verified="", original="intermediate")
     if event["state"] == "open" and not event.get("directUrl"):
         event["lookup"] = discovery.lookup(event)
+
+
+def web_provider(naver_state):
+    if os.getenv("LUCKY_OLLAMA_API_KEY"):
+        return "ollama"
+    return "naver" if naver_state == "ready" else "duck"
 
 
 def settings(db):
@@ -216,19 +225,50 @@ def search(event, creds, trusted, batch=None):
     return sorted(hits.values(), key=rank, reverse=True)[:5]
 
 
-def analyze(event, config, model_ready, timeout=50, *, details=None, directory=None, fast=False, batch=None):
+def analyze(event, config, model_ready, timeout=50, *, details=None, directory=None, fast=False, batch=None,
+            web_path=None):
     creds, trusted, config_state = config
     candidates, search_state, selected = [], "skip", 0
     source_state, verified, terms, keywords = "skip", "", [], []
     match = None
     previous = event.get("analysis", {})
-    if event.get("directKind") in ("directory", "saved"):
+    web, tool_seconds, calls = None, 0, 0
+    if web_path:
+        def timed(fn, *args):
+            nonlocal tool_seconds, calls
+            started = time.monotonic()
+            calls += 1
+            try:
+                return fn(*args)
+            finally:
+                tool_seconds += time.monotonic() - started
+
+        try:
+            with mcp_agent.Client(web_path) as client:
+                web, candidates, verified = mcp_agent.discover(
+                    client, dict(event, title=subject(event)), {**OFFICIAL, **trusted}, trusted_match, timed)
+        except ERRORS:
+            web = dict(provider=web_provider(config_state), state="error", hops=0)
+        web["calls"] = calls
+        source_state = "found" if verified else web.get("original", "web")
+        if source_state not in CONFLICTS and not verified:
+            source_state = "web"
+        search_state = "found" if candidates else "empty"
+        if not candidates:
+            # A failed web attempt must not erase an existing review list.
+            return dict(previous, checked=now().isoformat(timespec="seconds"), web=web,
+                        original=source_state, verified=verified, directory=None,
+                        status=previous.get("status", "links_only"), labels=previous.get("labels", []),
+                        links=previous.get("links", []), selected=previous.get("selected", 0),
+                        search=previous.get("search", search_state), model_seconds=tool_seconds)
+    elif event.get("directKind") in ("directory", "saved", "web"):
         # Only the conditions are being reanalyzed. Keep the matching public evidence
         # for the default link, never the user's override.
         if previous.get("verified"):
             source_state = previous.get("original", "skip")
             verified = previous["verified"]
             match = previous.get("directory")
+            web = previous.get("web")
     elif event["source"] in LINK_SOURCES and (not event.get("directUrl")
                                               or event.get("directKind") in ("agent", "detail")):
         if event["source"] == TICKET:
@@ -283,7 +323,11 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
         verified = candidates[selected-1]["url"]
     # Save the digest, never the candidate descriptions, credentials or model text.
     links = [dict(title=c["title"], url=c["url"]) for c in candidates]
+    if web_path:
+        model_seconds = (model_seconds or 0) + tool_seconds
+        web.update(calls=calls+1, state="verified" if verified else "review")
     return dict(checked=now().isoformat(timespec="seconds"), status=status, labels=labels,
+                **({"web": web} if web else {}),
                 search=search_state, links=links, selected=selected, verified=verified,
                 original=source_state, directory=match, keywords=keywords if not verified else [],
                 candidateKey=candidate_key, model_seconds=model_seconds)
@@ -311,6 +355,7 @@ def status(db, connection=None):
         state.update(averageSeconds=average, remainingSeconds=remaining, elapsedSeconds=elapsed,
                      modelAverageSeconds=model / state["done"] if state["done"] else None)
     state.update(enabled=bool(state["enabled"]), naver=settings(db)[2], limit=LIMIT, model=ai.MODEL)
+    state["webProvider"] = web_provider(state["naver"])
     return state
 
 
@@ -373,10 +418,14 @@ def worklist(db, key, config, model_ready, mode=''):
 
 def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
     """SQLite lease shared by the web server and Task Scheduler, without locking HTTP calls."""
-    if not isinstance(key, str) or (mode != "" and (mode not in BULK or key or scheduled)):
+    if not isinstance(key, str) or (mode != "" and (mode not in BULK or (key and mode != "web") or scheduled)):
         raise ValueError("분석 대상과 실행 방법을 확인하세요.")
-    if key and not any(e["id"] == key and eligible(e) for e in db.events()):
-        raise ValueError("진행 중인 미응모 공지를 선택하세요.")
+    if key:
+        rows = db.events(key)
+        if not rows or not eligible(rows[0]):
+            raise ValueError("진행 중인 미응모 공지를 선택하세요.")
+        if mode == "web" and not rows[0].get("lookup"):
+            raise ValueError("아직 응모 주소가 없는 공지를 선택하세요.")
     start = now()
     token = uuid.uuid4().hex
     with db.connect() as conn:
@@ -397,9 +446,12 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
         fast = mode == "links"
         try:
             config = settings(db)
-            batch = batch_search(config[0]) if mode in LINK_MODES and config[0] else None
+            batch = batch_search(config[0]) if mode in ("links", "links_full") and config[0] else None
             # Without a search provider, fast mode only reads public source links.
             online = (not fast or batch is not None) and rag.ready()
+            if mode == "web" and not online:
+                message = f"Ollama 연결 대기 · {ai.MODEL}을 확인하세요."
+                return
             todo = worklist(db, key, config, online, mode)
             details = TicketDetails()
             directory = entry_directory.Directory()
@@ -429,7 +481,7 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
                 event = current[0]
                 timeout = 50 if deadline is None else min(50, max(2, int(deadline-time.monotonic())))
                 result = analyze(event, config, online, timeout, details=details, directory=directory,
-                                 fast=fast, batch=batch)
+                                 fast=fast, batch=batch, **({"web_path": db.path} if mode == "web" else {}))
                 # Timing belongs to this batch, never to a saved event or its next analysis.
                 model_seconds = result.pop("model_seconds")
                 with db.connect() as conn:
@@ -448,6 +500,17 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
                     conn.execute("""UPDATE agent_state SET done=done+1,current='',item_started='',
                         processed_seconds=processed_seconds+?,model_seconds=model_seconds+?,
                         revision=revision+1 WHERE token=?""", (time.monotonic() - started, model_seconds or 0, token))
+                if mode == "web":
+                    web = result["web"]
+                    calls += web["calls"]
+                    message = "MCP 웹 탐색 완료"
+                    if web.get("blocked"):
+                        message = "검색 제한 또는 연결 오류 · 검색 키와 한도를 확인하세요."
+                        break
+                    if web["state"] == "error" or result["status"] == "error":
+                        message = "MCP 연결 또는 Ollama 도구 호출 실패"
+                        break
+                    continue
                 calls += model_seconds is not None
                 if fast:
                     message = "링크 확인 완료"

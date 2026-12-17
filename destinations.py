@@ -297,8 +297,8 @@ def attach(event, saved):
     # Older batches stored the post as primary and the response form separately.
     if directory.get("form") and requires_form(event):
         directory = dict(directory, url=directory["form"], notice=directory.get("url"), form="")
-    for kind, value in (("saved", saved), ("checked", CHECKED.get(key)),
-                        ("listing", listing_target(event)), ("directory", directory.get("url"))):
+    for kind, value in (("saved", saved), ("listing", listing_target(event)),
+                        ("checked", CHECKED.get(key)), ("directory", directory.get("url"))):
         if not value:
             continue
         try:

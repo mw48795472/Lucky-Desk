@@ -125,7 +125,7 @@ function entryPanel(e) {
   if(e.closed)return '';
   const direct=directLink(e), saved=e.directKind==='saved';
   const editable=['프리티켓','이벤트하우스'].includes(e.source);
-  const origin={saved:'내가 저장한 링크',listing:'공개 목록의 응모 주소',detail:'공식 참여 버튼에서 확인',agent:'AI가 공식 경로와 대조',directory:'딸깍에서 주최사·마감일·당첨 인원·경품 확인'}[e.directKind];
+  const origin={saved:'내가 저장한 링크',listing:'공개 목록의 응모 주소',detail:'공식 참여 버튼에서 확인',web:'MCP 웹 탐색으로 확인',agent:'AI가 공식 경로와 대조',directory:'딸깍에서 주최사·마감일·당첨 인원·경품 확인'}[e.directKind];
   const hint=direct?[esc(new URL(direct).hostname),origin,'새 탭에서 열립니다.'].filter(Boolean).join(' · '):'';
   const forward=e.source==='프리티켓'&&!direct&&e.until;
   if(!direct&&!editable){
@@ -139,7 +139,10 @@ function entryPanel(e) {
     `<div class="entryTarget"><b>아직 응모 주소를 확인하지 못했어요</b>
       ${e.lookup&&e.end?`<button type="button" class="outline" data-agent="run" data-id="${e.id}" ${data.agent.running?'disabled':''}>
         ${icon('sparkles',16)}${data.agent.running?'분석 진행 중':e.analysis?'AI로 링크 다시 찾기':'AI로 응모 링크 찾기'}</button>`:''}
+      ${e.lookup&&e.end?`<button type="button" class="outline" data-agent="web" data-id="${e.id}" ${data.agent.running?'disabled':''}>MCP 웹 탐색 · ${webProvider(data.agent.webProvider)}</button>
+        <small>공개 행사 정보를 검색하고 경유 링크를 엽니다. 방문 기록이 남을 수 있습니다.</small>`:''}
       <small>수집처 링크는 아래 출처에서 열 수 있어요.</small></div>`}
+    ${webResult(e)}${e.analysis?.web?agentCandidates(e):''}
     ${e.directKind==='directory'&&e.directory?.proofChannel&&e.directory.proofChannel===e.platform&&!e.directory.form&&e.directory.url===direct?
       `<small>폼을 제출하기 전에 ${esc(e.platform)} 댓글 작성과 캡처 등 응모 절차를 확인하세요.</small>`:''}
     ${forward?`<div class="ticketForward">
@@ -426,6 +429,7 @@ function render() {
 function syncViewLink(){
   let hash='';
   if(ui.view==='agent'||ui.view==='calendar') hash='#'+ui.view;
+  if(ui.view==='agent'&&agentView.tab==='lookup')hash='#agent/web';
   if(ui.view==='home'&&dateScopes[ui.tab]) hash='#'+ui.tab;
   if(ui.view==='mine'){
     hash='#mine';
@@ -785,6 +789,10 @@ async function start() {
     if(!page&&(ui.view==='mine'||ui.view==='calendar'||dateScopes[ui.tab]))go('home');
     if(location.hash==='#calendar')go('calendar');
     if(location.hash==='#agent')go('agent');
+    if(location.hash==='#agent/web'){
+      Object.assign(agentView,{tab:'lookup',keyword:'',limit:10});
+      go('agent');
+    }
     if(location.hash==='#sites')sites();
     if(location.hash==='#alerts')alerts();
     if(location.hash==='#sns')socialPanel();

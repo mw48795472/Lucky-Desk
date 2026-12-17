@@ -212,12 +212,14 @@ class EntryLinks(HTMLParser):
         attr = dict(attrs)
         self.tag = tag
         self.anchor = None
-        if any(k in attr for k in ("data-go-for", "data-share", "hidden")):
+        if any(k in attr for k in ("data-go-for", "data-share", "hidden", "disabled")):
             return
-        self.anchor = next((attr[k] for k in ("data-official-url", "data-entry-url", "href", "data-url")
-                            if attr.get(k)), None)
+        keys = ("data-official-url", "data-entry-url", "href", "data-url", "data-href", "data-go")
+        self.anchor = next((attr[k] for k in keys if (attr.get(k) or "").startswith("https://")
+                            and public_link(attr[k]) and urlsplit(attr[k]).hostname not in
+                            ("freeticket.co.kr", "www.freeticket.co.kr")), None)
         self.label = ""
-        self.fallback = attr.get("aria-label") or ""
+        self.fallback = attr.get("aria-label") or attr.get("title") or ""
 
     def handle_data(self, data):
         if self.anchor:
@@ -226,11 +228,11 @@ class EntryLinks(HTMLParser):
     def handle_endtag(self, tag):
         if self.anchor and tag == self.tag:
             label = re.sub(r"[\s↗→›]", "", self.label.strip() or self.fallback)
-            if label in ("공식페이지에서참여", "공식페이지에서참여하기", "공식응모페이지", "응모하기",
+            if label in ("공식페이지에서참여", "공식페이지에서참여하기", "공식페이지에서참가",
+                         "공식페이지에서참가하기", "공식응모페이지", "응모하기",
                          "공식페이지로이동", "이벤트참여하기", "응모페이지바로가기",
                          "설문참여하기", "설문조사참여하기", "응모폼바로가기", "네이버폼바로가기", "구글폼바로가기"):
-                if self.anchor.startswith("https://") and public_link(self.anchor):
-                    self.links.add(self.anchor)
+                self.links.add(self.anchor)
             self.anchor = None
 
 
