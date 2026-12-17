@@ -29,10 +29,12 @@ FORMS = {
 }
 NOTICE = re.compile(r"https://(?:(?:m\.)?blog\.naver\.com/[\w.-]+/\d+|"
                     r"(?:www\.)?instagram\.com/(?:[\w.]+/)?(?:p|reel)/[\w-]+|"
+                    r"(?:www\.)?youtube\.com/watch\?v=[A-Za-z0-9_-]{11}|"
                     r"(?:www\.)?facebook\.com/[\w.]+/posts/[\w-]+)/?")
 POST_HOSTS = {"인스타그램": ("www.instagram.com", "instagram.com"),
               "페이스북": ("www.facebook.com", "facebook.com"),
-              "블로그": ("blog.naver.com", "m.blog.naver.com")}
+              "블로그": ("blog.naver.com", "m.blog.naver.com"),
+              "유튜브": ("www.youtube.com", "youtube.com")}
 LIMIT = 10
 
 
@@ -117,7 +119,7 @@ def index_rows(text, today):
 
 
 def candidate(event, entries):
-    # Never substitute a shared form for channel-specific posts, comments or DM instructions.
+    # Require a single compatible channel and rule out private instructions.
     platform = event["platform"]
     if platform not in ("웹사이트", "SNS", *POST_HOSTS) or not event["winners"]:
         return None
@@ -138,8 +140,8 @@ def candidate(event, entries):
             or not isinstance(row.get("channel"), str) or row["channel"] not in FORMS
             or not isinstance(row.get("prizes"), list)):
         return None
-    if ("네이버폼" in compact(steps) and row["channel"] != "naver_form"
-            or "구글폼" in compact(steps) and row["channel"] != "google_form"):
+    form = {"naver_form": "네이버폼", "google_form": "구글폼"}.get(row["channel"])
+    if not destinations.matches_form(steps, form):
         return None
     if row["channel"] == "homepage" and (event["host"] != "서울특별시" or "엠보팅" not in how):
         return None
@@ -168,15 +170,28 @@ def extract(row, html):
         return None
     def address(label, pattern):
         urls = [unescape(url) for url in re.findall(r'<a\b[^>]*\shref="([^"]+)"', fields.get(label, ""))]
-        if len(urls) == 1 and pattern.fullmatch(urls[0]):
-            return destinations.normalize(urls[0])
-        return ""
+        if len(urls) != 1:
+            return ""
+        try:
+            url = destinations.normalize(urls[0])
+        except ValueError:
+            return ""
+        return url if pattern.fullmatch(url) else ""
     url = address("응모 주소", FORMS[row["channel"]])
     if not url:
         return None
     announcement = collect.near_date(collect.clean(fields.get("발표", "")), date.fromisoformat(row["endsAt"]))
-    return dict(url=url, notice=address("주최자 공지", NOTICE), announcement=announcement,
-                page=row["page"], verified=row.get("lastVerifiedAt"))
+    result = dict(url=url, notice=address("주최자 공지", NOTICE), announcement=announcement,
+                  page=row["page"], verified=row.get("lastVerifiedAt"))
+    # Some organizers publish the instructions on a blog, but collect proof
+    # of a comment on a different channel. Never infer that channel from the blog.
+    sections = re.findall(r"<h2\b[^>]*>\s*응모 순서\s*</h2>\s*<ol\b[^>]*>(.*?)</ol>", html, re.S)
+    if len(sections) == 1 and row["channel"] in ("naver_form", "google_form"):
+        steps = collect.clean(sections[0])
+        channels = [name for name in POST_HOSTS if name in steps]
+        if len(channels) == 1 and re.search(r"댓글.*(?:캡처|캡쳐|인증샷).*(?:첨부|제출)", steps):
+            result["proofChannel"] = channels[0]
+    return result
 
 
 def target(event, result):
@@ -186,12 +201,15 @@ def target(event, result):
     hosts = POST_HOSTS.get(event["platform"])
     if not hosts:
         return result
-    # The form may be for proof of participation. Lead with the matching post.
+    # For a submission step, lead with the response form. Keep the matching
+    # post available for actions that must be taken before submitting.
     same_channel = urlsplit(result["notice"]).hostname in hosts
-    # The announcement platform may differ from the response site.
     steps = event["steps"]
-    if (event.get("source") == collect.HOUSE and re.search(r"폼|설문", steps)
-            and not destinations.POST_ACTION.search(steps)):
+    if destinations.requires_form(event):
+        proof = (result.get("proofChannel") == event["platform"]
+                 and re.search(r"댓글.*(?:캡처|캡쳐|인증샷).*폼", steps))
+        if destinations.POST_ACTION.search(steps) and not (same_channel or proof):
+            return None
         return result if same_channel else dict(result, notice="")
     if not same_channel:
         return None
@@ -244,7 +262,7 @@ def fill(items, previous):
     todo = []
     for event in items:
         old = previous.get(event["url"], {})
-        if (not event.get("end") or event["end"] < today or event.get("entryUrl")
+        if (not event.get("end") or event["end"] < today or destinations.listing_target(event)
                 or event.get("until") and event["until"] <= collect.now().isoformat()):
             continue
         identity = ("host", "title", "end", "until", "steps", "platform", "winners", "prize", "announcement", "details")

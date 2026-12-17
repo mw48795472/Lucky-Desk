@@ -1,6 +1,6 @@
 """Participation URLs are independent of the directory listing and user records."""
 import re
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from collect import DANAWA, HOUSE, TICKET, public_link
 from social import PLATFORMS, link_info
@@ -28,7 +28,7 @@ CHECKED = {
     # Same post only for independently matched announcements on both directories.
     ("df667aa286fc4ebbd32a14db", "2026-12-16"): "https://form.naver.com/response/I9wrveCUrHM",
     ("ee5aff4977c452110dbdb065", "2026-12-16"): "https://form.naver.com/response/I9wrveCUrHM",
-    ("51f004597bea9278b9f37d6b", "2026-12-16"): "https://www.instagram.com/p/DguDnOpPial/",
+    ("51f004597bea9278b9f37d6b", "2026-12-16"): "https://form.naver.com/response/DetnESDTG2X",
     ("77bc6d0a092aedc4acd2a352", "2026-12-16"): "https://www.instagram.com/p/Dg6JxV_JAqK/",
     ("e57fff9631b11f8e5b22be16", "2026-12-16"): "https://www.instagram.com/p/Dg6JxV_JAqK/",
     # KORAD's notice 1332752 links to this form via naver.me/58qKhGaL.
@@ -67,7 +67,7 @@ RELATED = {
     ("ee5aff4977c452110dbdb065", "2026-12-16"): [("퀴즈 힌트 · 인스타그램", "https://www.instagram.com/p/DgwEpC1jPlY/")],
     ("df667aa286fc4ebbd32a14db", "2026-12-16"): [("퀴즈 힌트 · 인스타그램", "https://www.instagram.com/p/DgwEpC1jPlY/")],
     ("51f004597bea9278b9f37d6b", "2026-12-16"): [
-        ("댓글 캡처 제출 · 네이버폼", "https://form.naver.com/response/DetnESDTG2X"),
+        ("댓글 작성 · 인스타그램", "https://www.instagram.com/p/DguDnOpPial/"),
     ],
     ("40ccbf2889eab5a9756ca7b4", "2026-12-23"): [
         ("퀴즈 영상 · 유튜브", "https://www.youtube.com/watch?v=8pUQNJdSMa0"),
@@ -84,62 +84,148 @@ RELATED = {
 }
 
 
+# Only decode destinations present in public share links. Do not request the
+# redirect, shortener or form, and never treat a random ?url= as evidence.
+WRAPPERS = {
+    ("l.instagram.com", "/"): {"u"},
+    ("l.facebook.com", "/l.php"): {"u"},
+    ("lm.facebook.com", "/l.php"): {"u"},
+    ("www.youtube.com", "/redirect"): {"q"},
+    ("youtube.com", "/redirect"): {"q"},
+    **{(host, "/url"): {"q", "url"} for host in
+       ("www.google.com", "google.com", "www.google.co.kr", "google.co.kr")},
+}
+INTERMEDIARIES = (
+    "freeticket.co.kr", "eventhouse.kr", "suto.co.kr", "ddalkak.work",
+    "linkareer.com", "wevity.com", "all-con.co.kr", "contestkorea.com",
+    "linktr.ee", "linktree.com", "litt.ly", "link.inpock.co.kr", "inpf.link",
+    "linkmix.co.kr", "linkin.bio", "bio.site", "beacons.ai", "linkbio.co.kr",
+    "naver.me", "me2.do", "bit.ly", "bitly.com", "t.co", "tinyurl.com", "goo.gl",
+    "vo.la", "han.gl", "url.kr", "shorturl.at", "buly.kr", "m.site.naver.com",
+    "fb.me", "fb.watch", "kakao.link", "forms.gle", "l.instagram.com", "l.facebook.com",
+    "lm.facebook.com", "search.naver.com", "calendar.google.com", "bing.com", "search.daum.net",
+)
+
+
+class Intermediary(ValueError):
+    """A navigational link, so another independent source may still supply the entry."""
+
+
+def _unwrap(value):
+    for _ in range(3):
+        if not isinstance(value, str) or not 1 <= len(value) <= 2048 or not public_link(value):
+            raise ValueError("공개 응모 페이지의 https 주소를 입력하세요.")
+        parts = urlsplit(value)
+        keys = WRAPPERS.get((parts.hostname, parts.path or "/"))
+        if not keys:
+            return value
+        if parts.scheme != "https" or parts.netloc.lower() != parts.hostname or parts.fragment:
+            break
+        targets = [v for k, v in parse_qsl(parts.query, keep_blank_values=True) if k in keys]
+        if len(targets) != 1 or not targets[0].startswith("https://"):
+            break
+        value = targets[0]
+    raise ValueError("이동 주소의 최종 응모 링크를 확인해 주세요.")
+
+
 def normalize(value):
-    if not isinstance(value, str) or not 1 <= len(value) <= 2048 or not public_link(value):
-        raise ValueError("공개 응모 페이지의 https 주소를 입력하세요.")
+    value = _unwrap(value)
     if re.fullmatch(r"https://bizformplus\.kakao\.com/?\?formId=MA-\d{1,12}", value):
         return value
     parts = urlsplit(value)
     host = parts.hostname
+    if any(host == name or host.endswith("." + name) for name in INTERMEDIARIES):
+        raise Intermediary("경유 사이트나 단축 주소를 열어 최종 응모 페이지의 주소를 입력하세요.")
+    path = unquote(parts.path)
+    params = parse_qsl(parts.query, keep_blank_values=True)
     if (parts.scheme != "https" or parts.netloc.lower() != host
             or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host)
             or host.split(".")[-1] in ("localhost", "local", "internal", "lan")
-            or any(host == name or host.endswith("." + name) for name in
-                   ("freeticket.co.kr", "eventhouse.kr", "suto.co.kr", "ddalkak.work",
-                    "search.naver.com", "calendar.google.com", "bing.com", "search.daum.net"))
-            or not parts.path.strip("/") or parts.fragment.startswith(":~:text=")
-            or re.search(r"(?i)/(?:share|sharer|redirect|out|go|l\.php|intent|search)(?:[./]|$)", parts.path)
-            or re.search(r"[\x00-\x20\x7f\\]", value)):
+            or any(host.startswith(name + ".") for name in FORM_DOMAINS)
+            or not path.strip("/") or parts.fragment.startswith(":~:text=")
+            or re.search(r"(?i)/(?:share|sharer|redirect(?:or)?|out(?:link)?|f?go|l\.php|intent|search)(?:[./]|$)", path)
+            or (not parts.query and re.fullmatch(r"(?i)/(?:index|main|home)(?:\.\w+)?/?", path))
+            or re.search(r"[\x00-\x1f\x7f\\]|(?:^|/)\.{1,2}(?:/|$)", path)
+            or any(re.fullmatch(r"(?i)(?:redirect|return|target|dest|next|continue|link|goto|out)(?:_?url|_?uri)?|url", k)
+                   and v for k, v in params)):
         raise ValueError("수집처나 검색 결과 대신 실제 응모할 게시물 또는 폼의 https 주소를 입력하세요.")
-    if (host in ("google.com", "www.google.com", "google.co.kr", "www.google.co.kr")
-            and parts.path.rstrip("/") in ("/search", "/url")):
-        raise ValueError("검색 결과 대신 주최사의 게시물 주소를 입력하세요.")
+    if host in ("google.com", "www.google.com", "google.co.kr", "www.google.co.kr", "www.naver.com", "naver.com"):
+        raise Intermediary("검색 결과 대신 주최사의 게시물 주소를 입력하세요.")
+    if (re.search(r"(?i)/(?:login|signin|oauth|accounts|authorize)(?:[./]|$)", path)
+            or any(re.search(r"token|password|secret|session|^auth", k, re.I)
+                   for k, _ in parse_qsl(parts.query + "&" + parts.fragment, keep_blank_values=True))):
+        raise ValueError("로그인·인증 주소는 저장할 수 없습니다.")
+    if host == "youtu.be":
+        if not re.fullmatch(r"/[A-Za-z0-9_-]{11}/?", path):
+            raise ValueError("유튜브 영상 주소를 확인하세요.")
+        return "https://www.youtube.com/watch?v=" + path.strip("/")
     if host in ("www.youtube.com", "youtube.com", "m.youtube.com") and not (
             (parts.path == "/watch" and any(k == "v" and v for k, v in parse_qsl(parts.query)))
             or re.match(r"/(?:shorts|post|live)/[\w-]+", parts.path)):
-        raise ValueError("유튜브 영상 또는 게시물 주소를 입력하세요.")
+        raise Intermediary("유튜브 영상 또는 게시물 주소를 입력하세요.")
     if host == "form.naver.com" and not re.fullmatch(r"/response/[\w-]+/?", parts.path):
         raise ValueError("네이버폼 응답 페이지를 입력하세요.")
-    if host == "docs.google.com" and not re.fullmatch(r"/forms/(?:u/\d+/)?d/(?:e/)?[\w-]+/viewform/?", parts.path):
-        raise ValueError("구글폼 응답 페이지를 입력하세요.")
+    if host == "bizformplus.kakao.com":
+        raise ValueError("카카오폼의 개별 응답 주소를 입력하세요.")
+    if host == "docs.google.com":
+        if not re.fullmatch(r"/forms/(?:u/\d+/)?d/(?:e/)?[\w-]+/viewform/?", parts.path):
+            raise ValueError("구글폼 응답 페이지를 입력하세요.")
+        # Keep prefilled answers intact, but don't force the sharer's account slot.
+        path = re.sub(r"^/forms/u/\d+/", "/forms/", parts.path)
+        query = "" if parts.query in ("usp=sf_link", "usp=sharing", "usp=dialog") else parts.query
+        return parts._replace(path=path, query=query).geturl()
+    if host in ("blog.naver.com", "m.blog.naver.com"):
+        if path == "/PostView.naver":
+            owners = [v for k, v in params if k == "blogId"]
+            posts = [v for k, v in params if k == "logNo"]
+            if len(owners) == len(posts) == 1 and re.fullmatch(r"[\w.-]+", owners[0]) and posts[0].isdigit():
+                return normalize(f"https://blog.naver.com/{owners[0]}/{posts[0]}")
+        if not re.fullmatch(r"/[\w.-]+/\d+/?", parts.path):
+            raise Intermediary("블로그 홈 대신 개별 게시물 주소를 입력하세요.")
+    if host in ("threads.net", "www.threads.net", "threads.com", "www.threads.com") and not re.fullmatch(
+            r"/@[\w.]+/post/[\w-]+/?", parts.path):
+        raise Intermediary("스레드의 개별 게시물 주소를 입력하세요.")
+    if host == "pf.kakao.com" and not re.fullmatch(r"/[\w-]+/\d+/?", parts.path):
+        raise Intermediary("카카오톡 채널 홈 대신 개별 게시물 주소를 입력하세요.")
     if any(host == d or host.endswith("." + d) for _, domains in PLATFORMS.values() for d in domains):
         provider, url = link_info(value)
         if provider == "instagram" and not re.fullmatch(
                 r"/(?:[\w.]+/)?(?:p|reel|tv)/[\w-]+/?", parts.path):
-            raise ValueError("인스타그램 게시물이나 릴스 주소를 입력하세요.")
+            raise Intermediary("인스타그램 게시물이나 릴스 주소를 입력하세요.")
         if provider == "facebook" and not (
                 re.search(r"/(?:posts|videos|reel|events|permalink)/[^/]+", parts.path)
                 or (parts.path in ("/permalink.php", "/story.php", "/photo.php")
                     and any(k in ("story_fbid", "fbid") for k, _ in parse_qsl(parts.query)))):
-            raise ValueError("페이스북 이벤트 게시물 주소를 입력하세요.")
+            raise Intermediary("페이스북 이벤트 게시물 주소를 입력하세요.")
         if provider == "x" and not re.fullmatch(r"/[\w]+/status/\d+/?", parts.path):
-            raise ValueError("X 게시물 주소를 입력하세요.")
-        if host in ("l.facebook.com", "lm.facebook.com"):
-            raise ValueError("페이스북 게시물의 원본 주소를 입력하세요.")
+            raise Intermediary("X 게시물 주소를 입력하세요.")
         return url
-    if (re.search(r"(?i)/(?:login|signin|oauth|accounts|authorize)(?:[./]|$)", parts.path)
-            or any(re.search(r"token|password|secret|session|^auth", k, re.I)
-                   for k, _ in parse_qsl(parts.query + "&" + parts.fragment))):
-        raise ValueError("로그인·인증 주소는 저장할 수 없습니다.")
     return value
 
 
 POST_DOMAINS = {"인스타그램": ("instagram.com",), "페이스북": ("facebook.com", "fb.watch", "fb.me"),
                 "블로그": ("blog.naver.com",), "유튜브": ("youtube.com", "youtu.be"),
                 "스레드": ("threads.com", "threads.net"), "X": ("x.com", "twitter.com")}
-FORM_DOMAINS = {"form.naver.com": "네이버폼", "docs.google.com": "구글폼", "forms.gle": "구글폼",
-                "bizformplus.kakao.com": "카카오폼"}
+FORM_DOMAINS = {"form.naver.com": "네이버폼", "docs.google.com": "구글폼", "bizformplus.kakao.com": "카카오폼"}
 POST_ACTION = re.compile(r"댓글|덧글|태그|공유|좋아요|게시물|게시글|멘션|리그램")
+
+
+def requires_form(event):
+    steps = re.sub(r"\s+", "", event.get("steps", ""))
+    return bool(re.search(r"(?<!플랫)폼|설문(?:에|을)?(?:지|조사|참여|응답|작성|링크|제출|접속|투표|\d*문항)"
+                          r"|만족도조사|조사링크", steps))
+
+
+def matches_form(steps, form):
+    """An explicit form provider must match the response site."""
+    required = {name + "폼" for name in re.findall(r"(네이버|구글|카카오)(?:폼|설문)", re.sub(r"\s+", "", steps))}
+    return not required or required == {form}
+
+
+def post_channel(url):
+    host = urlsplit(url).hostname or ""
+    return next((name for name, domains in POST_DOMAINS.items()
+                 if any(host == d or host.endswith("." + d) for d in domains)), None)
 
 
 def compatible(event, url):
@@ -147,16 +233,50 @@ def compatible(event, url):
     host = urlsplit(url).hostname
     steps = re.sub(r"\s+", "", event.get("steps", ""))
     form = FORM_DOMAINS.get(host)
-    if form and any(name != form and name in steps for name in FORM_DOMAINS.values()):
+    if not matches_form(steps, form):
+        return False
+    channel = post_channel(url)
+    if requires_form(event) and channel:
         return False
     platform = event.get("platform")
     if platform in POST_DOMAINS and POST_ACTION.search(steps):
         if form:
-            return False
-        for name, domains in POST_DOMAINS.items():
-            if any(host == d or host.endswith("." + d) for d in domains):
-                return platform == name
+            return requires_form(event)
+        if channel:
+            return platform == channel
     return True
+
+
+def choose_entry(event, links):
+    """Choose among explicit participation controls, never arbitrary page links."""
+    targets = set()
+    has_notice = False
+    for value in links:
+        try:
+            url = normalize(value)
+        except Intermediary:
+            continue
+        except ValueError:
+            return "invalid", ""
+        if requires_form(event) and post_channel(url):
+            # An announcement may explain participation, but cannot submit a form.
+            has_notice = True
+            continue
+        targets.add(url)
+    if not targets:
+        return "intermediate", ""
+    if len(targets) > 1:
+        return "multiple", ""
+    url = targets.pop()
+    if has_notice and urlsplit(url).hostname not in FORM_DOMAINS:
+        return "multiple", ""
+    return ("found", url) if compatible(event, url) else ("mismatch", "")
+
+
+def listing_target(event):
+    if event.get("entryUrls"):
+        return choose_entry(event, event["entryUrls"])[1]
+    return choose_entry(event, [event["entryUrl"]])[1] if event.get("entryUrl") else ""
 
 
 def attach(event, saved):
@@ -174,15 +294,18 @@ def attach(event, saved):
     directory = event.get("directory", {})
     if directory.get("announcement") and event.get("announcement") and directory["announcement"] != event["announcement"]:
         directory = {}
+    # Older batches stored the post as primary and the response form separately.
+    if directory.get("form") and requires_form(event):
+        directory = dict(directory, url=directory["form"], notice=directory.get("url"), form="")
     for kind, value in (("saved", saved), ("checked", CHECKED.get(key)),
-                        ("listing", event.get("entryUrl")), ("directory", directory.get("url"))):
+                        ("listing", listing_target(event)), ("directory", directory.get("url"))):
         if not value:
             continue
         try:
             url = normalize(value)
         except ValueError:
             continue
-        if kind in ("listing", "directory") and not compatible(event, url):
+        if kind == "directory" and not compatible(event, url):
             continue
         event.update(directUrl=url, directKind=kind)
         if kind == "directory":

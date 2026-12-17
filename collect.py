@@ -227,7 +227,8 @@ class EntryLinks(HTMLParser):
         if self.anchor and tag == self.tag:
             label = re.sub(r"[\s↗→›]", "", self.label.strip() or self.fallback)
             if label in ("공식페이지에서참여", "공식페이지에서참여하기", "공식응모페이지", "응모하기",
-                         "공식페이지로이동", "이벤트참여하기", "응모페이지바로가기"):
+                         "공식페이지로이동", "이벤트참여하기", "응모페이지바로가기",
+                         "설문참여하기", "설문조사참여하기", "응모폼바로가기", "네이버폼바로가기", "구글폼바로가기"):
                 if self.anchor.startswith("https://") and public_link(self.anchor):
                     self.links.add(self.anchor)
             self.anchor = None
@@ -310,6 +311,7 @@ def tickets(html, today):
             links.links.add(attr["data-official-url"])
         yield dict(key=url, url=urljoin(SOURCES[TICKET], url), title=title, host=host,
                    entryUrl=next(iter(links.links)) if len(links.links) == 1 else "",
+                   entryUrls=sorted(links.links) if len(links.links) > 1 else [],
                    prize=facts.get("경품", title), steps=steps, method=classify("", steps),
                    platform=platform, sns=sns, winners=int(attr.get("data-winners") or 0),
                    end=day.isoformat() if day else "", until=deadline.isoformat() if deadline else "",

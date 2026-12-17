@@ -204,6 +204,36 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(candidates[0]["url"], self.url)
         self.assertFalse(candidates[0]["trusted"])
 
+    def test_final_response_ranked_and_middle_sites_removed_before_model(self):
+        event = dict(self.row, platform="블로그", steps="블로그에서 안내 확인 후 네이버폼 설문 작성")
+        form = "https://form.naver.com/response/123456ab"
+        self.search.return_value = [dict(self.hit, link=url) for url in (
+            "https://www.suto.co.kr/events/1", "https://linktr.ee/campaign", "https://blog.naver.com/city/12345",
+            "https://naver.me/xyzt", "https://www.google.com/url?q=" + form, form)]
+        hits = agent.search(event, ("id", "secret"), {})
+        self.assertEqual([h["url"] for h in hits], [form])
+        self.assertFalse(hits[0]["trusted"])
+
+    def test_cached_intermediary_never_inherits_or_transfers_ai_selection(self):
+        self.config(official=False)
+        agent.run(self.db, self.key)
+        event = self.db.events()[0]
+        result = event["analysis"]
+        short = "https://bit.ly/unknown"
+        result["links"].insert(0, {"title": "경유", "url": short})
+        result.update(verified=short, selected=1)
+        for selected, expected in ((1, 0), (2, 1)):
+            result["selected"] = selected
+            with self.db.connect() as conn:
+                conn.execute("UPDATE agent_results SET payload=?", (json.dumps(result),))
+            current = self.db.events()[0]
+            self.assertNotIn("directUrl", current)
+            self.assertIn("lookup", current)
+            self.assertNotIn(short, str(current["analysis"]))
+            self.assertNotIn("candidateKey", current["analysis"])
+            self.assertEqual(current["analysis"]["selected"], expected)
+            self.assertEqual(current["analysis"]["links"][0]["url"], self.url)
+
     def test_manual_items_and_closed_entries_never_sent(self):
         self.db.mark(dict(id=self.key,state="entered"))
         self.db.write_manual(dict(title="개인 공지", method="댓글", end="2099-05-28"))

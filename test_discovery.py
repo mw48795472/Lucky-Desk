@@ -4,10 +4,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import agent_tools as ai
 import collect
+import destinations
 import discovery
 import event_agent
 from desk import Desk
@@ -28,6 +29,57 @@ def page(body):
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_extract_explicit_targets_without_visiting_redirects(self):
+        form = "https://form.naver.com/response/ABC_123"
+        wrapped = "https://l.instagram.com/?u=" + quote(form, safe="")
+        with patch("collect.fetch", side_effect=AssertionError("unexpected visit")):
+            for prefix in ("https://www.google.com/url?url=", "https://www.google.co.kr/url?q=",
+                           "https://www.youtube.com/redirect?q=", "https://l.facebook.com/l.php?u="):
+                self.assertEqual(destinations.normalize(prefix + quote(wrapped, safe="")), form)
+            self.assertEqual(destinations.normalize("https://youtu.be/123456789_A?si=tracking"),
+                             "https://www.youtube.com/watch?v=123456789_A")
+            self.assertEqual(destinations.normalize("https://blog.naver.com/PostView.naver?blogId=city&logNo=12345"),
+                             "https://blog.naver.com/city/12345")
+        with patch("collect.fetch", side_effect=[RULES, page(ACTION.replace(POST, wrapped))]) as fetch:
+            event = dict(EVENT, steps="프로필 링크에서 네이버 폼 응모")
+            self.assertEqual(discovery.original(event, collect.TicketDetails()), ("found", form))
+            self.assertEqual(fetch.call_count, 2)
+
+    def test_intermediaries_and_ambiguous_wrappers_are_not_destinations(self):
+        wrapped = "https://l.facebook.com/l.php?u="
+        for url in ("https://linktr.ee/city", "https://link.inpock.co.kr/city", "https://bit.ly/abcdef",
+                    "https://naver.me/abcde", "https://litt.ly/city", "https://blog.naver.com/city",
+                    "https://blog.naver.com/PostList.naver?blogId=city", "https://threads.net/@city",
+                    "https://pf.kakao.com/_city", "https://site.org/%72edirect?to=123",
+                    "https://site.org/click?returnUrl=https%3A%2F%2Fexample.org", "https://forms.gle/unresolved",
+                    "https://www.google.com/url?url=https://bit.ly/abc", wrapped + "javascript:alert(1)",
+                    "https://form.naver.com.example.org/response/123456", "https://docs.google.com.example.org/form",
+                    wrapped + quote(POST) + "&u=" + quote(POST), wrapped + "https://127.0.0.1/form",
+                    wrapped + quote(POST + "?token=secret"), "https://l.facebook.com.evil.org/l.php?u=x"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                destinations.normalize(url)
+
+    def test_intermediate_only_detail_still_tries_verified_directory(self):
+        event = dict(EVENT, steps="인스타그램 프로필 링크의 구글폼에 응답")
+        form = "https://docs.google.com/forms/d/e/abc123456789012345/viewform"
+        for url in (POST, "https://linktr.ee/city", "https://www.instagram.com/city"):
+            with patch("collect.fetch", side_effect=[RULES, page(ACTION.replace(POST, url))]), \
+                    patch("entry_directory.Directory.find", return_value=dict(url=form)) as find:
+                result = event_agent.analyze(event, (None, {}, "missing"), False,
+                                             directory=event_agent.entry_directory.Directory())
+                self.assertEqual((result["original"], result["verified"]), ("directory", form))
+                find.assert_called_once()
+
+    def test_survey_steps_distinguish_announcements_from_responses(self):
+        google = "https://docs.google.com/forms/d/e/123456789abcde/viewform"
+        naver = "https://form.naver.com/response/ABC_123"
+        for steps in ("설문 접속 후 제출", "설문 13문항 응답", "프로필에서 설문에 참여", "구글 설문지 작성"):
+            event = dict(EVENT, steps=steps)
+            self.assertEqual(destinations.choose_entry(event, [POST, google]), ("found", google))
+        self.assertEqual(destinations.choose_entry(dict(EVENT, steps="구글 설문지 작성"), [naver]), ("mismatch", ""))
+        self.assertEqual(destinations.choose_entry(dict(EVENT, steps="플랫폼 소개 글에 댓글"), [POST]),
+                         ("found", POST))
+
     def test_only_matched_official_entry(self):
         state = collect.TicketDetails()
         decoration = ('<button data-go="133">공식 페이지에서 참여</button>'
