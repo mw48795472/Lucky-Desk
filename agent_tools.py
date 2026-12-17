@@ -1,4 +1,4 @@
-"""Shared read-only classification and search primitives for Lucky Desk and agent_lab."""
+"""Shared read-only classification and search primitives for Luck Bunny and agent_lab."""
 import html
 import http.client
 import json

@@ -34,13 +34,13 @@ function socialPanel(panel='link',note='') {
       ${data.watch.length?`<h3>네이버에서 직접 찾기</h3><div class="watchSearch">${data.watch.map(t=>external('https://search.naver.com/search.naver?query='+encodeURIComponent(t+' 이벤트'),t)).join('')}</div>`:''}`;
   }else{
     content=`<h3>브라우저에서 바로 저장</h3>
-      <p>Chrome·Edge에서 확장 프로그램을 설치한 뒤 게시물 페이지에서 Lucky Desk 버튼을 눌러 보세요. 선택한 글은 우클릭 메뉴로 함께 저장할 수 있어요.</p>
+      <p>Chrome·Edge에서 확장 프로그램을 설치한 뒤 게시물 페이지에서 Luck Bunny 버튼을 눌러 보세요. 선택한 글은 우클릭 메뉴로 함께 저장할 수 있어요.</p>
       ${guide}
       <h3>계정과 수집 범위</h3>
-      <p>Lucky Desk 로그인 · ${data.login?esc(data.login):'사용 안 함 (이 PC 전용)'}<br>원문은 이 브라우저의 로그인 상태로 열립니다. 댓글과 참여는 직접 진행하세요.</p>
+      <p>Luck Bunny 로그인 · ${data.login?esc(data.login):'사용 안 함 (이 PC 전용)'}<br>원문은 이 브라우저의 로그인 상태로 열립니다. 댓글과 참여는 직접 진행하세요.</p>
       ${channels.map(([name,,,scope])=>`<div class="feed"><b>${name}</b><small>${scope}</small></div>`).join('')}
       <p>예약 수집 계정 ${data.socialFeeds.length}개 · ${data.socialFeeds.map(esc).join(', ')||'설정된 API가 없습니다.'}</p>
-      ${data.login?'<button class="outline" data-action="logout">Lucky Desk 로그아웃</button>':''}`;
+      ${data.login?'<button class="outline" data-action="logout">Luck Bunny 로그아웃</button>':''}`;
   }
   dialog('SNS 연결',`<div class="social"><div class="socialTabs">${tabs.map(([key,name])=>
     `<button data-social="${key}" aria-pressed="${key===panel}">${name}</button>`).join('')}</div>

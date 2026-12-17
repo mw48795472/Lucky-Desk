@@ -117,14 +117,14 @@ function editor(row){
 }
 $('#switch').onclick=()=>{demo=!demo;show(true)};
 $('#add').onclick=()=>editor();
-$('#import').onclick=()=>form('Lucky Desk 기록 가져오기',`
+$('#import').onclick=()=>form('Luck Bunny 기록 가져오기',`
   <p>PC 앱의 설정에서 내보낸 JSON 파일을 선택하세요. 분석에 필요한 항목만 이 브라우저에서 읽습니다. 메모·링크·계정은 가져오지 않습니다.</p>
   <label>기록 파일<input type="file" name="file" accept=".json,application/json" required></label>
   <p>같은 ID의 기록은 파일 내용으로 갱신합니다. 다른 기록은 유지됩니다. 변경 내용은 PC 앱으로 전송되지 않습니다.</p>`,async ({file})=>{
     if(file.size>30*1024*1024)throw Error('30MB 이하의 파일을 선택하세요.');
     let payload;
     try{payload=JSON.parse(await file.text())}catch{throw Error('올바른 JSON 파일을 선택하세요.')}
-    if(!Array.isArray(payload?.events)||!payload.events.length)throw Error('Lucky Desk의 전체 기록 파일을 선택하세요.');
+    if(!Array.isArray(payload?.events)||!payload.events.length)throw Error('Luck Bunny의 전체 기록 파일을 선택하세요.');
     const merged=new Map(mine.map(e=>[e.id,e]));
     for(const event of payload.events){
       const row=clean(event);
@@ -138,7 +138,7 @@ $('#import').onclick=()=>form('Lucky Desk 기록 가져오기',`
 $('#download').onclick=()=>{
   if(!mine.length)return notify('내보낼 개인 기록이 없습니다.');
   const url=URL.createObjectURL(new Blob([JSON.stringify({events:mine})],{type:'application/json'}));
-  const link=document.createElement('a');link.href=url;link.download='LuckyDesk-insights-'+today()+'.json';link.click();
+  const link=document.createElement('a');link.href=url;link.download='LuckBunny-insights-'+today()+'.json';link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1500);
 };
 function nav(){

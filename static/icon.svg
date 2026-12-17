@@ -1,9 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="#0aad70">
-  <path d="M16 4C22-3 31 5 24 13L20 19L15 13C10 9 11 4 16 4Z" opacity="0"/>
-  <g transform="rotate(-12 20 20)">
-    <path d="M19 17C14 18 1 15 3 9Q4 5 9 6Q9 1 14 1C20 1 20 11 19 17Z"/>
-    <path d="M21 17C20 11 20 1 26 1Q31 1 31 6Q37 5 38 10C39 16 27 18 21 17Z" fill="#24bf79"/>
-    <path d="M19 19C13 18 1 20 2 27Q3 32 9 31Q9 36 14 36C20 36 20 25 19 19Z" fill="#0c975e"/>
-    <path d="M21 19C27 18 39 20 38 27Q37 32 31 31Q31 36 26 36C20 36 20 25 21 19Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Luck Bunny · 네잎클로버를 안은 토끼</title>
+  <g stroke="#083e27" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#fff" d="M18 17C11 9 14 1 21 1Q28 1 29 13Q32 12 35 13Q36 1 43 1C50 1 53 9 46 17C62 29 57 48 43 49H21C7 48 2 29 18 17Z"/>
+    <g fill="#ffa4b3" stroke="none">
+      <path id="ear" d="M21 15Q15 5 21 5Q25 5 26 14Z"/>
+      <use href="#ear" transform="translate(64) scale(-1 1)"/>
+      <ellipse cx="17" cy="30" rx="3.7" ry="2.5"/>
+      <ellipse cx="47" cy="30" rx="3.7" ry="2.5"/>
+    </g>
+    <g fill="#083e27" stroke="none">
+      <circle cx="23" cy="25" r="3.2"/><circle cx="41" cy="25" r="3.2"/>
+      <circle cx="24" cy="24" r="1" fill="white"/><circle cx="42" cy="24" r="1" fill="white"/>
+    </g>
+    <path d="M28 27Q29 30 32 27Q35 30 36 27" fill="none" stroke-width="1.7"/>
+    <path d="M32 47Q36 58 43 62" fill="none" stroke-width="3.5"/>
+    <g transform="rotate(8 32 47)" stroke-width="1.6">
+      <path id="leaf" fill="#35d12a" d="M32 47C30 43 21 41 23 35C24 31 29 30 32 34C35 30 40 31 41 35C43 41 34 43 32 47Z"/>
+      <use href="#leaf" transform="rotate(90 32 47)"/>
+      <use href="#leaf" transform="rotate(180 32 47)"/>
+      <use href="#leaf" transform="rotate(270 32 47)"/>
+    </g>
+    <path id="paw" fill="#fff" d="M19 50C18 45 11 45 11 51C11 57 20 60 21 54Q22 50 19 50Z"/>
+    <use href="#paw" transform="translate(64) scale(-1 1)"/>
   </g>
 </svg>

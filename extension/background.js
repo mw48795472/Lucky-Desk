@@ -5,7 +5,7 @@ const domains = ["instagram.com","facebook.com","fb.watch","fb.me","x.com","twit
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
-    id: "lucky", title: "선택한 글과 함께 Lucky Desk에 저장", contexts: ["selection"],
+    id: "lucky", title: "선택한 글과 함께 Luck Bunny에 저장", contexts: ["selection"],
     documentUrlPatterns: domains.map(domain => "https://*." + domain + "/*")
   });
 });

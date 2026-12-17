@@ -1,4 +1,4 @@
-# Lucky Desk에서 Ollama 응모 에이전트 만들기
+# Luck Bunny에서 Ollama 응모 에이전트 만들기
 
 Windows와 Python이 처음이라면 1단계부터 4단계까지 순서대로 실행하세요. 여기까지는 유료 서비스나 SNS 계정이 필요 없습니다. 5단계는 검색을 확장하는 선택 사항이고 6단계부터는 실서비스를 설계하는 방법입니다.
 
@@ -8,7 +8,7 @@ Windows와 Python이 처음이라면 1단계부터 4단계까지 순서대로 �
 | 기존 공지를 읽고 참여 절차 정리 | `list`와 `preview`. 운영 DB를 읽기 전용으로 열기 |
 | 실제 프리티켓 공개 목록을 새로 읽기 | `fresh`. 수집한 내용을 저장하지 않고 분석 |
 | 네이버 블로그 검색에서 추가 단서 찾기 | 키를 설정하고 `--naver`를 지정한 한 건만 실행 |
-| SNS 댓글 작성, 팔로우, 외부 폼 제출, Lucky Desk에 완료 표시 | 실습에는 이 기능이 없음. 사이트별 연동과 권한 확인이 필요 |
+| SNS 댓글 작성, 팔로우, 외부 폼 제출, Luck Bunny에 완료 표시 | 실습에는 이 기능이 없음. 사이트별 연동과 권한 확인이 필요 |
 
 **우선 한 번 돌려보기** — [START_DEMO.cmd](START_DEMO.cmd)를 두 번 클릭하면 로컬 Ollama로 가상 행사 한 건을 처리합니다. 계정, 연락처, 로그인 정보는 입력할 필요가 없습니다.
 
@@ -16,7 +16,7 @@ Windows와 Python이 처음이라면 1단계부터 4단계까지 순서대로 �
 
 | 구성 | 하는 일 | 이 PC에서 쓰는 위치 |
 |---|---|---|
-| Lucky Desk | 공지 수집, 검색, 캘린더, 사용자 응모 기록 | [대시보드](http://127.0.0.1:8765/)와 `runtime\desk.sqlite3` |
+| Luck Bunny | 공지 수집, 검색, 캘린더, 사용자 응모 기록 | [대시보드](http://127.0.0.1:8765/)와 `runtime\desk.sqlite3` |
 | Ollama | 모델을 실행하고 JSON 형식으로 답변 | `127.0.0.1:11434`에서 `qwen3:4b` 실행 |
 | Python 에이전트 | 수집 도구 선택, 후보 정리, 모델 호출, 검증, 기록, 중복 방지 | [agent.py](agent.py) |
 
@@ -66,7 +66,7 @@ python -B -X utf8 agent_lab\agent.py demo --timeout-demo
 
 실습 원장은 메모리에만 있으며 프로그램을 다시 시작하면 초기화됩니다. 모델 출력은 실행 환경에 따라 달라질 수 있습니다. 흐름만 검증하려면 `demo --offline --timeout-demo`를 사용하세요.
 
-## 3. 내 Lucky Desk에서 실제 공지 한 건 분석하기
+## 3. 내 Luck Bunny에서 실제 공지 한 건 분석하기
 
 ```powershell
 python -B -X utf8 agent_lab\agent.py list
@@ -105,7 +105,7 @@ python -B -X utf8 agent_lab\agent.py fresh --limit 2
 
 이 단계만 별도 네이버 검색 키가 필요합니다. 키가 없으면 6단계로 넘어가도 됩니다.
 
-1. [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub)에서 [애플리케이션을 등록](https://guide.ncloud-docs.com/docs/apihub-application)합니다. 실습은 **NAVER 검색 → 블로그**를 사용합니다. 대시보드에도 연결할 경우 **웹문서**도 선택합니다. `Lucky-Desk` 앱을 이미 등록했다면 **Application → 인증 정보**에서 해당 앱의 Client ID와 Client Secret을 확인합니다.
+1. [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub)에서 [애플리케이션을 등록](https://guide.ncloud-docs.com/docs/apihub-application)합니다. 실습은 **NAVER 검색 → 블로그**를 사용합니다. 대시보드에도 연결할 경우 **웹문서**도 선택합니다. 검색 앱을 이미 등록했다면 **Application → 인증 정보**에서 해당 앱의 Client ID와 Client Secret을 확인합니다.
 2. 아래 명령을 **같은 PowerShell 창**에서 실행합니다. 비밀 값은 프롬프트에 입력합니다. 소스 코드나 채팅에 붙여 넣지 마세요.
 
 ```powershell
@@ -128,7 +128,7 @@ finally {
 
 ## 6. 실제 응모를 연결하기 전 사이트별로 확인할 것
 
-Lucky Desk 로그인, 외부 게시물 읽기, 내 계정으로 응모하기는 서로 다른 권한입니다. 기존 [SNS 연결 안내](../SOCIAL.md)와 [설정 예제](../social.example.json)를 함께 보세요. `runtime\social.json`이 있으면 덮어쓰지 마세요. 위 네이버 검색용 키는 이 실습의 환경 변수로만 사용합니다.
+Luck Bunny 로그인, 외부 게시물 읽기, 내 계정으로 응모하기는 서로 다른 권한입니다. 기존 [SNS 연결 안내](../SOCIAL.md)와 [설정 예제](../social.example.json)를 함께 보세요. `runtime\social.json`이 있으면 덮어쓰지 마세요. 위 네이버 검색용 키는 이 실습의 환경 변수로만 사용합니다.
 
 | 대상 | 연결 가능한 지점 | 실서비스 처리 기준 |
 |---|---|---|
@@ -193,7 +193,7 @@ CREATE TABLE agent_jobs (
 | `REVIEW` | 후보가 불확실하거나 사용자 조치가 필요함 |
 | `APPROVED` | 허용 범위, 계정, 데이터, 마감 재확인 |
 | `SUBMITTING` | 먼저 DB에 기록하고 커밋한 뒤 한 번만 전송 |
-| `CONFIRMED` | 접수 확인 후 Lucky Desk의 해당 행사에만 완료 반영 |
+| `CONFIRMED` | 접수 확인 후 Luck Bunny의 해당 행사에만 완료 반영 |
 | `UNKNOWN` | 접수 여부 불명. 재제출하지 않고 주최사 접수 내역 우선 조회 |
 | `EXPIRED` | 마감됐으므로 제출하지 않음 |
 
@@ -245,7 +245,7 @@ Get-Content -LiteralPath '.\runtime\hourly.log' -Encoding UTF8 -Tail 5
 |---|---|
 | `ConnectionRefusedError` 또는 Ollama 시간 초과 | Ollama 실행 상태, 모델 목록, 사용 중인 메모리를 보고 `demo --offline`과 비교 |
 | 대상이 0건 | `list`에서 진행 중인 주최사 확인. 마감·응모 완료 행사는 제외 |
-| `OperationalError` | 프로젝트 폴더와 `runtime\desk.sqlite3` 위치, 현재 Lucky Desk 버전의 `entry_links` 테이블 확인 |
+| `OperationalError` | 프로젝트 폴더와 `runtime\desk.sqlite3` 위치, 현재 Luck Bunny 버전의 `entry_links` 테이블 확인 |
 | 네이버 HTTP 401·403 | 검색용 앱과 키, 검색 API 사용 설정 확인. 비밀 값은 로그에 남기지 않기 |
 | 주소 미확정 | 공개된 정확한 근거가 부족함. 원문에서 확인한 후 **응모 링크 저장** 사용 |
 | 모의 접수는 됐는데 앱에 표시되지 않음 | 정상 동작. 연습 결과는 실제 응모 기록과 분리됨 |

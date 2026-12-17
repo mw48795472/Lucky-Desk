@@ -603,7 +603,7 @@ async function settings() {
 }
 function exportData(){
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-  const a=document.createElement('a');a.href=url;a.download='LuckyDesk-'+data.today+'.json';a.click();
+  const a=document.createElement('a');a.href=url;a.download='LuckBunny-'+data.today+'.json';a.click();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 

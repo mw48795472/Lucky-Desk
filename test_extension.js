@@ -9,6 +9,15 @@ function run(file, bindings) {
 }
 
 async function test(){
+  const manifest=require('./extension/manifest.json');
+  assert.match(manifest.name,/Luck Bunny/);
+  assert.deepEqual(manifest.action.default_icon,manifest.icons);
+  for(const size of [16,32,48,128]){
+    const icon=fs.readFileSync(path.join(__dirname,'extension',manifest.icons[size]));
+    assert.equal(icon.toString('ascii',1,4),'PNG');
+    assert.equal(icon.readUInt32BE(16),size);
+    assert.equal(icon.readUInt32BE(20),size);
+  }
   let page, click, context, message;
   const local='http://127.0.0.1:8765/';
   const store={};

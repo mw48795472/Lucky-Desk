@@ -232,7 +232,7 @@ async function agentAction(d,btn){
       ${external('https://www.ncloud.com/product/applicationService/naverApiHub','NAVER API HUB 열기','outline')}
       <h3>검색 API 신청</h3>
       <p>네이버 클라우드 콘솔에서 NAVER API HUB → Subscription → 서비스 이용 신청을 진행하세요. 이미 신청했다면 Application → Application 등록으로 이동하세요.</p>
-      <p><b>NAVER 검색</b>에서 <b>블로그</b>와 <b>웹문서</b>를 선택하고, 앱 이름에 <b>Lucky-Desk</b>를 입력하세요. 네이버 로그인 권한은 필요 없습니다.</p>
+      <p><b>NAVER 검색</b>에서 <b>블로그</b>와 <b>웹문서</b>를 선택하고, 앱 이름에 <b>Luck-Bunny</b>를 입력하세요. 네이버 로그인 권한은 필요 없습니다.</p>
       <p>Application → 인증 정보에서 발급된 Client ID와 Client Secret을 <b>runtime/naver.json</b>의 <b>client_id</b>와 <b>client_secret</b>에 입력하세요. 파일이 없을 때만 naver.example.json을 복사하세요.</p>
       <p>키는 로컬 파일에 평문으로 저장됩니다. 환경 변수 LUCKY_NAVER_ID와 LUCKY_NAVER_SECRET도 사용할 수 있습니다. 설정 파일은 다음 분석 때 다시 읽습니다.</p>
       <h3>검토 후 연결</h3><p>검색 후보는 직접 열어서 확인한 뒤 ‘이 링크 사용’을 누르세요. 설정에 명시한 주최사 공식 주소에서 행사 조건까지 일치할 때만 자동 연결합니다.</p>

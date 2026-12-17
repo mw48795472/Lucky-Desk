@@ -28,7 +28,7 @@ if ($Action -eq 'Install') {
         ExecutionTimeLimit = New-TimeSpan -Minutes 8
     }
     $settings = New-ScheduledTaskSettingsSet @options
-    $desc = 'Collect Lucky Desk public listings at login and hourly.'
+    $desc = 'Collect Luck Bunny public listings at login and hourly.'
     Register-ScheduledTask -TaskName $name -Action $run -Trigger @($timer, $login) -Principal $principal -Settings $settings -Description $desc -Force | Out-Null
     Start-ScheduledTask -TaskName $name
 }

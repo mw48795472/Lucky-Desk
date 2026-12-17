@@ -9,3 +9,4 @@ __pycache__/
 .env.*
 .venv/
 LuckyDesk-*.json
+LuckBunny-*.json

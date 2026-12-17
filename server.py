@@ -23,6 +23,7 @@ import destinations
 ROOT = Path(__file__).resolve().parent
 TYPES = {"/": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
          "/style.css": "text/css; charset=utf-8", "/icon.svg": "image/svg+xml",
+         "/luck-bunny.png": "image/png",
          "/lucky.png": "image/png", "/usagi.png": "image/png",
          "/social.js": "text/javascript; charset=utf-8",
          "/insights.js": "text/javascript; charset=utf-8", "/insights.css": "text/css; charset=utf-8",
@@ -70,8 +71,8 @@ class Handler(BaseHTTPRequestHandler):
     def login_page(self, login, message=""):
         page = f"""<!doctype html><html lang="ko"><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Lucky Desk 로그인</title><link rel="stylesheet" href="/style.css">
-        <main class="signIn"><img src="/icon.svg" alt="" width="48"><h1>Lucky Desk</h1>
+        <title>Luck Bunny 로그인</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css">
+        <main class="signIn"><img src="/luck-bunny.png" alt="" width="48"><h1>Luck Bunny</h1>
         <p>{escape(message or "등록한 계정으로 로그인해 주세요.")}</p>
         <a class="primary" href="/oauth/start">{login.name} 로그인</a></main></html>"""
         return self.respond(page.encode(), mime=HTML)
@@ -119,7 +120,7 @@ class Handler(BaseHTTPRequestHandler):
             guide = escape((ROOT / "SOCIAL.md").read_text(encoding="utf-8"))
             page = ('<!doctype html><html lang="ko"><meta charset="utf-8">'
                     '<meta name="viewport" content="width=device-width,initial-scale=1">'
-                    '<title>Lucky Desk · SNS 설정 안내</title><link rel="stylesheet" href="/style.css">'
+                    '<title>Luck Bunny · SNS 설정 안내</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css">'
                     '<main class="guide"><a href="/#sns">← SNS 연결</a>')
             for line in guide.splitlines():
                 if line.startswith("# "):
@@ -239,7 +240,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--open", action="store_true", help="Open the dashboard in the browser")
     parser.add_argument("--ollama", action="store_true", help="Connect to Ollama Desktop and open link discovery")
-    parser.add_argument("--stop", action="store_true", help="Stop the running LuckyDesk server")
+    parser.add_argument("--stop", action="store_true", help="Stop the running Luck Bunny server")
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     control = ROOT / "runtime" / f"stop-{args.port}.key"
@@ -249,16 +250,16 @@ def main():
         try:
             conn.request("GET", "/api/health")
             if json.loads(conn.getresponse().read(1024)).get("app") != "LuckyDesk":
-                raise SystemExit("LuckyDesk is not running.")
+                raise SystemExit("Luck Bunny is not running.")
             headers = {"Content-Type": "application/json"}
             if control.exists():
                 headers["X-Lucky-Stop"] = control.read_text(encoding="ascii")
             conn.request("POST", "/api/stop", '{"app":"LuckyDesk"}', headers)
             result = json.loads(conn.getresponse().read(1024))
             if not result.get("ok"):
-                raise SystemExit(result.get("error", "Could not stop LuckyDesk."))
+                raise SystemExit(result.get("error", "Could not stop Luck Bunny."))
         except (OSError, HTTPException, ValueError):
-            raise SystemExit("LuckyDesk is not running.") from None
+            raise SystemExit("Luck Bunny is not running.") from None
         finally:
             conn.close()
         return
@@ -287,7 +288,7 @@ def main():
     if server.login:
         control.write_text(server.login.stop_key, encoding="ascii")
     server.answers = rag.LocalAnswers()
-    print("LuckyDesk  " + url + "   |   Ctrl+C to stop", flush=True)
+    print("Luck Bunny  " + url + "   |   Ctrl+C to stop", flush=True)
     if args.ollama:
         webbrowser.open_new_tab(url)
     elif args.open:

@@ -1,11 +1,13 @@
-# Lucky Desk
+# <img src="static/luck-bunny.png" width="44" alt=""> Luck Bunny
+
+기존 사용자는 앱을 종료하고 같은 폴더에서 업데이트하면 응모 기록과 예약 설정을 이어서 쓸 수 있습니다. 기존 확장 프로그램은 확장 관리 화면에서 새로고침하면 새 이름과 아이콘이 적용됩니다.
 
 혼자 쓰는 경품 이벤트 대시보드입니다. 이 폴더를 통째로 보관하세요. Python 3.10 이상이 필요하며 외부 파이썬 패키지는 쓰지 않습니다.
 
 ## 시작과 종료
 
 1. Windows에서 [START.cmd](START.cmd)를 두 번 클릭합니다. 터미널에서는 `python -X utf8 server.py --open`으로 실행합니다.
-2. [내 대시보드 열기](http://127.0.0.1:8765/)를 엽니다. 이미 같은 포트에 Lucky Desk가 열려 있으면 그 화면으로 연결됩니다.
+2. [내 대시보드 열기](http://127.0.0.1:8765/)를 엽니다. 이미 같은 포트에 Luck Bunny가 열려 있으면 그 화면으로 연결됩니다.
 3. 서버를 종료하려면 [STOP.cmd](STOP.cmd)를 두 번 클릭합니다. 직접 시작한 서버는 실행 창에서 Ctrl+C로도 종료할 수 있습니다. 닫아도 데이터는 남습니다. 다른 포트를 쓰려면 `python server.py --port 8766 --open`을 실행하세요.
 
 Ollama Desktop과 함께 새 작업을 시작하려면 [START_OLLAMA.cmd](START_OLLAMA.cmd)를 실행하세요. 로컬 API 연결을 확인하고 **AI 에이전트 → 링크 찾기**를 새 탭에서 엽니다. [MCP 웹 탐색 설정과 비용](MCP.md)을 참고하세요.
@@ -20,7 +22,7 @@ Ollama Desktop과 함께 새 작업을 시작하려면 [START_OLLAMA.cmd](START_
 2. 검색 결과의 출처 번호 또는 목록 제목을 눌러 경품, 자격, 필수 단계, 마감일과 발표 안내를 확인합니다. 책갈피를 누르면 **내 이벤트 → 보관함**에 저장됩니다.
    - [내 이벤트](http://127.0.0.1:8765/#mine)의 **전체**는 보관하거나 응모한 이벤트를 한 번씩 표시합니다. **보관함**과 **응모 내역**에서는 각각의 기록을 볼 수 있습니다. 책갈피를 해제해도 응모 내역은 남습니다.
    - **모든 상태**에서 미응모, 발표 대기, 당첨, 미당첨, 마감으로 좁힐 수 있습니다. 대시보드의 **응모 완료**와 **당첨**을 누르면 해당 응모 내역이 열립니다.
-3. **바로가기**는 확인된 응모 페이지나 SNS 게시물을 새 탭에서 엽니다. 제목 또는 **응모하기**를 누르면 경품과 절차, 출처를 확인할 수 있습니다. 링크를 열어도 Lucky Desk의 응모 기록은 바뀌지 않습니다.
+3. **바로가기**는 확인된 응모 페이지나 SNS 게시물을 새 탭에서 엽니다. 제목 또는 **응모하기**를 누르면 경품과 절차, 출처를 확인할 수 있습니다. 링크를 열어도 Luck Bunny의 응모 기록은 바뀌지 않습니다.
 4. 제출 후 오른쪽 원형 체크를 눌러 완료로 기록합니다. 상세 화면에서 상태를 바꾸거나 메모를 남길 수 있습니다. 잘못 표시했다면 미응모로 변경합니다.
 5. **[캘린더](http://127.0.0.1:8765/#calendar)**에는 모든 마감일과 응모한 행사의 발표일이 표시됩니다. 날짜에 마우스를 올리면 주관 기관과 경품을 미리 볼 수 있습니다. 미리보기에서 공지를 누르면 상세 정보가 열리고 **전체 보기**를 누르면 해당 날짜의 목록으로 이동합니다. 키보드로 날짜에 포커스를 둔 뒤 아래쪽 화살표로 미리보기에 들어가거나 Esc로 닫을 수 있습니다. 결과는 직접 확인하고 상세 화면에서 당첨 또는 미당첨으로 저장하세요. 응모 완료 건수는 당첨 및 미당첨까지 포함한 누적 응모 건수입니다.
 6. **이벤트 추가**에서 다른 사이트의 링크와 공지 본문을 붙여 넣고 마감일 등을 입력하면 검색에 포함됩니다. 링크만으로 본문을 내려받지 않습니다. 직접 등록한 항목은 상세 화면에서 수정하거나 삭제할 수 있습니다.
@@ -62,7 +64,7 @@ PC 앱의 **[당첨 분석](http://127.0.0.1:8765/#insights)** 에서 응모일 
 
 **별도 웹 버전**은 예시 데이터로 시작합니다. **기록 추가**에서 미응모 행사를 미리 등록하거나 PC 앱의 **설정 → 전체 기록 내보내기 (.json)** 파일을 **기록 가져오기**로 읽을 수 있습니다. 가져오면 같은 ID의 항목을 갱신하고 나머지 항목은 보존합니다. 웹 버전은 분석용 필드만 이 브라우저에 저장하고 PC 앱과 자동 동기화하지 않습니다. 브라우저 데이터 삭제 전에 **내 기록 내보내기**로 보관하세요. 이 파일은 웹 분석 기록용이며 PC 앱의 전체 백업을 대체하지 않습니다.
 
-웹 버전을 별도로 배포하려면 `web/`의 세 파일과 `static/insights.js`, `static/insights.css`, `static/icon.svg`를 같은 정적 웹 디렉터리에 둡니다. 계산 검사는 `node test_insights.js`로 실행합니다.
+웹 버전을 별도로 배포하려면 `web/`의 세 파일과 `static/insights.js`, `static/insights.css`, `static/icon.svg`, `static/luck-bunny.png`를 같은 정적 웹 디렉터리에 둡니다. 계산 검사는 `node test_insights.js`로 실행합니다.
 
 ## 수집 범위와 시각
 
@@ -131,8 +133,8 @@ PC 앱의 **[당첨 분석](http://127.0.0.1:8765/#insights)** 에서 응모일 
 
 [네이버 개발자센터의 검색 API 신규 신청은 2026년 7월 31일에 종료되었습니다](https://developers.naver.com/notice/article/32530). 이 버전은 [NAVER API HUB 인증 정보](https://guide.ncloud-docs.com/docs/apihub-migration)를 사용합니다. 기존 개발자센터 키는 호환되지 않으며 네이버 로그인 설정은 별개입니다.
 
-1. [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub)에서 네이버 클라우드 플랫폼 계정으로 콘솔에 접속해 **Subscription → 서비스 이용 신청**을 진행합니다. 이미 이용 중이면 바로 **Application → Application 등록**으로 이동합니다. **NAVER 검색**에서 [블로그](https://api.ncloud-docs.com/docs/naver-api-hub-search-blog)와 [웹문서](https://api.ncloud-docs.com/docs/naver-api-hub-search-webkr)를 선택합니다. 다음 화면에서 이름을 `Lucky-Desk`로 입력하고 [앱 등록](https://guide.ncloud-docs.com/docs/apihub-application)을 완료합니다.
-2. **Application → Lucky-Desk → 인증 정보**에서 Client ID와 Client Secret을 확인합니다. `runtime/naver.json`이 없을 때만 [naver.example.json](naver.example.json)을 해당 위치에 복사합니다. 로컬 파일의 `client_id`와 `client_secret`에 두 값을 입력합니다. 이 파일은 Git에서 제외되지만 평문이므로 본인만 읽을 수 있게 보호하세요. 환경 변수 `LUCKY_NAVER_ID`와 `LUCKY_NAVER_SECRET`도 지원합니다. 새 환경 변수를 쓰려면 서버를 재시작하고 작업 실행 계정에서도 사용할 수 있게 설정합니다.
+1. [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub)에서 네이버 클라우드 플랫폼 계정으로 콘솔에 접속해 **Subscription → 서비스 이용 신청**을 진행합니다. 이미 이용 중이면 바로 **Application → Application 등록**으로 이동합니다. **NAVER 검색**에서 [블로그](https://api.ncloud-docs.com/docs/naver-api-hub-search-blog)와 [웹문서](https://api.ncloud-docs.com/docs/naver-api-hub-search-webkr)를 선택합니다. 다음 화면에서 이름을 `Luck-Bunny`로 입력하고 [앱 등록](https://guide.ncloud-docs.com/docs/apihub-application)을 완료합니다.
+2. **Application → 등록한 앱 → 인증 정보**에서 Client ID와 Client Secret을 확인합니다. `runtime/naver.json`이 없을 때만 [naver.example.json](naver.example.json)을 해당 위치에 복사합니다. 로컬 파일의 `client_id`와 `client_secret`에 두 값을 입력합니다. 이 파일은 Git에서 제외되지만 평문이므로 본인만 읽을 수 있게 보호하세요. 환경 변수 `LUCKY_NAVER_ID`와 `LUCKY_NAVER_SECRET`도 지원합니다. 새 환경 변수를 쓰려면 서버를 재시작하고 작업 실행 계정에서도 사용할 수 있게 설정합니다.
 3. 설정 파일은 분석할 때 다시 읽습니다. **키 설정됨**은 설정 형식이 맞다는 뜻입니다. 키를 입력한 경우에만 원문에서 직접 주소를 찾지 못한 프리티켓·이벤트하우스 공지의 주최사, 제목과 채널을 분석 중 네이버에 전송합니다. 웹문서·블로그에서 각각 최대 5개를 가져와 중복을 제거하고 최대 5개 후보를 남깁니다. 키가 없으면 네이버 호출을 건너뜁니다.
 4. **이 링크 사용**을 누르기 전 해당 글과 응모 조건을 확인하세요. 사용자가 이미 지정한 링크는 덮어쓰지 않습니다. 자동 연결은 [등록한 공식 경로](event_agent.py), 채널, 공지 제목, 당첨 인원, 마감일과 모델의 선택·절차가 일치하는 유일한 후보에 한합니다.
 5. 신뢰할 공식 경로를 추가하려면 `official`에 정확한 주최사 이름과 `/`로 끝나는 전용 주소 목록을 입력합니다. 예를 들어 `{"예시기관":["https://blog.naver.com/example_org/"]}` 형태입니다. 공용 도메인 전체를 지정하지 마세요. 해당 주최사의 기존 경로를 대체합니다. 변경 후에는 개별 공지에서 **다시 분석**을 눌러 확인하세요.
