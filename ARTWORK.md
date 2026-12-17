@@ -4,6 +4,8 @@
 
 네잎클로버를 앞발로 안은 흰 토끼를 이미지 생성 도구로 만들었습니다. 앱과 웹 상단, 홈 화면에는 투명 배경의 [PNG](static/luck-bunny.png)를 사용합니다. 탭에 표시할 [SVG](static/icon.svg)는 작은 크기에서도 얼굴과 클로버를 알아보기 쉽게 단순화했습니다. Chrome·Edge 확장 프로그램은 `extension/bunny-*.png`에서 16, 32, 48, 128픽셀 이미지를 사용합니다.
 
+Windows 바탕화면 바로가기에는 16~256픽셀의 이미지 10개를 담은 [ICO](static/luck-bunny.ico)를 사용합니다.
+
 ## 우사기 배너
 
 내장 이미지 생성 도구로 [기존 배너](static/lucky.png)를 편집해 [우사기 배너](static/usagi.png)를 만들었습니다. 투명 배경의 PNG입니다.

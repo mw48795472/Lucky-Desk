@@ -12,6 +12,12 @@
 
 Ollama Desktop과 함께 새 작업을 시작하려면 [START_OLLAMA.cmd](START_OLLAMA.cmd)를 실행하세요. 로컬 API 연결을 확인하고 **AI 에이전트 → 링크 찾기**를 새 탭에서 엽니다. [MCP 웹 탐색 설정과 비용](MCP.md)을 참고하세요.
 
+### Windows 바탕화면 바로가기 변경
+
+[UPDATE_SHORTCUT.cmd](UPDATE_SHORTCUT.cmd)를 두 번 클릭하면 바탕화면에 있는 `Lucky Desk` 또는 `Luck Desk` 바로가기를 `Luck Bunny`로 바꾸고 네잎클로버를 안은 토끼 아이콘을 적용합니다. 기존 프로그램의 실행 경로와 옵션, 인터넷 바로가기의 URL은 유지합니다. 자동으로 찾지 못하거나 후보가 여러 개라면 원하는 `.lnk` 또는 `.url` 파일 하나를 `UPDATE_SHORTCUT.cmd`에 끌어 놓으세요.
+
+아이콘과 원본 백업은 `%LOCALAPPDATA%\Luck Bunny`에 보관합니다. 이미 같은 이름의 다른 바로가기가 있으면 변경을 중단합니다. 브라우저에서 설치한 웹 앱의 내부 이름과 작업 표시줄 아이콘은 브라우저가 따로 관리합니다.
+
 ## SNS 연결
 
 [SNS 연결](http://127.0.0.1:8765/#sns)에서 공개 게시물과 관심 키워드를 등록할 수 있습니다. [설치 및 API 설정 안내](SOCIAL.md)에 Chrome·Edge용 [확장 프로그램](extension), 참여 체크리스트, 본인 로그인과 추가 예약 수집 방법을 정리했습니다. [설정 예제](social.example.json)는 비활성 상태입니다. 실제 키는 로컬의 `runtime/social.json`에만 보관하세요.
