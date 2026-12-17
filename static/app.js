@@ -551,6 +551,7 @@ function details(e) {
       <div class="entryMeta"><b>${icon('clock',15)}${due}</b>${e.end?`<span>${byDate(e.end,true)} ${endTime(e)}</span>`:''}
         ${e.winners?`<span>당첨 ${e.winners.toLocaleString()}명</span>`:''}</div>
     </div>
+    ${SurveyDraft.panel(e)}
     ${entryPanel(e)}
     <button type="button" class="drawShortcut" data-action="draw" data-id="${e.id}">${icon('chart')} 당첨 확률 계산${e.applicants?' · '+WinInsights.percent(WinInsights.chance(e)):''}</button>
     ${WinInsights.explanation(predictDraw(e))}
@@ -567,6 +568,7 @@ function details(e) {
     <label>개인 메모<textarea name="memo" maxlength="2000" rows="2" placeholder="응모 계정, 수령 여부 등을 메모하세요.">${esc(e.memo)}</textarea></label>
     <div class="bottom"><button class="outline" type="button" data-action="close">닫기</button><button class="primary">기록 저장</button></div></form>
     ${manual?`<div class="modify"><button data-action="edit" data-id="${e.id}">이벤트 수정</button><button class="alert" data-id="${e.id}" data-action="delete">삭제</button></div>`:''}</div>`,'wide greenDialog');
+  SurveyDraft.bind(e);
 }
 function edit(e={}) {
   function input(key,label,placeholder='',type='text',extra='') {

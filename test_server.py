@@ -33,6 +33,27 @@ class WebTests(unittest.TestCase):
         self.key = self.call("save", self.event)["id"]
         self.query = {"question": "커피 이벤트 알려줘"}
 
+    def test_survey(self):
+        link = "https://form.naver.com/response/example1"
+        fixture = {"status": "IN_PROGRESS", "title": "설문", "pages": [{"questions": [
+            {"type": "LONG_TEXT", "title": "건의 사항", "options": {"required": True}},
+            {"type": "CHOICE", "title": "선호", "items": [{"value": "봄"}, {"value": "여름"}]},
+            {"type": "SHORT_TEXT", "title": "이름"}]}]}
+        with patch("survey.read", return_value=json.dumps(fixture)) as read:
+            self.call("survey", {"action": "read", "url": link}, {"Origin": "https://example.com"}, 403)
+            read.assert_not_called()
+            form = self.call("survey", {"action": "read", "url": link})
+            self.assertEqual([q["kind"] for q in form["questions"]], ["text", "choice", "manual"])
+            self.assertEqual(form["questions"][1]["options"], ["봄", "여름"])
+        body = {"action": "draft", "question": "건의 사항", "notes": "휴관일 표시", "memo": "secret"}
+        reply = {"message": {"content": "휴관일을 표시해 주세요."}}
+        with patch("rag.ollama", return_value=reply) as model:
+            self.call("survey", body, status=422)
+            model.assert_not_called()
+            draft = self.call("survey", dict(body, consent=True))
+            self.assertEqual(draft["draft"], reply["message"]["content"])
+            self.assertNotIn("secret", str(model.call_args))
+
     def call(self, path, fields=None, headers=None, status=200):
         connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
         try:
