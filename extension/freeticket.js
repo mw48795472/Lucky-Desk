@@ -13,6 +13,6 @@ chrome.runtime.sendMessage({type:"takeVisit"},until=>{
   if(buttons.length!==1)return;
   const button=buttons[0];
   if(button.disabled || !button.getClientRects().length || button.hasAttribute("aria-busy") ||
-     !/^\d+$/.test(button.dataset.go) || !/^공식 페이지에서 참여\s*↗?$/.test(button.innerText.trim()))return;
+     !/^\d+$/.test(button.dataset.go) || !/^공식\s*페이지에서\s*참(?:여|가)(?:하기)?\s*↗?$/.test(button.innerText.trim()))return;
   button.click();
 });
