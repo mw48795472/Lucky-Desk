@@ -35,9 +35,15 @@ typedef Transport =
 
 class Session {
   final _cookies = <String, String>{};
-  void clear() => _cookies.clear();
+  int _session = 0;
+  void clear() {
+    _session++;
+    _cookies.clear();
+  }
 
   Future<Json> send(String op, Json body, String? account) async {
+    final session = _session;
+    final drafting = op == 'survey' && body['action'] == 'draft';
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
     try {
@@ -57,6 +63,7 @@ class Session {
         request.add(bytes);
         final response = await request.close();
         final content = await response.transform(utf8.decoder).join();
+        if (session != _session) throw const CloudError('계정이 바뀌었습니다.');
         if (response.statusCode == 401) {
           if (op != 'mail-options') clear();
           throw const CloudError('로그인 정보 또는 세션을 확인해 주세요.', 401);
@@ -80,7 +87,7 @@ class Session {
         return result;
       }
 
-      return await perform().timeout(const Duration(seconds: 35));
+      return await perform().timeout(Duration(seconds: drafting ? 75 : 35));
     } on CloudError {
       rethrow;
     } catch (_) {
@@ -266,6 +273,13 @@ class Cloud {
     }
     return next;
   }
+
+  Future<Json> survey(
+    Snapshot base,
+    String id,
+    String action, [
+    Json fields = const {},
+  ]) => send('survey', {...fields, 'id': id, 'action': action}, base.key);
 
   Future<void> mark(Snapshot base, String id, Json fields) async {
     await send('mark', {

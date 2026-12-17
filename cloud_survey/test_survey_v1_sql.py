@@ -1,0 +1,204 @@
+"""Offline migration regression. Set PGLITE_ROOT to a folder containing
+node_modules/@electric-sql/pglite. Uses an empty, in-memory PostgreSQL only.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+
+MIGRATION = Path(__file__).with_name('survey-release') / 'survey_drafts.sql'
+RUNNER = r"""
+import { PGlite } from '@electric-sql/pglite'
+import assert from 'node:assert/strict'
+
+const db = new PGlite()
+const scalar = async (sql, params = []) => Object.values((await db.query(sql, params)).rows[0])[0]
+const migration = __MIGRATION__
+const A='11111111-2222-3333-4444-555555555555'
+const B='22222222-2222-3333-4444-555555555555'
+const O='33333333-2222-3333-4444-555555555555'
+const guard='c'.repeat(64)
+const a={sid:'a'.repeat(64),actor:'member_a'}
+const b={sid:'b'.repeat(64),actor:'member_b'}
+const owner={sid:'d'.repeat(64),actor:'desk_owner'}
+const legacy={sid:null,actor:'@email'}
+const empty={url:'',answers:[]}
+const doc={url:'https://docs.google.com/forms/d/e/abcdefABCDEF_123/viewform',answers:[
+  {question:'참여한 이유는?',answer:'관심이 많아요.',field:'1234567'},
+]}
+const call = async (op, {user=a, event='public', rev=null, data=null, key=guard}={}) =>
+  scalar('select public.lucky_survey($1::text,$2::text,$3::text,$4::text,$5::bigint,$6::jsonb,$7::text)',
+    [user.sid,user.actor,event,op,rev,data==null?null:JSON.stringify(data),key])
+const ok = async (op, arg={}) => assert.deepEqual(await call(op,arg),{ok:true})
+const reject = async (status, op, arg={}) => assert.deepEqual(await call(op,arg),{status})
+const fresh = async (arg={}) => assert.deepEqual(await call('load',arg),{rev:0,document:empty})
+const save = async (rev, data, opt={}) =>
+  assert.deepEqual(await call('save',{...opt,rev,data}),{rev:rev+1,document:data})
+const jwt = async (id='') => db.exec(`RESET ROLE; SET ROLE ${id?'authenticated':'anon'};
+    SELECT set_config('mock.user_id','${id}',false);`)
+
+try {
+await db.exec(`
+  CREATE ROLE anon;
+  CREATE ROLE authenticated;
+  CREATE ROLE unrelated;
+  CREATE SCHEMA auth;
+  CREATE SCHEMA lucky_private;
+  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$
+    SELECT NULLIF(current_setting('mock.user_id',true),'')::uuid;
+  $$;
+  CREATE TABLE auth.users(id uuid PRIMARY KEY,email text,email_confirmed_at timestamptz);
+  INSERT INTO auth.users VALUES ('${O}','Mock@example.test',now()),('${B}','other@example.test',now());
+  CREATE TABLE lucky_private.control(owner_hash text);
+  INSERT INTO lucky_private.control VALUES(encode(sha256(convert_to('mock@example.test','UTF8')),'hex'));
+  CREATE FUNCTION public.lucky_account(op text,guard text,p jsonb)
+      RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $stub$
+  BEGIN
+    IF guard IS DISTINCT FROM '${guard}' OR op<>'prepare' OR p<>'{}'::jsonb
+    THEN RAISE insufficient_privilege; END IF;
+    RETURN '{"ready":false,"registered":true}'::jsonb;
+  END
+  $stub$;
+  REVOKE ALL ON FUNCTION public.lucky_account FROM PUBLIC, authenticated;
+  GRANT EXECUTE ON FUNCTION public.lucky_account TO anon;
+  CREATE TABLE lucky_private.accounts(id uuid PRIMARY KEY,username text NOT NULL,is_owner bool NOT NULL);
+  INSERT INTO lucky_private.accounts VALUES ('${A}','member_a',false),('${B}','member_b',false),('${O}','desk_owner',true);
+  CREATE TABLE lucky_private.account_sessions(
+    digest text PRIMARY KEY,account_id uuid NOT NULL REFERENCES lucky_private.accounts(id) ON DELETE CASCADE,
+    expires_at timestamptz NOT NULL);
+  INSERT INTO lucky_private.account_sessions VALUES ('${a.sid}','${A}',now()+interval '1 hour'),
+    ('${b.sid}','${B}',now()+interval '1 hour'),('${owner.sid}','${O}',now()+interval '1 hour'),
+    (repeat('e',64),'${A}',now()-interval '1 minute');
+  CREATE TABLE lucky_private.events(id text PRIMARY KEY, body jsonb);
+  INSERT INTO lucky_private.events VALUES ('public','{"info":{"source":"프리티켓"}}'),
+    ('owner-private','{"info":{"source":"기타"}}');
+  CREATE TABLE lucky_private.account_items(
+    account_id uuid NOT NULL REFERENCES lucky_private.accounts(id) ON DELETE CASCADE,
+    bucket text, item text, body jsonb, PRIMARY KEY(account_id,bucket,item));
+  INSERT INTO lucky_private.account_items VALUES ('${A}','events','private','{}'),
+    ('${B}','entries','not-an-event','{}');
+`)
+await db.exec(migration)
+await db.exec('SET ROLE unrelated')
+await assert.rejects(call('load'),e=>e.code==='42501')
+await jwt()
+await assert.rejects(db.query('select * from lucky_private.survey_drafts'),e=>e.code==='42501')
+await assert.rejects(db.query('delete from lucky_private.survey_limits'),e=>e.code==='42501')
+for (const key of [null,'f'.repeat(64)]) await reject(401,'load',{key})
+for (const user of [legacy,{...a,actor:b.actor},{...a,sid:'e'.repeat(64)},
+                    {...a,sid:'f'.repeat(64)},{...a,actor:null}]) await reject(401,'save',{user,rev:0,data:doc})
+await jwt(B)
+await reject(401,'load',{user:legacy})
+await reject(401,'load')
+await jwt(O)
+await reject(401,'load',{user:legacy,key:null})
+await reject(401,'load',{user:legacy,key:'f'.repeat(64)})
+await db.exec('RESET ROLE; UPDATE auth.users SET email_confirmed_at=null')
+await jwt(O)
+await reject(401,'load',{user:legacy})
+await db.exec('RESET ROLE; UPDATE auth.users SET email_confirmed_at=now()')
+await jwt()
+console.log('PASS: RPC grants, guard, session expiry/identity, confirmed owner only')
+
+await fresh()
+await fresh({event:'private'})
+for (const event of [null,'','absent','not-an-event','owner-private']) {
+  await reject(422,'save',{event,rev:0,data:doc})
+  await reject(422,'draft',{event})
+}
+await reject(422,'load',{event:'private',user:b})
+await fresh({user:owner,event:'owner-private'})
+await save(0,doc)
+await fresh({user:b})
+await fresh({user:owner})
+await reject(409,'save',{rev:0,data:empty})
+await reject(409,'save',{rev:5,data:empty})
+await reject(409,'prepare',{rev:0})
+assert.deepEqual(await call('prepare',{rev:1}),{rev:1,document:doc})
+await save(1,empty)
+await reject(409,'save',{rev:1,data:doc})
+await reject(409,'save',{rev:0,data:doc})
+assert.deepEqual(await call('load'),{rev:2,document:empty})
+await save(2,doc)
+await save(0,doc,{user:owner})
+await jwt(O)
+assert.deepEqual(await call('load',{user:legacy}),{rev:1,document:doc})
+await save(1,empty,{user:legacy})
+await jwt()
+assert.deepEqual(await call('load',{user:owner}),{rev:2,document:empty})
+assert.deepEqual(await call('load'),{rev:3,document:doc})
+console.log('PASS: event authorization, member isolation, owner sharing, CAS and deletion tombstones')
+"""
+RUNNER += r"""
+const row=doc.answers[0]
+for (const data of [
+  null,[],true,'oops',{}, {...doc,notes:'x'}, {...doc,url:'https://forms.gle/abcdEF'},
+  {...doc,url:'https://form.naver.com/response/abcdef?x=1'}, {...doc,answers:42},
+  {...doc,answers:[null]}, {...doc,answers:[{...row,notes:'extra'}]},
+  {...doc,answers:[row,row]}, {...doc,answers:[{...row,field:''},{...row,field:''}]},
+  {...doc,answers:[{...row,field:5}]}, {...doc,answers:[{...row,field:'123&entry'}]},
+  {...doc,answers:[{...row,answer:'   '}]}, {...doc,answers:[{...row,answer:'x'.repeat(1001)}]},
+  {...doc,answers:[{...row,question:'x'.repeat(601)}]},
+  {...doc,answers:Array.from({length:13},(_,i)=>({...row,field:String(i+1)}))},
+]) await reject(422,'save',{data,rev:3})
+const boundary={url:'https://form.naver.com/response/abcde',answers:
+  Array.from({length:12},(_,i)=>({question:'생각',answer:'봄'.repeat(300),field:String(i+1)}))}
+let offset=12288-Buffer.byteLength(JSON.stringify(boundary))
+for (const record of boundary.answers) {
+  const more=Math.min(offset,700)
+  record.answer+='a'.repeat(more)
+  offset-=more
+}
+assert.equal(offset,0)
+await save(3,boundary)
+boundary.answers[11].answer+='b'
+await reject(422,'save',{data:boundary,rev:4})
+await reject(422,'prepare',{rev:-1})
+await reject(422,'unsupported')
+console.log('PASS: document/URL/field validation, 12 answers and exact 12288-byte boundary')
+
+for (let i=0;i<5;i++) await ok('draft',{event:i%2?'public':'private'})
+await reject(429,'draft')
+await ok('draft',{user:b})
+for(let i=0;i<5;i++)await ok('draft',{user:owner})
+await jwt(O)
+await reject(429,'draft',{user:legacy})
+await db.exec(`RESET ROLE; UPDATE lucky_private.survey_limits
+    SET hits=array_fill(now()-interval '1 hour',ARRAY[30]) WHERE account_id='${A}' AND action='draft'`)
+await jwt()
+await reject(429,'draft')
+await db.exec(`RESET ROLE; UPDATE lucky_private.survey_limits
+    SET hits=array_fill(now()-interval '25 hours',ARRAY[30]) WHERE account_id='${A}' AND action='draft'`)
+await jwt()
+await ok('draft')
+for(let i=0;i<15;i++) {
+  await ok('read',{user:b})
+  assert.deepEqual(await call('prepare',{user:b,rev:0}),{rev:0,document:empty})
+}
+await reject(429,'read',{user:b})
+await reject(429,'prepare',{user:b,rev:0})
+for(let i=0;i<30;i++)await save(i,doc,{user:b})
+await reject(429,'save',{user:b,data:doc,rev:30})
+console.log('PASS: sliding quotas shared across events/sessions, isolated per account and action')
+
+await db.exec(`RESET ROLE; DELETE FROM lucky_private.accounts WHERE id='${A}'`)
+for(const table of ['survey_limits','survey_drafts']) {
+  assert.equal(await scalar(`select count(*)::int from lucky_private.${table} where account_id='${A}'`),0)
+  assert.equal(await scalar(`select count(*)::int from lucky_private.${table} where account_id is null`)>0,true)
+}
+await jwt()
+await reject(401,'load')
+assert.deepEqual(await call('load',{user:b}),{rev:30,document:doc})
+console.log('PASS: member deletion cascades only its own drafts and limits')
+} catch (error) {
+  console.error(error.message,error.where||'',error.detail||'',error.stack?.split('\n').slice(0,6))
+  process.exitCode=1
+} finally {
+  await db.close()
+}
+"""
+
+if __name__ == '__main__':
+    subprocess.run(['node','--input-type=module'], check=True,
+                   cwd=os.getenv('PGLITE_ROOT') or Path(__file__).parent,
+                   input=RUNNER.replace('__MIGRATION__',json.dumps(MIGRATION.read_text())),text=True)

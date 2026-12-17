@@ -1,0 +1,99 @@
+{
+  "static/app.js": {
+    "before": "bb84d5750629473392fdb342290fd9901364dd2c76ebe92e143cbb52c425fbc8",
+    "after": "7314bce598eac0b40c39593e81420037d511c0df2ee356c9290ecd6409b315d6",
+    "edits": [
+      [
+        630,
+        630,
+        [
+          "    ${SurveyDraft.panel()}\n"
+        ]
+      ],
+      [
+        645,
+        645,
+        [
+          "  SurveyDraft.bind(e);\n"
+        ]
+      ],
+      [
+        759,
+        759,
+        [
+          "  if(['close','detail','draw','editLink','edit','delete'].includes(d.action)&&!SurveyDraft.mayLeave())return;\n"
+        ]
+      ],
+      [
+        886,
+        886,
+        [
+          "  if(form.id==='record'&&!SurveyDraft.mayLeave())return;\n"
+        ]
+      ],
+      [
+        892,
+        892,
+        [
+          "modal.addEventListener('cancel',ev=>{if(!SurveyDraft.mayLeave())ev.preventDefault();});\n"
+        ]
+      ],
+      [
+        895,
+        896,
+        [
+          "    if((ev.clientX<b.left||ev.clientX>b.right||ev.clientY<b.top||ev.clientY>b.bottom)&&SurveyDraft.mayLeave())modal.close();\n"
+        ]
+      ]
+    ]
+  },
+  "static/index.html": {
+    "before": "fb7784ab3dd60d4964afc1a8bee1ef3ce85d3db31b1f384adcf6f9417e4414dc",
+    "after": "ef890baafc704900206a9ab764e391f299bcc39030ffb59215b893e42d852c08",
+    "edits": [
+      [
+        13,
+        13,
+        [
+          "  <link rel=\"stylesheet\" href=\"/survey.css\">\n",
+          "  <script src=\"/survey.js\" defer></script>\n"
+        ]
+      ]
+    ]
+  },
+  "prepare_auth.py": {
+    "before": "ed0b87b0cb744acfdc302812d17d7b05a3d64fd4ec146ec4a93c0937e50d9ead",
+    "after": "c80b58c7ed313f6985dce8fcf67ec4d4f04d5191f31cc8e0927c970fe15a31aa",
+    "edits": [
+      [
+        46,
+        47,
+        [
+          "    lines[i] = lines[i].replace('*BASIC', \"'survey', *account_recovery.OPS, *BASIC\")\n"
+        ]
+      ],
+      [
+        58,
+        58,
+        [
+          "        space + \"elif op == 'survey':\\n\",\n",
+          "        space + '    from survey_service import handle as survey_request\\n',\n",
+          "        space + '    status, value = survey_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n"
+        ]
+      ]
+    ]
+  },
+  "build.mjs": {
+    "before": "ae5059e0a0ae23f16c642130e4baca99442d062b7b2ba4aa2d109dca13231233",
+    "after": "fffe508952d5703e0fa18f21a3afb79f92d5f393b8208cbc0bc41c3bf61fe340",
+    "edits": [
+      [
+        4,
+        5,
+        [
+          "                   'icon.svg','usagi.png','insights.js','insights.css','survey.js','survey.css','luck-bunny.png','bunny-512.png']){\n"
+        ]
+      ]
+    ]
+  }
+}
