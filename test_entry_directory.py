@@ -45,6 +45,57 @@ class DirectoryTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertIsNone(match(dict(ROW, **change)))
 
+    def test_reward_equivalence_and_conflicts(self):
+        cases = [
+            ("네이버페이 포인트 5천원권", "네이버페이 5,000원권", True),
+            ("다이소 모바일 상품권 1만 원", "다이소 금액권 10,000원권", True),
+            ("지역 행복상품권 1만 5천원", "지역 행복상품권 15,000원권", True),
+            ("투썸플레이스 커피 + 조각케이크", "투썸 커피 & 조각 케익", True),
+            ("네이버페이 5천원권", "네이버페이 15,000원권", False),
+            ("스타벅스 라떼", "스타벅스 아메리카노", False),
+            ("치킨 + 콜라 1.25L", "피자 + 콜라 1.25L", False),
+            ("커피 쿠폰 · 다이소 5천원권", "커피 쿠폰 · 다이소 1만원권", False),
+            ("다이소 5천원권 · 올리브영 1만원권", "다이소 1만원권", False),
+        ]
+        for actual, listed, expected in cases:
+            with self.subTest(actual=actual, listed=listed):
+                event = dict(EVENT, prize=actual, title=actual)
+                row = dict(ROW, prizes=[dict(name=listed)])
+                index = directory.index_rows(json.dumps({"events": [row]}), "2099-05-02")
+                self.assertEqual(bool(directory.candidate(event, index)), expected)
+
+    def test_blog_post_is_distinct_from_proof_form(self):
+        blog = "https://blog.naver.com/example_city/12345"
+        event = dict(EVENT, platform="블로그", steps="이웃 추가 후 댓글 작성, 네이버폼에 캡처 제출")
+        index = directory.index_rows(json.dumps({"events": [ROW]}), "2099-05-02")
+        self.assertEqual(directory.candidate(event, index), ROW)
+        found = directory.extract(ROW, PAGE.replace(POST, blog))
+        result = directory.target(event, found)
+        self.assertEqual((result["url"], result["form"]), (blog, FORM))
+        self.assertIsNone(directory.target(event, directory.extract(ROW, PAGE)))
+        self.assertIsNone(directory.target(dict(event, platform="인스타그램"), found))
+        self.assertIsNone(directory.candidate(dict(event, steps="구글 폼 응모"), index))
+        self.assertIsNone(directory.candidate(dict(event, steps="DM으로 인증"), index))
+
+    def test_government_surveys_are_limited_to_known_entry_pages(self):
+        vote = "https://mvoting.seoul.go.kr/mvoting/voting/policyvote/selectPolicyvote.do?vote_no=111"
+        poll = "https://www.epeople.go.kr/nep/thk/qstnr/selectQstnrThinkBoxDetailPage.npaid?ideaRegNo=1AE-2612-1234567"
+        form = ("https://modu.go.kr/front/qustnrNew/qustnrNewFrontView.do?menu_id=421&qustnr_id="
+                "0123456789abcdef0123456789abcdef&date_range=all")
+        for channel, link in (("homepage", vote), ("other", poll), ("other", form)):
+            row = dict(ROW, channel=channel, entryType="survey")
+            html = PAGE.replace(FORM, link.replace("&", "&amp;"))
+            self.assertEqual(directory.extract(row, html)["url"], link)
+            for bad in (link.split("?")[0], link.replace(".go.kr", ".go.kr.example.org"),
+                        link + "&redirect=abc", link + "&token=secret", "https://example.org/survey"):
+                self.assertIsNone(directory.extract(row, PAGE.replace(FORM, bad)))
+        row = dict(ROW, channel="other", entryType="survey")
+        index = directory.index_rows(json.dumps({"events": [row]}), "2099-05-02")
+        self.assertEqual(directory.candidate(EVENT, index), row)
+        self.assertIsNone(directory.candidate(dict(EVENT, steps="퀴즈 정답 확인"), index))
+        other_date = directory.extract(ROW, PAGE.replace("2099.6.02", "6월 3일"))
+        self.assertIsNone(directory.target(EVENT, other_date))
+
     def test_page_and_links_are_distinct(self):
         for page in (PAGE.replace("5.28", "5.27"), PAGE.replace("test-city", "different"),
                      PAGE + f'<dt>응모 주소</dt><dd><a href="{FORM}">열기</a></dd>',
@@ -172,6 +223,36 @@ class BulkTests(unittest.TestCase):
         for args in (dict(key=self.key, mode="all"), dict(mode="unsupported"), dict(mode="all", scheduled=True)):
             with self.assertRaises(ValueError):
                 agent.run(self.db, **args)
+
+    def test_successful_recheck_rejects_stale_agent_link_but_timeout_keeps_it(self):
+        item = dict(EVENT, key="recheck")
+        self.db.update_feed(collect.HOUSE, [item])
+        key = self.db.events()[0]["id"]
+        self.db.mark(dict(id=key, saved=True, memo="내 기록"))
+        agent.run(self.db, key)
+
+        def refresh():
+            items = collect.Listings()
+            items.append(dict(item))
+            before = self.db.events(key)[0]
+            try:
+                directory.fill(items, {item["url"]: before})
+            except TimeoutError:
+                items.warning = "연결 실패"
+            self.db.update_feed(collect.HOUSE, items)
+            return self.db.events(key)[0]
+
+        self.fetch.side_effect = TimeoutError()
+        self.assertEqual(refresh()["directUrl"], FORM)
+        changed = dict(ROW, prizes=[dict(name="다른 경품")])
+        self.fetch.side_effect = [RULES, json.dumps({"events": [changed]})]
+        after = refresh()
+        self.assertNotIn("directUrl", after)
+        self.assertNotIn("relatedLinks", after)
+        self.assertIn("lookup", after)
+        self.assertEqual(after["analysis"]["status"], "matched")
+        self.assertTrue(after["saved"])
+        self.assertEqual(after["memo"], "내 기록")
 
     def test_stop_preserves_completed_and_resume(self):
         def decide(*args, **kwargs):

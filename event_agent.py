@@ -32,6 +32,7 @@ INSERT OR IGNORE INTO agent_state(id) VALUES(1);
 """
 LIMIT = 6
 LINK_SOURCES = (TICKET, HOUSE)
+CONFLICTS = ("multiple", "mismatch", "invalid")
 BULK = ('pending', 'all', 'links')
 ERRORS = (ValueError, OSError, HTTPException, KeyError, TypeError, AttributeError, IndexError)
 PUBLIC = ("host", "title", "platform", "end", "until", "steps", "winners", "prize", "method", "source")
@@ -78,7 +79,9 @@ def attach(event, row):
     elif result.get("verified"):
         kind = "detail" if result.get("original") == "found" else "agent"
         try:
-            event.update(directUrl=destinations.normalize(result["verified"]), directKind=kind)
+            url = destinations.normalize(result["verified"])
+            if destinations.compatible(event, url):
+                event.update(directUrl=url, directKind=kind)
         except ValueError:
             pass
     if event["state"] == "open" and not event.get("directUrl"):
@@ -111,23 +114,30 @@ def trusted_match(event, url, text, trusted):
     if not any(url.startswith(p) and len(url) > len(p) for p in trusted.get(event["host"], [])):
         return False
     host = urlsplit(url).hostname
-    expected = {"인스타그램": "instagram.com", "페이스북": "facebook.com", "블로그": "blog.naver.com",
-                "유튜브": "youtube.com", "스레드": "threads.com", "X": "x.com"}
     platform = event["platform"]
-    if platform in expected:
-        domain = expected[platform]
-        if host != domain and not host.endswith("." + domain):
+    if platform in destinations.POST_DOMAINS:
+        if not any(host == d or host.endswith("." + d) for d in destinations.POST_DOMAINS[platform]):
             return False
     elif platform not in ("웹사이트", "SNS"):
         return False
     title = rag.compact(subject(event))
     winners = event["winners"]
-    y, m, d = map(int, event["end"].split("-"))
-    deadline = rf"(?<!\d){y}[./년 -]+\s*0?{m}[./월 -]+\s*0?{d}(?!\d)"
-    return bool(len(title) >= 5 and title in rag.compact(text) and winners and
+    return bool(len(title) >= 5 and title in rag.compact(text) and winners and destinations.compatible(event, url) and
                 re.search(rf"(?<!\d){winners}\s*명", text.replace(",", "")) and
-                re.search(rf"(?:마감|까지|~|∼|종료)\s*[:：]?\s*{deadline}|{deadline}일?\s*(?:까지|마감|종료)", text)
+                deadline_matches(event["end"], text)
                 and not re.search(r"당첨자\s*발표\s*(?:명단|결과)|모집\s*종료|당첨자\s*명단", text))
+
+
+def deadline_matches(end, text):
+    # Collect dates explicitly marked as closing dates, not publication or result dates.
+    # A snippet describing two different deadlines needs manual review.
+    dates = set()
+    for match in re.finditer(r"(?<!\d)(20\d\d)[./년 -]+\s*(\d{1,2})[./월 -]+\s*(\d{1,2})(?!\d)", text):
+        before, after = text[:match.start()], text[match.end():]
+        if (re.search(r"(?:마감일?|~|∼|종료일?)\s*[:：]?\s*$", before)
+                or re.match(r"[일.]?\s*(?:\([월화수목금토일]\)\s*)?(?:까지|마감|종료)", after)):
+            dates.add("%04d-%02d-%02d" % tuple(map(int, match.groups())))
+    return dates == {end}
 
 
 def subject(event):
@@ -137,7 +147,7 @@ def subject(event):
 
 def search(event, creds, trusted):
     query = " ".join([ai.clean(event["host"], 56), ai.clean(subject(event), 70), "이벤트"])
-    if event["platform"] in ("인스타그램", "페이스북", "유튜브", "스레드", "X"):
+    if event["platform"] in destinations.POST_DOMAINS:
         query += " " + event["platform"]
     hits = {}
     for kind in ("webkr", "blog"):
@@ -148,7 +158,7 @@ def search(event, creds, trusted):
                 continue
             parts = urlsplit(url)
             if (not parts.path.strip("/") or re.search(r"(?i)/(?:redirect|out|go|l\.php)(?:/|$)", parts.path)
-                    or parts.hostname in ("www.eventhouse.kr", "www.suto.co.kr")
+                    or not destinations.compatible(event, url)
                     or url in hits):
                 continue
             title, desc = ai.clean(item.get("title", ""), 120), ai.clean(item.get("description", ""), 180)
@@ -158,7 +168,13 @@ def search(event, creds, trusted):
                 continue
             hits[url] = dict(url=url, title=title or parts.hostname, description=desc,
                              platform=parts.hostname, trusted=verified)
-    return sorted(hits.values(), key=lambda x: not x["trusted"])[:5]
+    campaign = rag.compact(subject(event))
+
+    def rank(hit):
+        text = hit["title"] + " " + hit["description"]
+        return hit["trusted"], campaign in rag.compact(text), deadline_matches(event["end"], text)
+
+    return sorted(hits.values(), key=rank, reverse=True)[:5]
 
 
 def analyze(event, config, model_ready, timeout=50, *, details=None, directory=None):
@@ -174,10 +190,12 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
             source_state = previous.get("original", "skip")
             verified = previous["verified"]
             match = previous.get("directory")
-    elif event["source"] in LINK_SOURCES and (not event.get("directUrl") or event.get("directKind") in ("agent", "detail")):
+    elif event["source"] in LINK_SOURCES and (not event.get("directUrl")
+                                              or event.get("directKind") in ("agent", "detail")):
         if event["source"] == TICKET:
             source_state, verified = discovery.original(event, details or TicketDetails())
-        if not verified and directory and (event["source"] == HOUSE or event.get("until")):
+        if (not verified and source_state not in CONFLICTS and directory
+                and (event["source"] == HOUSE or event.get("until"))):
             try:
                 match = directory.find(event)
                 if match:
@@ -202,7 +220,7 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
         except ERRORS:
             status = "error"
     matches = [i for i, c in enumerate(candidates, 1) if c["trusted"]]
-    if selected and matches == [selected] and status == "matched" and source_state not in ("multiple", "mismatch", "invalid"):
+    if selected and matches == [selected] and status == "matched" and source_state not in CONFLICTS:
         verified = candidates[selected-1]["url"]
     # Keep only the candidate title, URL and decision. No body, credentials or model text.
     links = [dict(title=c["title"], url=c["url"]) for c in candidates]

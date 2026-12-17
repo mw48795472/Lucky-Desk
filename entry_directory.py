@@ -3,9 +3,11 @@ Only fetch the public directory. No visiting forms, accounts or participation re
 """
 from collections import defaultdict
 from datetime import date
+from html import unescape
 import json
 import re
 import time
+from urllib.parse import urlsplit
 
 import collect
 import destinations
@@ -16,11 +18,21 @@ PAGE = re.compile(r"https://ddalkak\.work/events/[a-z0-9-]{1,120}")
 FORMS = {
     "naver_form": re.compile(r"https://form\.naver\.com/response/[A-Za-z0-9_-]{6,100}/?"),
     "google_form": re.compile(r"https://docs\.google\.com/forms/d/(?:e/)?[A-Za-z0-9_-]{12,160}/viewform/?"),
+    "homepage": re.compile(r"https://mvoting\.seoul\.go\.kr/mvoting/voting/policyvote/"
+                           r"selectPolicyvote\.do\?vote_no=[0-9]{1,12}"),
+    # The index groups government surveys under "other". Only accept a specific survey.
+    "other": re.compile(r"https://(?:www\.epeople\.go\.kr/nep/thk/qstnr/selectQstnrThinkBoxDetailPage\.npaid"
+                        r"\?ideaRegNo=1AE-\d{4}-\d{7}|"
+                        r"modu\.go\.kr/front/qustnrNew/qustnrNewFrontView\.do\?menu_id=421&qustnr_id=[a-f0-9]{32}"
+                        r"(?:&(?:searchQustnrSttusCode|search_sj_cn|search_orgNm|search_code|search_txt|"
+                        r"qustnr_bgnde|qustnr_endde|date_range|orderBy|miv_pageNo)(?:=[\w-]*)?)*)"),
 }
 NOTICE = re.compile(r"https://(?:(?:m\.)?blog\.naver\.com/[\w.-]+/\d+|"
                     r"(?:www\.)?instagram\.com/(?:[\w.]+/)?(?:p|reel)/[\w-]+|"
                     r"(?:www\.)?facebook\.com/[\w.]+/posts/[\w-]+)/?")
-POST_HOSTS = {"인스타그램": "instagram.com/", "페이스북": "facebook.com/"}
+POST_HOSTS = {"인스타그램": ("www.instagram.com", "instagram.com"),
+              "페이스북": ("www.facebook.com", "facebook.com"),
+              "블로그": ("blog.naver.com", "m.blog.naver.com")}
 LIMIT = 10
 
 
@@ -36,6 +48,53 @@ def owner(name):
 
 def key(host, end, count):
     return owner(host), end, count
+
+
+def prize_key(text):
+    """Compare the reward itself, including the denomination of a gift card."""
+    def won(match):
+        ten_thousands, thousands, units = (int(n or 0) for n in match.groups())
+        return f"{ten_thousands*10000 + thousands*1000 + units}원"
+
+    text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
+    text = re.sub(r"(?<![\d.])(?=\d)(?:(\d{1,5})\s*만\s*)?(?:(\d)\s*천\s*)?(\d{0,9})\s*원(?:\s*권)?", won, text)
+    text = re.sub(r"(?:총|추첨)?\s*\d+\s*명|\(\d+등\)", "", text)
+    name = compact(text).replace("모바일", "").replace("기프티콘", "쿠폰")
+    name = name.replace("투썸플레이스", "투썸").replace("메가mgc커피", "메가커피").replace("케익", "케이크")
+    if re.search(r"\d원", name):
+        name = re.sub(r"교환권|금액권|포인트|쿠폰", "", name)
+        if re.search(r"[가-힣a-z]{2,}", re.sub(r"상품권|\d+원", "", name)):
+            name = name.replace("상품권", "")
+    elif len(name) >= 6:
+        name = name.removesuffix("쿠폰")
+    return name
+
+
+def same_prize(event, prizes):
+    # A shared add-on (e.g. a drink) does not establish that two bundles match.
+    # Compare bundles as a whole, or compare an individually priced reward.
+    def keys(text):
+        for bundle in re.split(r"·|—|,(?!\d)", text):
+            name = prize_key(bundle)
+            if len(name) < 4 or re.fullmatch(r"\d+원|기프트카드", name):
+                continue
+            yield name
+            if "원" in name:
+                for part in re.split(r"\s+및\s+|[+&]", bundle):
+                    priced = prize_key(part)
+                    if re.search(r"[가-힣a-z]{2,}\d+원", priced):
+                        yield priced
+
+    def amounts(names):
+        return set(re.findall(r"\d+원", " ".join(names)))
+
+    offered = set(keys(event.get("prize") or event["title"]))
+    listed = {k for p in prizes if isinstance(p, dict) and isinstance(p.get("name"), str)
+              for k in keys(p["name"])}
+    left, right = amounts(offered), amounts(listed)
+    if left and right and left.isdisjoint(right):
+        return False
+    return bool(offered & listed)
 
 
 def index_rows(text, today):
@@ -68,7 +127,7 @@ def candidate(event, entries):
         return None
     if "댓글" in how and platform not in POST_HOSTS:
         return None
-    if any(name in how and name != platform for name in POST_HOSTS):
+    if any(name in how and name != platform for name in ("인스타그램", "페이스북")):
         return None
     options = entries.get(key(event["host"], event["end"], event["winners"]), [])
     if len(options) != 1:
@@ -82,18 +141,16 @@ def candidate(event, entries):
     if ("네이버폼" in compact(steps) and row["channel"] != "naver_form"
             or "구글폼" in compact(steps) and row["channel"] != "google_form"):
         return None
-    # A matching organizer, date and number of winners still need a prize in common.
-    prize = compact(event["title"] + event["prize"])
-    names = [compact(p["name"]) for p in row.get("prizes", []) if isinstance(p, dict) and isinstance(p.get("name"), str)]
-    if any(len(name) >= 4 and name in prize for name in names):
-        return row
-    brands = ("네이버페이", "디지털온누리", "에어팟", "맥북", "투썸", "다이소", "올리브영", "메가커피", "스타벅스")
-    if any(brand in prize and any(brand in name for name in names) for brand in brands):
-        return row
-    if event.get("announcement") and any(prize.startswith(name.removeprefix("모바일")) for name in names
-                                         if len(name.removeprefix("모바일")) >= 4):
-        return row
-    return None
+    if row["channel"] == "homepage" and (event["host"] != "서울특별시" or "엠보팅" not in how):
+        return None
+    quiz = re.search(r"퀴즈|정답|퍼즐", how)
+    survey = re.search(r"설문|만족도|조사|투표", how)
+    if row["channel"] == "other" and (row.get("entryType") != "survey" or not survey):
+        return None
+    if (row.get("entryType") == "quiz" and survey and not quiz
+            or row.get("entryType") == "survey" and quiz and not survey):
+        return None
+    return row if same_prize(event, row["prizes"]) else None
 
 
 def extract(row, html):
@@ -110,15 +167,14 @@ def extract(row, html):
     if collect.near_date(last, date.fromisoformat(row["endsAt"])) != row["endsAt"]:
         return None
     def address(label, pattern):
-        urls = re.findall(r'<a\b[^>]*href="([^"]+)"', fields.get(label, ""))
+        urls = [unescape(url) for url in re.findall(r'<a\b[^>]*\shref="([^"]+)"', fields.get(label, ""))]
         if len(urls) == 1 and pattern.fullmatch(urls[0]):
             return destinations.normalize(urls[0])
         return ""
     url = address("응모 주소", FORMS[row["channel"]])
     if not url:
         return None
-    announce = re.match(r"(\d{4})\.(\d{1,2})\.(\d{1,2})", collect.clean(fields.get("발표", "")))
-    announcement = "%04d-%02d-%02d" % tuple(map(int, announce.groups())) if announce else ""
+    announcement = collect.near_date(collect.clean(fields.get("발표", "")), date.fromisoformat(row["endsAt"]))
     return dict(url=url, notice=address("주최자 공지", NOTICE), announcement=announcement,
                 page=row["page"], verified=row.get("lastVerifiedAt"))
 
@@ -127,15 +183,15 @@ def target(event, result):
     if not result or (result["announcement"] and event["announcement"]
                       and event["announcement"] != result["announcement"]):
         return None
-    host = POST_HOSTS.get(event["platform"])
-    if not host:
+    hosts = POST_HOSTS.get(event["platform"])
+    if not hosts:
         return result
     # The form may be for proof of participation. Lead with the matching post.
-    same_channel = result["notice"].startswith(("https://" + host, "https://www." + host))
+    same_channel = urlsplit(result["notice"]).hostname in hosts
     # The announcement platform may differ from the response site.
     steps = event["steps"]
     if (event.get("source") == collect.HOUSE and re.search(r"폼|설문", steps)
-            and not re.search(r"댓글|태그|공유|좋아요|게시물|게시글|멘션|리그램", steps)):
+            and not destinations.POST_ACTION.search(steps)):
         return result if same_channel else dict(result, notice="")
     if not same_channel:
         return None
@@ -209,4 +265,6 @@ def fill(items, previous):
         if result:
             event["directory"] = result
         else:
-            event.pop("directory", None)
+            old = event.pop("directory", None)
+            if old and isinstance(items, collect.Listings):
+                items.rejected_links[event["key"]] = old["page"]

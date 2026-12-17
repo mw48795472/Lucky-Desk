@@ -109,7 +109,7 @@ class AgentTests(unittest.TestCase):
         self.assertNotIn("lookup", event)
         self.decide.assert_called_once()
         self.assertEqual(self.search.call_count, 2)
-        with patch("desk.now", return_value=agent.now().replace(year=2100)):
+        with patch("desk.now", return_value=agent.now().replace(year=2100, month=1, day=1)):
             self.assertNotIn("directUrl", self.db.events()[0])
 
     def test_no_keys_then_configured(self):
@@ -139,6 +139,21 @@ class AgentTests(unittest.TestCase):
         self.search.return_value=[self.hit,dict(self.hit,link=self.prefix+"def456")]
         agent.run(self.db,self.key)
         self.assertNotIn("directUrl",self.db.events()[0])
+
+    def test_conflicting_deadlines_and_search_ranking(self):
+        self.config()
+        self.search.return_value = [dict(self.hit, description="마감일 2099.05.30")]
+        agent.run(self.db, self.key)
+        self.assertNotIn("directUrl", self.db.events()[0])
+        self.search.return_value = [dict(self.hit, title="축제재단 꽃축제 문화상품권 30명 2099. 5. 28.(목)까지")]
+        agent.run(self.db, self.key)
+        self.assertEqual(self.db.events()[0]["directUrl"], self.url)
+        others = [dict(title="축제재단 다른 행사", link=f"https://example.org/news/{i}") for i in range(5)]
+        self.search.side_effect = [others, [self.hit]]
+        candidates = agent.search(self.row, ("mock-id", "mock-secret"), {})
+        self.assertEqual(len(candidates), 5)
+        self.assertEqual(candidates[0]["url"], self.url)
+        self.assertFalse(candidates[0]["trusted"])
 
     def test_manual_items_and_closed_entries_never_sent(self):
         self.db.mark(dict(id=self.key,state="entered"))

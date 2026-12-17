@@ -205,8 +205,17 @@ class Desk:
                 insert = db.execute("INSERT OR IGNORE INTO events(id,info,created) VALUES (?,?,?)",
                                     (key, info, stamp))
                 if not insert.rowcount:
-                    updated += db.execute("UPDATE events SET info=? WHERE id=? AND info<>?",
-                                          (info, key, info)).rowcount
+                    changed = db.execute("UPDATE events SET info=? WHERE id=? AND info<>?",
+                                         (info, key, info)).rowcount
+                    # A rejected directory match can also be cached by an earlier AI run.
+                    # Invalidate only that evidence, keeping the classification and personal records.
+                    rejected = getattr(items, "rejected_links", {}).get(item["key"])
+                    if rejected:
+                        changed |= db.execute("""UPDATE agent_results SET payload=json_set(payload,
+                            '$.verified', '', '$.directory', NULL, '$.original', 'mismatch')
+                            WHERE event_id=? AND json_extract(payload, '$.directory.page')=?""",
+                            (key, rejected)).rowcount
+                    updated += changed
                 elif not expired(data, at):
                     db.execute("INSERT INTO alerts(event_id) VALUES(?)", (key,))
                     added += 1

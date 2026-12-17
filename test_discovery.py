@@ -52,6 +52,27 @@ class DiscoveryTests(unittest.TestCase):
             with self.subTest(html=html), patch("collect.fetch", side_effect=[RULES, html]):
                 self.assertFalse(discovery.original(EVENT, collect.TicketDetails())[1])
 
+    def test_post_channel_conflict_is_not_overridden_by_fallback(self):
+        for wrong in ("https://www.facebook.com/festival/posts/12345",
+                      "https://form.naver.com/response/abcdefg"):
+            with self.subTest(url=wrong), patch("collect.fetch", side_effect=[RULES, page(ACTION.replace(POST, wrong))]), \
+                    patch("entry_directory.Directory") as directory:
+                result = event_agent.analyze(EVENT, (None, {}, "missing"), False, directory=directory())
+                self.assertEqual(result["original"], "mismatch")
+                self.assertFalse(result["verified"])
+                directory.return_value.find.assert_not_called()
+        survey = dict(EVENT, platform="웹사이트", steps="구글 폼에 설문 제출")
+        with patch("collect.fetch", side_effect=[RULES, page(ACTION.replace(POST, "https://form.naver.com/response/abc"))]):
+            self.assertEqual(discovery.original(survey, collect.TicketDetails()), ("mismatch", ""))
+
+    def test_eventhouse_query_prefers_campaign_over_prize_and_generic_steps(self):
+        event = dict(EVENT, source=collect.HOUSE, platform="블로그", prize="커피 쿠폰",
+                     details="겨울 독서 챌린지 참여하고 커피 쿠폰 받자 이벤트!!", steps="친구 태그하기 → 폼제출")
+        result = discovery.lookup(event)
+        self.assertEqual(result["phrase"], "축제재단 겨울 독서 챌린지 2099년 5월 이벤트")
+        self.assertEqual(result["links"][0][0], "블로그")
+        self.assertIn("site:blog.naver.com", parse_qs(urlsplit(result["links"][0][1]).query)["q"][0])
+
     def test_disallowed_or_nonpublic_deal(self):
         with patch("collect.fetch", return_value="User-agent: *\nDisallow: /deal/") as fetch:
             state = collect.TicketDetails()

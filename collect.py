@@ -97,6 +97,7 @@ class Listings(list):
         super().__init__()
         self.pages = 0
         self.warning = ""
+        self.rejected_links = {}
 
 
 def next_listing(source, html, number):
