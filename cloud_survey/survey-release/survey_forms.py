@@ -134,9 +134,17 @@ def naver(obj):
         for q in group.get('questions') or []:
             kind = {'LONG_TEXT': 'text', 'SHORT_TEXT': 'text', 'CHOICE': 'choice',
                     'MULTI_CHOICE': 'choice'}.get(q.get('type'), 'manual')
-            rows.append(_question(q.get('title'), kind, (q.get('options') or {}).get('required'),
-                                  [i.get('value') for i in q.get('items') or []], page,
-                                  description=q.get('description')))
+            row = _question(q.get('title'), kind, (q.get('options') or {}).get('required'),
+                            [i.get('value') for i in q.get('items') or []], page,
+                            description=q.get('description'))
+            # Keep provider IDs separate from Google's saved entry fields.
+            # The response-page helper receives fresh metadata at review time.
+            ident = str(q.get('id', ''))
+            if FIELD.fullmatch(ident):
+                row['qid'] = ident
+            if row['kind'] == 'text':
+                row['type'] = q['type']
+            rows.append(row)
     return obj.get('title'), rows
 
 
@@ -219,6 +227,34 @@ def scrape(url):
         raise Problem(MISSING) from None
 
 
+def _naver_matches(rows, answers):
+    """Match older title-only drafts too. A duplicate anywhere is ambiguous."""
+    titles = Counter(' '.join(r['title'].split()) for r in rows)
+    ids = Counter(r.get('qid') for r in rows)
+    texts = {r['title']: r for r in rows if r.get('kind') == 'text'}
+    keys = Counter(a.get('question') for a in answers if isinstance(a.get('question'), str))
+    matches = []
+    for index, answer in enumerate(answers):
+        title = answer.get('question')
+        text = answer.get('answer')
+        if (not isinstance(title, str) or keys[title] != 1 or
+                titles[' '.join(title.split())] != 1 or answer.get('field') != '' or
+                not isinstance(text, str) or not text.strip() or len(text) > 1000 or
+                sensitive(title) or sensitive(text)):
+            continue
+        row = texts.get(title)
+        if not row or row.get('type') not in ('SHORT_TEXT', 'LONG_TEXT'):
+            continue
+        qid = row.get('qid', '')
+        if not FIELD.fullmatch(qid) or ids[qid] != 1:
+            continue
+        if row['type'] == 'SHORT_TEXT' and len(text.splitlines()) > 1:
+            continue
+        matches.append(dict(index=index, question=title, page=row['page'],
+                            type=row['type'], qid=qid))
+    return matches
+
+
 def prepare(document):
     """Use a saved document only. No answer is ever sent during verification."""
     answers = document.get('answers', [])
@@ -227,7 +263,7 @@ def prepare(document):
     url = canonical(document['url']) if document.get('url') else ''
     host = urlsplit(url).netloc
     result = dict(mode='manual', filled=0, unfilled=len(answers), url='' if host in SHORT else url)
-    if not url or host == 'form.naver.com':
+    if not url:
         return result
     try:
         form = scrape(url)
@@ -237,6 +273,13 @@ def prepare(document):
     if host not in SHORT and resolved != url:
         return result
     result['url'] = resolved
+    if urlsplit(resolved).netloc == 'form.naver.com':
+        # Never place Naver answers in a URL, send them to the access endpoint
+        # or claim that any field has been filled before rendering the page.
+        matches = _naver_matches(form['questions'], answers)
+        if matches:
+            result.update(mode='naver', matches=matches)
+        return result
     if urlsplit(resolved).netloc != 'docs.google.com':
         return result
 

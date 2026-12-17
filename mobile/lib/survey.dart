@@ -160,3 +160,69 @@ String? reviewedPrefill(Json prepared, Json saved) {
   }
   return url;
 }
+
+/// Build a new payload from the reviewed save, never from server answer text.
+/// An ambiguous match leaves the original link and manual copy available.
+Json? reviewedNaver(Json prepared, Json saved) {
+  final url = prepared['url'],
+      matches = prepared['matches'],
+      answers = saved['answers'];
+  if (prepared['mode'] != 'naver' ||
+      url is! String ||
+      url != saved['url'] ||
+      !url.startsWith('https://form.naver.com/response/') ||
+      formAddress(url, short: false) != url ||
+      matches is! List ||
+      matches.isEmpty ||
+      answers is! List ||
+      answers.length > 12 ||
+      matches.length > answers.length)
+    return null;
+  final rows = <Json>[];
+  final ids = <String>{}, questions = <String>{};
+  final seen = <int>{};
+  for (final match in matches) {
+    if (match is! Json) return null;
+    final index = match['index'],
+        page = match['page'],
+        type = match['type'],
+        qid = match['qid'];
+    if (index is! int ||
+        index < 0 ||
+        index >= answers.length ||
+        !seen.add(index) ||
+        page is! int ||
+        page < 1 ||
+        (type != 'SHORT_TEXT' && type != 'LONG_TEXT') ||
+        qid is! String ||
+        !_numeric.hasMatch(qid) ||
+        !ids.add(qid))
+      return null;
+    final item = answers[index];
+    if (item is! Json || item['field'] != '') return null;
+    final question = item['question'], answer = item['answer'];
+    if (question is! String ||
+        question.trim().isEmpty ||
+        question != match['question'] ||
+        !questions.add(question) ||
+        answers.where((a) => a is Json && a['question'] == question).length !=
+            1 ||
+        question.runes.length > 600 ||
+        sensitive(question) ||
+        answer is! String ||
+        answer.trim().isEmpty ||
+        answer.runes.length > 1000 ||
+        (type == 'SHORT_TEXT' &&
+            answer.contains(RegExp(r'[\r\n\u2028\u2029]'))) ||
+        sensitive(answer))
+      return null;
+    rows.add({
+      'question': question,
+      'answer': answer,
+      'page': page,
+      'type': type,
+      'qid': qid,
+    });
+  }
+  return {'url': url, 'rows': rows};
+}

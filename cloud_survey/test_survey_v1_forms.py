@@ -83,7 +83,7 @@ class FormTests(unittest.TestCase):
                     forms.scrape(SHORT)
                 get.assert_called_once()
 
-    def test_naver_public_questions_and_manual_only(self):
+    def test_naver_public_questions_and_manual_fallback(self):
         data = {'status': 'IN_PROGRESS', 'title': '시민 설문', 'pages': [
             {'questions': [{'title': '의견', 'type': 'LONG_TEXT', 'options': {'required': True}},
                            {'title': '이메일', 'type': 'SHORT_TEXT'}]},
@@ -95,11 +95,48 @@ class FormTests(unittest.TestCase):
             self.assertEqual(rows[2]['page'], 2)
             self.assertEqual(forms.prepare(dict(url=NAVER, answers=[ANSWER])),
                              dict(mode='manual', url=NAVER, filled=0, unfilled=1))
-            get.assert_called_once_with(forms.NAVER_API + 'NabcXYZ/access', timeout=8)
+            self.assertEqual(get.call_args_list, [call(forms.NAVER_API + 'NabcXYZ/access', timeout=8)] * 2)
         for extra in ({'restricted': True}, {'status': 'CLOSED'}, {'options': {'allowAnonymous': False}}):
             with patch.object(forms, 'read', return_value=json.dumps(data | extra)):
                 with self.assertRaises(forms.Problem):
                     forms.scrape(NAVER)
+
+    def test_naver_prepare_uses_only_current_unique_text_metadata(self):
+        rows = [
+            dict(id=1, title='어떤 점이 좋았나요?', type='SHORT_TEXT'),
+            dict(id=2, title='제안 사항', type='LONG_TEXT'),
+            dict(id=3, title='이메일 주소', type='SHORT_TEXT'),
+            dict(id=4, title='추천 메뉴', type='CHOICE'),
+            dict(id=5, title='별도 의견', type='LONG_TEXT', description='개인정보 동의'),
+        ]
+        doc = dict(url=NAVER, answers=[dict(question=q['title'], field='', answer='즐거웠습니다.')
+                                      for q in rows])
+        def review(items, saved=doc):
+            source = dict(status='IN_PROGRESS', pages=[{'questions': []}, {'questions': items}])
+            with patch.object(forms, 'read', return_value=json.dumps(source)) as fetch:
+                result = forms.prepare(saved)
+                fetch.assert_called_once_with(forms.NAVER_API + 'NabcXYZ/access', timeout=8)
+                self.assertEqual(result['url'], NAVER)
+                self.assertNotIn('즐거웠습니다', json.dumps(result, ensure_ascii=False))
+                return result
+
+        result = review(rows)
+        self.assertEqual(result['mode'], 'naver')
+        self.assertEqual(result['filled'], 0)
+        self.assertEqual(result['matches'], [
+            dict(index=i, type=row['type'], qid=str(row['id']), page=2, question=row['title'])
+            for i, row in enumerate(rows[:2])
+        ])
+        renamed = [dict(q, title=q['title']+' 변경') for q in rows]
+        self.assertEqual(review(renamed)['mode'], 'manual')
+        duplicate = rows + [dict(rows[0], id=15), dict(rows[1], id=16, title='제안  사항')]
+        self.assertEqual(review(duplicate)['mode'], 'manual')
+        self.assertEqual(review([dict(q, id=2) for q in rows])['mode'], 'manual')
+        self.assertEqual(review([dict(q, id=None) for q in rows])['mode'], 'manual')
+        self.assertEqual(review(rows, dict(doc, answers=[dict(x, answer='me@example.org')
+                                                         for x in doc['answers']]))['mode'], 'manual')
+        with patch.object(forms, 'read', side_effect=TimeoutError()):
+            self.assertEqual(forms.prepare(doc)['mode'], 'manual')
 
     def test_closed_malformed_and_oversized(self):
         for raw in ('https://accounts.google.com/login', 'var FB_PUBLIC_LOAD_DATA_ = [null];',
