@@ -15,7 +15,7 @@ import destinations
 import entry_directory
 import event_agent
 
-from collect import HOUSE, MANUAL, METHODS, SOURCES, TICKET, Listings, download, now, public_link
+from collect import FORM_FEED, HOUSE, MANUAL, METHODS, SOURCES, TICKET, Listings, download, now, public_link
 
 STATES = ("open", "entered", "won", "lost")
 DEFAULT_DB = Path(__file__).resolve().parent / "runtime" / "desk.sqlite3"
@@ -169,7 +169,7 @@ class Desk:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT info FROM events WHERE id=?", (key,)).fetchone()
             event = json.loads(row["info"]) if row else {}
-            if (event.get("source") not in (TICKET, HOUSE) or event["end"] != fields.get("end")
+            if (event.get("source") not in (TICKET, HOUSE, FORM_FEED) or event["end"] != fields.get("end")
                     or expired(event, now())):
                 raise ValueError("진행 중인 공지와 마감일을 확인하세요.")
             if url:
@@ -279,7 +279,10 @@ class Desk:
                                     (last and (now() - datetime.fromisoformat(last)).total_seconds() < 3540)):
                     continue
                 try:
-                    items = social.download_feed(source, social_feed[1]) if social_feed else download(source)
+                    if source == FORM_FEED:
+                        items = download(source, existing=self.events())
+                    else:
+                        items = social.download_feed(source, social_feed[1]) if social_feed else download(source)
                     if source in (TICKET, HOUSE) and isinstance(items, Listings) and items:
                         previous = {e["url"]: e for e in self.events() if e["source"] == source}
                         try:

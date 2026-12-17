@@ -1,23 +1,24 @@
 """Cross-check missing participation destinations against published event pages.
-Only fetch the public directory. No visiting forms, accounts or participation redirects.
+Fetch public notices and check the first header of known short links. Never open a response form.
 """
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
+from hashlib import sha256
 from html import unescape
 import json
 import re
 import time
 from urllib.parse import urlsplit
+from urllib.request import Request, build_opener
 
 import collect
 import destinations
+import entry_forms
 
 ROOT = "https://ddalkak.work/"
-INDEX = ROOT + "events.json"
-PAGE = re.compile(r"https://ddalkak\.work/events/[a-z0-9-]{1,120}")
+INDEX = entry_forms.CATALOG
+PAGE = entry_forms.EVENT_PAGE
 FORMS = {
-    "naver_form": re.compile(r"https://form\.naver\.com/response/[A-Za-z0-9_-]{6,100}/?"),
-    "google_form": re.compile(r"https://docs\.google\.com/forms/d/(?:e/)?[A-Za-z0-9_-]{12,160}/viewform/?"),
     "homepage": re.compile(r"https://mvoting\.seoul\.go\.kr/mvoting/voting/policyvote/"
                            r"selectPolicyvote\.do\?vote_no=[0-9]{1,12}"),
     # The index groups government surveys under "other". Only accept a specific survey.
@@ -137,7 +138,7 @@ def candidate(event, entries):
     row = options[0]
     if (not isinstance(row.get("page"), str) or not PAGE.fullmatch(row["page"])
             or not isinstance(row.get("id"), str) or row["page"] != ROOT + "events/" + row["id"]
-            or not isinstance(row.get("channel"), str) or row["channel"] not in FORMS
+            or not isinstance(row.get("channel"), str) or row["channel"] not in (*FORMS, *entry_forms.PROVIDERS)
             or not isinstance(row.get("prizes"), list)):
         return None
     form = {"naver_form": "네이버폼", "google_form": "구글폼"}.get(row["channel"])
@@ -177,7 +178,15 @@ def extract(row, html):
         except ValueError:
             return ""
         return url if pattern.fullmatch(url) else ""
-    url = address("응모 주소", FORMS[row["channel"]])
+    if row["channel"] in entry_forms.PROVIDERS:
+        urls = entry_forms.form_links(fields.get("응모 주소", ""), destinations._unwrap)
+        if len(urls) != 1:
+            return None
+        url = urls.pop()
+        if urlsplit(url).hostname != entry_forms.PROVIDERS[row["channel"]]:
+            return None
+    else:
+        url = address("응모 주소", FORMS[row["channel"]])
     if not url:
         return None
     announcement = collect.near_date(collect.clean(fields.get("발표", "")), date.fromisoformat(row["endsAt"]))
@@ -256,9 +265,131 @@ class Directory:
         return target(event, self.cache[page])
 
 
+def download_forms(existing):
+    """Collect additional verified forms, skipping events already covered by other feeds."""
+    directory = Directory()
+    directory.policy = collect.robots(INDEX, detail=True)
+    payload = json.loads(directory.read(INDEX))
+    if not isinstance(payload, dict) or not isinstance(payload.get("events"), list) or not payload["events"]:
+        raise ValueError("응모 폼 목록 형식 변경")
+    now = collect.now()
+    previous = {e["url"]: e for e in existing if e["source"] == collect.FORM_FEED}
+    covered = {key(e["host"], e["end"], e["winners"]) for e in existing
+               if e["source"] in (collect.HOUSE, collect.TICKET)}
+    seen = {e.get("directUrl") for e in existing if e["source"] != collect.FORM_FEED}
+    seen.update(e.get("entryUrl") for e in previous.values())
+    items = collect.Listings()
+    items.pages = 1
+    deadline = time.monotonic() + 25
+    for row in entry_forms.catalog(payload["events"], now.date().isoformat()):
+        page, host, end = row["page"], row["host"]["name"], row["endsAt"]
+        old = previous.get(page)
+        if not old and key(host, end, row["totalWinners"]) in covered:
+            continue
+        try:
+            day = date.fromisoformat(end)
+            until = (datetime.fromisoformat(end + "T" + row["endsAtTime"]).replace(tzinfo=collect.KST)
+                     if row.get("endsAtTime") else None)
+        except (TypeError, ValueError):
+            continue
+        if until and until <= now:
+            continue
+        stable = {k: v for k, v in row.items() if k != "daysLeft"}
+        revision = sha256(json.dumps(stable, sort_keys=True).encode()).hexdigest()
+        if old and old.get("formRevision") == revision and row.get("lastVerifiedAt"):
+            fields = {k: old[k] for k in ("entryUrl", "steps", "details", "result")}
+        else:
+            if items.pages > LIMIT or time.monotonic() >= deadline:
+                continue
+            time.sleep(0.7)
+            items.pages += 1
+            try:
+                fields = entry_forms.confirmed_page(row, directory.read(page))
+            except (ValueError, OSError, collect.HTTPException):
+                items.warning = "일부 폼의 공개 안내를 확인하지 못했습니다. 이전 기록은 유지됩니다."
+                break
+            if not fields:
+                if not old:
+                    continue
+                # A completed recheck no longer proves the old destination.
+                fields = dict(entryUrl="", steps="", details="", result="")
+        url = fields["entryUrl"]
+        if url and url in seen and (not old or old.get("entryUrl") != url):
+            if not old:
+                continue
+            fields["entryUrl"] = url = ""
+        seen.add(url)
+        prizes = " · ".join(p["name"] for p in row["prizes"] if isinstance(p, dict)
+                            and isinstance(p.get("name"), str))
+        item = collect.listing(collect.FORM_FEED, row["id"], row["title"], end, link=page,
+                               host=host, prize=prizes, winners=row["totalWinners"],
+                               announcement=collect.near_date(fields["result"], day),
+                               method=collect.classify("", fields["steps"] + " " + row["title"]))
+        item.update(fields, source=collect.FORM_FEED, formRevision=revision if url else "",
+                    until=until.isoformat() if until else "")
+        items.append(item)
+    return items
+
+
+def form_redirect(url):
+    """Only the first Location on a fixed short-link host, never the response page."""
+    if not entry_forms.SHORT.fullmatch(url):
+        return ""
+    req = Request(url, method="HEAD", headers={"User-Agent": collect.AGENT})
+    try:
+        with build_opener(collect.NoRedirect).open(req, timeout=4):
+            return ""
+    except collect.HTTPError as exc:
+        with exc:
+            if exc.code not in (301, 302, 303, 307, 308):
+                return ""
+            locations = exc.headers.get_all("Location", [])
+            if len(locations) != 1:
+                return ""
+            target = entry_forms.canonical_form(locations[0])
+            if target and urlsplit(url).hostname == "forms.gle" and urlsplit(target).hostname != entry_forms.GOOGLE:
+                return ""
+            return target
+
+
+def expand_forms(items, previous):
+    """Resolve a single short form per event. Keep earlier evidence only for the same campaign."""
+    rules, cache = {}, {}
+    requests = 0
+    at = collect.now()
+    deadline = time.monotonic() + 12
+    for event in items:
+        url = event.get("entryUrl", "")
+        if (not url or not entry_forms.SHORT.fullmatch(url) or not event.get("end")
+                or event["end"] < at.date().isoformat() or (event.get("until") and event["until"] <= at.isoformat())
+                or (urlsplit(url).hostname == "naver.me" and not destinations.requires_form(event))):
+            continue
+        old = previous.get(event["url"], {})
+        if (old.get("formShort") == url and old.get("formChecked") == at.date().isoformat()
+                and all(old.get(k) == event.get(k) for k in ("host", "title", "steps", "end", "until"))):
+            cache[url] = entry_forms.canonical_form(old.get("entryUrl"))
+        if url not in cache:
+            if requests >= LIMIT or time.monotonic() >= deadline:
+                continue
+            host = urlsplit(url).hostname
+            cache[url] = ""
+            try:
+                if host not in rules:
+                    rules[host] = None
+                    rules[host] = collect.robots(url, detail=True)
+                if rules[host] and rules[host].can_fetch(collect.AGENT, url):
+                    requests += 1
+                    cache[url] = form_redirect(url)
+            except (OSError, collect.HTTPException, ValueError):
+                continue
+        if cache[url] and destinations.compatible(event, cache[url]):
+            event.update(formShort=url, formChecked=at.date().isoformat(), entryUrl=cache[url])
+
+
 def fill(items, previous):
     """Only a successful public refresh performs lookups. Reuse unchanged verified pages."""
     today = collect.now().date().isoformat()
+    expand_forms(items, previous)
     todo = []
     for event in items:
         old = previous.get(event["url"], {})

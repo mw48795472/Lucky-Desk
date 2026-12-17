@@ -124,8 +124,8 @@ function channelLink(e){
 function entryPanel(e) {
   if(e.closed)return '';
   const direct=directLink(e), saved=e.directKind==='saved';
-  const editable=['프리티켓','이벤트하우스'].includes(e.source);
-  const origin={saved:'내가 저장한 링크',listing:'공개 목록의 응모 주소',detail:'공식 참여 버튼에서 확인',web:'MCP 웹 탐색으로 확인',agent:'AI가 공식 경로와 대조',directory:'딸깍에서 주최사·마감일·당첨 인원·경품 확인'}[e.directKind];
+  const editable=['프리티켓','이벤트하우스','딸깍'].includes(e.source);
+  const origin={saved:'내가 저장한 링크',listing:'공개 목록의 응모 주소',catalog:'딸깍 개별 공지에서 응모 폼 확인',detail:'공식 참여 버튼에서 확인',web:'MCP 웹 탐색으로 확인',agent:'AI가 공식 경로와 대조',directory:'딸깍에서 주최사·마감일·당첨 인원·경품 확인'}[e.directKind];
   const hint=direct?[esc(new URL(direct).hostname),origin,'새 탭에서 열립니다.'].filter(Boolean).join(' · '):'';
   const forward=e.source==='프리티켓'&&!direct&&e.until;
   if(!direct&&!editable){
@@ -430,6 +430,7 @@ function syncViewLink(){
   let hash='';
   if(ui.view==='agent'||ui.view==='calendar') hash='#'+ui.view;
   if(ui.view==='agent'&&agentView.tab==='lookup')hash='#agent/web';
+  if(ui.view==='agent'&&agentView.tab==='forms')hash='#agent/forms';
   if(ui.view==='home'&&dateScopes[ui.tab]) hash='#'+ui.tab;
   if(ui.view==='mine'){
     hash='#mine';
@@ -556,7 +557,7 @@ async function settings() {
   dialog('설정 및 데이터',`<div class="settings"><h3>공개 이벤트 수집</h3>
     <p>${data.status.scheduled?'최근 예약 실행 · '+collectedAt(data.status.scheduled)+'<br>':'아직 예약 실행 기록이 없습니다.<br>'}Windows 예약 작업은 로그인할 때와 매시 5분에 실행됩니다. 화면을 열 때도 마지막 시도에서 1시간이 지난 사이트를 갱신합니다.</p>
     <button class="outline" data-action="alerts">${icon('bell',16)}알림함 열기</button>
-    <p>공개 목록을 사이트별로 최대 10페이지까지 확인해요. 새 공지만 알림함에 추가하고, 변경된 공지는 응모 기록을 유지하며 갱신해요. 수동 수집은 사이트별 1분 간격으로 가능합니다.</p>
+    <p>공개 목록을 사이트별로 최대 10페이지까지 확인해요. 딸깍에서는 목록과 별도로 상세 공지 최대 10건을 읽어 응모 폼을 찾아요. 새 공지만 알림함에 추가하고, 변경된 공지는 응모 기록을 유지하며 갱신해요. 수동 수집은 사이트별 1분 간격으로 가능합니다.</p>
     ${data.feeds.map(f=>`<div class="feed"><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.source)} ${icon('external',14)}</a><small>${f.fetched?f.fetched.slice(0,16).replace('T',' ')+(f.pages?' · '+f.pages+'페이지':'')+' · '+f.size+'건'+(f.updated?' · 변경 '+f.updated+'건':''):'수집 전'}</small></div>`).join('')}
     <h3>SNS 연결</h3><p>${data.login?esc(data.login)+' 로그인 사용 중':'이 PC 전용'} · 예약 수집 계정 ${data.socialFeeds.length}개</p>
     <button class="outline" data-social="setup">계정과 확장 프로그램 설정</button>
@@ -789,8 +790,8 @@ async function start() {
     if(!page&&(ui.view==='mine'||ui.view==='calendar'||dateScopes[ui.tab]))go('home');
     if(location.hash==='#calendar')go('calendar');
     if(location.hash==='#agent')go('agent');
-    if(location.hash==='#agent/web'){
-      Object.assign(agentView,{tab:'lookup',keyword:'',limit:10});
+    if(location.hash==='#agent/web'||location.hash==='#agent/forms'){
+      Object.assign(agentView,{tab:section==='forms'?'forms':'lookup',keyword:'',limit:10});
       go('agent');
     }
     if(location.hash==='#sites')sites();

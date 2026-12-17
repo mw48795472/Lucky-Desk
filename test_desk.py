@@ -176,7 +176,7 @@ class TestDesk(unittest.TestCase):
                 patch("collect.now", return_value=STAMP):
             items = download(HOUSE)
         self.time.return_value += timedelta(hours=1)
-        with patch("desk.download", side_effect=lambda source: items if source == HOUSE else []):
+        with patch("desk.download", side_effect=lambda source, **kwargs: items if source == HOUSE else []):
             result = self.db.refresh(scheduled=True)
         self.assertEqual(result["partial"], [HOUSE])
         self.assertEqual((result["updated"][HOUSE], result["changes"][HOUSE]), (1, 0))

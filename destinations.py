@@ -2,7 +2,8 @@
 import re
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from collect import DANAWA, HOUSE, TICKET, public_link
+from collect import DANAWA, FORM_FEED, HOUSE, TICKET, public_link
+from entry_forms import canonical_form
 from social import PLATFORMS, link_info
 
 
@@ -130,8 +131,9 @@ def _unwrap(value):
 
 def normalize(value):
     value = _unwrap(value)
-    if re.fullmatch(r"https://bizformplus\.kakao\.com/?\?formId=MA-\d{1,12}", value):
-        return value
+    form = canonical_form(value)
+    if form:
+        return form
     parts = urlsplit(value)
     host = parts.hostname
     if any(host == name or host.endswith("." + name) for name in INTERMEDIARIES):
@@ -172,8 +174,7 @@ def normalize(value):
             raise ValueError("구글폼 응답 페이지를 입력하세요.")
         # Keep prefilled answers intact, but don't force the sharer's account slot.
         path = re.sub(r"^/forms/u/\d+/", "/forms/", parts.path)
-        query = "" if parts.query in ("usp=sf_link", "usp=sharing", "usp=dialog") else parts.query
-        return parts._replace(path=path, query=query).geturl()
+        return parts._replace(path=path).geturl()
     if host in ("blog.naver.com", "m.blog.naver.com"):
         if path == "/PostView.naver":
             owners = [v for k, v in params if k == "blogId"]
@@ -284,7 +285,7 @@ def attach(event, saved):
         return
     if event["source"] == DANAWA and re.fullmatch(r"https://event\.danawa\.com/[\w-]+/?", event["url"]):
         event.update(directUrl=event["url"], directKind="official")
-    if event["source"] not in (TICKET, HOUSE):
+    if event["source"] not in (TICKET, HOUSE, FORM_FEED):
         return
     key = (event["id"], event["end"])
     if key in CHANNEL_PAGES:
@@ -297,7 +298,8 @@ def attach(event, saved):
     # Older batches stored the post as primary and the response form separately.
     if directory.get("form") and requires_form(event):
         directory = dict(directory, url=directory["form"], notice=directory.get("url"), form="")
-    for kind, value in (("saved", saved), ("listing", listing_target(event)),
+    listing = canonical_form(event.get("entryUrl")) if event["source"] == FORM_FEED else listing_target(event)
+    for kind, value in (("saved", saved), ("catalog" if event["source"] == FORM_FEED else "listing", listing),
                         ("checked", CHECKED.get(key)), ("directory", directory.get("url"))):
         if not value:
             continue

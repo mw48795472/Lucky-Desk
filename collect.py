@@ -10,6 +10,8 @@ from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.robotparser import RobotFileParser
 
+import entry_forms
+
 KST = timezone(timedelta(hours=9))
 TICKET = "프리티켓"
 HOUSE = "이벤트하우스"
@@ -17,6 +19,7 @@ DANAWA = "다나와 이벤트"
 CULTURE = "문화포털"
 SURVEY = "경기도 여론조사"
 SEOUL = "내 손안에 서울"
+FORM_FEED = "딸깍"
 SOURCES = {
     TICKET: "https://freeticket.co.kr/",
     HOUSE: "https://www.eventhouse.kr/sites/",
@@ -24,6 +27,7 @@ SOURCES = {
     CULTURE: "https://www.culture.go.kr/portal/cltBnf/cltInvEvt/list.do?menuNo=200106",
     SURVEY: "https://survey.gg.go.kr/app/index.do",
     SEOUL: "https://mediahub.seoul.go.kr/event/eventList.do",
+    FORM_FEED: "https://ddalkak.work/",
 }
 # The Seoul website renders a separate public list fragment in its main page.
 LISTINGS = {SEOUL: "https://mediahub.seoul.go.kr/event/eventListAjax.do"}
@@ -114,7 +118,11 @@ def next_listing(source, html, number):
     return None
 
 
-def download(source):
+def download(source, *, existing=()):
+    if source == FORM_FEED:
+        # This source publishes its index and its response addresses separately.
+        import entry_directory
+        return entry_directory.download_forms(existing)
     url = LISTINGS.get(source, SOURCES[source])
     policy = robots(url)
     today = now().date()
@@ -199,41 +207,43 @@ class Attributes(HTMLParser):
         self.attrs = dict(attrs)
 
 
-class EntryLinks(HTMLParser):
+class EntryLinks(entry_forms.FormLinks):
     """Only explicit entry anchors, never announcement, advertising or share links."""
     def __init__(self):
-        super().__init__()
-        self.links = set()
-        self.anchor = None
+        import destinations
+        super().__init__(destinations._unwrap)
 
-    def handle_starttag(self, tag, attrs):
-        if tag not in ("a", "button"):
-            return
-        attr = dict(attrs)
-        self.tag = tag
-        self.anchor = None
-        if any(k in attr for k in ("data-go-for", "data-share", "hidden", "disabled")):
-            return
-        keys = ("data-official-url", "data-entry-url", "href", "data-url", "data-href", "data-go")
-        self.anchor = next((attr[k] for k in keys if (attr.get(k) or "").startswith("https://")
-                            and public_link(attr[k]) and urlsplit(attr[k]).hostname not in
-                            ("freeticket.co.kr", "www.freeticket.co.kr")), None)
-        self.label = ""
-        self.fallback = attr.get("aria-label") or attr.get("title") or ""
+    def add_official(self, value):
+        if not value or not value.startswith("https://"):
+            return False
+        try:
+            value = self.unwrap(value)
+        except ValueError:
+            return False
+        parts = urlsplit(value)
+        if parts.hostname in ("freeticket.co.kr", "www.freeticket.co.kr"):
+            return False
+        if parts.hostname in (entry_forms.GOOGLE, entry_forms.NAVER, entry_forms.KAKAO):
+            # An official link may have inherited a social share parameter.
+            if re.fullmatch(r"(?:igsh|igshid|fbclid)=[\w-]+", parts.query):
+                parts = parts._replace(query="")
+            form = entry_forms.canonical_form(parts.geturl())
+            if not form and (parts.query or parts.fragment):
+                return False
+            value = form or parts.geturl()
+        self.links.add(value)
+        return True
 
-    def handle_data(self, data):
-        if self.anchor:
-            self.label += data
-
-    def handle_endtag(self, tag):
-        if self.anchor and tag == self.tag:
-            label = re.sub(r"[\s↗→›]", "", self.label.strip() or self.fallback)
-            if label in ("공식페이지에서참여", "공식페이지에서참여하기", "공식페이지에서참가",
-                         "공식페이지에서참가하기", "공식응모페이지", "응모하기",
-                         "공식페이지로이동", "이벤트참여하기", "응모페이지바로가기",
-                         "설문참여하기", "설문조사참여하기", "응모폼바로가기", "네이버폼바로가기", "구글폼바로가기"):
-                self.links.add(self.anchor)
-            self.anchor = None
+    def finish_control(self):
+        label = re.sub(r"[\s↗→›]", "", "".join(self.label[2:]).strip() or self.label[1] or self.label[0])
+        if label in ("공식페이지에서참여", "공식페이지에서참여하기", "공식페이지에서참가",
+                     "공식페이지에서참가하기", "공식응모페이지", "응모하기",
+                     "공식페이지로이동", "이벤트참여하기", "응모페이지바로가기",
+                     "설문참여하기", "설문조사참여하기", "응모폼바로가기", "네이버폼바로가기", "구글폼바로가기"):
+            for value in self.attributes:
+                if self.add_official(value):
+                    break
+        super().finish_control()
 
 
 def detail_links(page, slug, until):
@@ -249,8 +259,7 @@ def detail_links(page, slug, until):
             return None
         links = EntryLinks()
         links.feed(content)
-        if attrs.get("data-official-url"):
-            links.links.add(attrs["data-official-url"])
+        links.add_official(attrs.get("data-official-url"))
         found.append(links.links)
     return found[0] if len(found) == 1 else None
 
@@ -309,8 +318,7 @@ def tickets(html, today):
                          if x in title + steps), "SNS" if sns else "웹사이트")
         links = EntryLinks()
         links.feed(content)
-        if attr.get("data-official-url"):
-            links.links.add(attr["data-official-url"])
+        links.add_official(attr.get("data-official-url"))
         yield dict(key=url, url=urljoin(SOURCES[TICKET], url), title=title, host=host,
                    entryUrl=next(iter(links.links)) if len(links.links) == 1 else "",
                    entryUrls=sorted(links.links) if len(links.links) > 1 else [],
@@ -322,6 +330,7 @@ def tickets(html, today):
 
 
 def houses(html, today):
+    import destinations
     for row in re.split(r"<div class=['\"]list_row\b", html)[1:]:
         ident = match(r"data-eh-inline-no=['\"](\d+)['\"]", row)
         if not ident:
@@ -337,8 +346,13 @@ def houses(html, today):
             continue
         announce = match(r"eh-node-2.*?<strong>(.*?)</strong>", row)
         count = match(r"title=['\"]당첨자수['\"]>(.*?)</sup>", row).replace(",", "")
-        steps = match(r"eh-method-steps['\"]>(.*?)</ol>", row).replace("( Link )", "").replace("( Link)", "")
+        # Only this row's participation instructions. Following sections contain other events.
+        method = re.search(r"<ol\b[^>]*\bclass=['\"]eh-method-steps['\"][^>]*>(.*?)</ol>", row, re.S)
+        fragment = method[1] if method else ""
+        steps = clean(fragment).replace("( Link )", "").replace("( Link)", "")
+        forms = sorted(entry_forms.form_links(fragment, destinations._unwrap))
         yield dict(key=ident, url=urljoin(SOURCES[HOUSE], link), title=gifts[0] if gifts else name,
+                   entryUrl=forms[0] if len(forms) == 1 else "", entryUrls=forms if len(forms) > 1 else [],
                    host=host, prize=" · ".join(gifts) or match(r"list_gift['\"]>(.*?)</div>", row),
                    details=name, steps=steps, method=classify(category, steps + " " + name),
                    platform=platform or "기타", sns=platform not in ("웹사이트", "홈페이지", "웹"),
@@ -428,6 +442,8 @@ def empty_listing(source, html):
 
 
 def parse(source, html, today):
+    if source == FORM_FEED:
+        raise ValueError("딸깍은 공개 목록과 개별 페이지를 함께 확인해야 합니다.")
     items = list(PARSERS[source](html, today))
     if not items and not empty_listing(source, html):
         raise ValueError("공개 목록 형식이 달라졌거나 비어 있습니다.")

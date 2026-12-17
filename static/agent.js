@@ -123,9 +123,10 @@ function renderAgent(){
   const queue=items.filter(needsAnalysis);
   const review=items.filter(needsCheck);
   const direct=items.filter(e=>e.directUrl);
+  const forms=direct.filter(e=>['docs.google.com','form.naver.com','bizformplus.kakao.com'].includes(new URL(e.directUrl).hostname));
   const lookup=data.events.filter(e=>e.lookup);
-  const views={all:items,waiting:queue,review,lookup,direct};
-  const filters=[['all','전체'],['waiting','분석 대기'],['review','검토 필요'],['lookup','링크 찾기'],['direct','응모 바로가기']];
+  const views={all:items,waiting:queue,review,lookup,direct,forms};
+  const filters=[['all','전체'],['waiting','분석 대기'],['review','검토 필요'],['lookup','링크 찾기'],['direct','응모 바로가기'],['forms','응모 폼']];
   const checked=items.length-queue.length;
   const missing=lookup.filter(e=>e.end).length;
   const links=isLinkBatch(a), timing=a.running?links:agentView.tab==='lookup';
