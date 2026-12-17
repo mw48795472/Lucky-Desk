@@ -97,6 +97,71 @@ class Cloud {
     return load();
   }
 
+  Future<void> requestRecoveryEmail(String email) async {
+    final address = email.trim().toLowerCase();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(address)) {
+      throw const CloudError('등록한 이메일 주소를 입력하세요.');
+    }
+    await send('login', {'email': address}, null);
+  }
+
+  void _checkPassword(String password, String confirm) {
+    final length = password.runes.length;
+    if (password.trim().isEmpty || length < 8 || length > 256) {
+      throw const CloudError('새 비밀번호는 공백만 사용할 수 없으며 8~256자로 입력하세요.');
+    }
+    if (password != confirm) {
+      throw const CloudError('새 비밀번호가 일치하지 않습니다.');
+    }
+  }
+
+  Future<void> recover(
+    String username,
+    String code,
+    String password,
+    String confirm,
+  ) async {
+    final id = username.trim().toLowerCase();
+    if (id.isEmpty || id.contains('@') || code.trim().isEmpty) {
+      throw const CloudError('아이디와 미리 보관한 복구 코드를 입력하세요.');
+    }
+    _checkPassword(password, confirm);
+    final result = await send('recover', {
+      'username': id,
+      'code': code.trim(),
+      'password': password,
+      'confirm': confirm,
+    }, null);
+    if (result['ok'] != true) throw const CloudError('계정 복구를 확인할 수 없습니다.');
+  }
+
+  Future<String> issueCode(Snapshot account, String current) async {
+    if (current.isEmpty) throw const CloudError('현재 비밀번호를 입력하세요.');
+    final result = await send('recovery-code', {
+      'current': current,
+    }, account.key);
+    final code = result['code'];
+    if (code is! String || code.trim().isEmpty) {
+      throw const CloudError('복구 코드를 발급받지 못했습니다.');
+    }
+    return code;
+  }
+
+  Future<void> changePassword(
+    Snapshot account,
+    String current,
+    String password,
+    String confirm,
+  ) async {
+    if (current.isEmpty) throw const CloudError('현재 비밀번호를 입력하세요.');
+    _checkPassword(password, confirm);
+    await send('set-password', {
+      'current': current,
+      'password': password,
+      'confirm': confirm,
+    }, account.key);
+  }
+
   Future<Snapshot> load([Snapshot? previous]) async {
     final next = Snapshot(await send('data', {}, previous?.key));
     if (previous != null && previous.key != next.key) {

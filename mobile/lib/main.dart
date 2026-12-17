@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'account.dart';
 import 'cloud.dart';
 
 const pine = Color(0xff00694e);
@@ -148,6 +149,40 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       if (mounted) reset();
     }
   });
+  Future<void> accountSettings() async {
+    if (busy) return;
+    if (snapshot?.account.isEmpty == true) {
+      await browse(context, '$origin/#password');
+      return;
+    }
+    password.clear();
+    if (snapshot == null) session.clear();
+    setState(() => error = '');
+    final outcome = await Navigator.push<AccountOutcome>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AccountPage(
+          cloud: cloud,
+          account: snapshot,
+          loginId: user.text.trim(),
+        ),
+      ),
+    );
+    if (!mounted || outcome == null) return;
+    if (outcome == AccountOutcome.expired ||
+        outcome == AccountOutcome.changed) {
+      setState(reset);
+    }
+    final message = switch (outcome) {
+      AccountOutcome.expired => '세션이 만료됐습니다. 다시 로그인하세요.',
+      AccountOutcome.recovered || AccountOutcome.changed => '새 비밀번호로 로그인하세요.',
+      AccountOutcome.emailRequested => '등록된 소유자 이메일로만 복구 링크를 보냅니다. 메일함을 확인하세요.',
+    };
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> edit(Json e) async {
     final base = snapshot!;
     final changes = await showModalBottomSheet<Json>(
@@ -207,9 +242,19 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
               child: const Text('로그인'),
             ),
-            TextButton(
-              onPressed: () => browse(context, origin),
-              child: const Text('웹에서 가입 · 계정 복구'),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 16,
+              children: [
+                TextButton(
+                  onPressed: busy ? null : accountSettings,
+                  child: const Text('계정 복구'),
+                ),
+                TextButton(
+                  onPressed: () => browse(context, '$origin/#signup'),
+                  child: const Text('웹에서 회원가입'),
+                ),
+              ],
             ),
             const Text(
               '앱을 완전히 종료하면 다시 로그인해야 합니다.',
@@ -335,7 +380,17 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                         '${data.account.isEmpty ? "내 계정" : data.account}   ·   ${TimeOfDay.fromDateTime(synced!).format(context)} 동기화',
                         style: const TextStyle(color: mint),
                       ),
-                      const SizedBox(height: 10),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          padding: EdgeInsets.zero,
+                        ),
+                        icon: const Icon(Icons.manage_accounts_outlined),
+                        onPressed: busy ? null : accountSettings,
+                        label: Text(
+                          data.account.isEmpty ? '웹에서 비밀번호 설정' : '계정 설정',
+                        ),
+                      ),
                       Text(
                         '응모 $played건    당첨 $won건',
                         style: const TextStyle(
