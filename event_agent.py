@@ -1,5 +1,5 @@
 """Bounded, read-only analysis for Lucky Desk. No submission tools or navigation."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 from hashlib import sha256
 from http.client import HTTPException
 import json
@@ -212,13 +212,16 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
             except ERRORS:
                 search_state = "error"
     cues = ai.source_steps(event["steps"])
-    labels, status = [], "offline"
+    labels, status, model_seconds = [], "offline", 0
     if model_ready:
+        model_start = time.monotonic()
         try:
             selected, labels, keywords = ai.assess(dict(event, title=subject(event)), candidates, timeout=timeout, terms=terms)
             status = "matched" if cues == labels and cues and "기타" not in labels else "review"
         except ERRORS:
             status = "error"
+        finally:
+            model_seconds = time.monotonic() - model_start
     matches = [i for i, c in enumerate(candidates, 1) if c["trusted"]]
     if selected and matches == [selected] and status == "matched" and source_state not in CONFLICTS:
         verified = candidates[selected-1]["url"]
@@ -226,14 +229,31 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
     links = [dict(title=c["title"], url=c["url"]) for c in candidates]
     return dict(checked=now().isoformat(timespec="seconds"), status=status, labels=labels,
                 search=search_state, links=links, selected=selected, verified=verified,
-                original=source_state, directory=match, keywords=keywords if not verified else [])
+                original=source_state, directory=match, keywords=keywords if not verified else [],
+                model_seconds=model_seconds)
 
 
 def status(db):
     with db.connect() as conn:
         state = dict(conn.execute("SELECT * FROM agent_state WHERE id=1").fetchone())
-    state["running"] = bool(state.pop("token")) and state["lease"] > now().isoformat()
+    at = now()
+    state["running"] = bool(state.pop("token")) and state["lease"] > at.isoformat()
     state.pop("lease")
+    processed = state.pop("processed_seconds")
+    model = state.pop("model_seconds")
+    item_started = state.pop("item_started")
+    if state["mode"] == "links":
+        average = processed / state["done"] if state["done"] else None
+        remaining = elapsed = None
+        if state["running"] or state["finished"]:
+            end = at if state["running"] else datetime.fromisoformat(state["finished"])
+            elapsed = max(0, (end - datetime.fromisoformat(state["started"])).total_seconds())
+        if state["running"] and not state["stopping"] and average is not None:
+            # A slow current item cannot use up the time reserved for later items.
+            spent = max(0, (at - datetime.fromisoformat(item_started)).total_seconds()) if item_started else 0
+            remaining = max(0, average * (state["total"] - state["done"]) - min(average, spent))
+        state.update(averageSeconds=average, remainingSeconds=remaining, elapsedSeconds=elapsed,
+                     modelAverageSeconds=model / state["done"] if state["done"] else None)
     state.update(enabled=bool(state["enabled"]), naver=settings(db)[2], limit=LIMIT, model=ai.MODEL)
     return state
 
@@ -294,11 +314,11 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
     start = now()
     token = uuid.uuid4().hex
     with db.connect() as conn:
-        acquired = conn.execute("""UPDATE agent_state SET token=?,lease=?,started=?,stopping=0,
-            total=0,done=0,current='',message='',revision=revision+1
+        acquired = conn.execute("""UPDATE agent_state SET token=?,lease=?,started=?,finished='',stopping=0,
+            mode=?,processed_seconds=0,model_seconds=0,item_started='',total=0,done=0,current='',message='',revision=revision+1
             WHERE id=1 AND lease<=? AND (enabled=1 OR ?=0)""",
             (token, (start+timedelta(seconds=max(90,budget+90))).isoformat(),
-             start.isoformat(timespec="seconds"), start.isoformat(), int(scheduled))).rowcount
+             start.isoformat(timespec="milliseconds"), mode, start.isoformat(), int(scheduled))).rowcount
     if not acquired:
         if scheduled:
             return False
@@ -322,20 +342,25 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
                 # Renew a short lease per item. A long manual run survives page reloads,
                 # and a crashed server cannot lock out the next scheduled task for hours.
                 with db.connect() as conn:
-                    lease = (now()+timedelta(seconds=270)).isoformat()
-                    if not conn.execute("""UPDATE agent_state SET current=?,lease=?,revision=revision+1
-                        WHERE token=? AND stopping=0""", (event["host"][:56], lease, token)).rowcount:
+                    at = now()
+                    started = time.monotonic()
+                    lease = (at+timedelta(seconds=270)).isoformat()
+                    if not conn.execute("""UPDATE agent_state SET current=?,lease=?,item_started=?,revision=revision+1
+                        WHERE token=? AND stopping=0""", (event["host"][:56], lease, at.isoformat(), token)).rowcount:
                         message = "사용자가 분석을 중지했습니다."
                         break
                 current = db.events(event["id"])
                 if not current or not eligible(current[0]) or fingerprint(current[0]) != fingerprint(event):
                     skipped += 1
                     with db.connect() as conn:
-                        conn.execute("UPDATE agent_state SET total=total-1 WHERE token=?", (token,))
+                        conn.execute("""UPDATE agent_state SET total=total-1,current='',item_started='',
+                            revision=revision+1 WHERE token=?""", (token,))
                     continue
                 event = current[0]
                 timeout = 50 if deadline is None else min(50, max(2, int(deadline-time.monotonic())))
                 result = analyze(event, config, online, timeout, details=details, directory=directory)
+                # Timing belongs to this batch, never to a saved event or its next analysis.
+                model_seconds = result.pop("model_seconds")
                 with db.connect() as conn:
                     conn.execute("BEGIN IMMEDIATE")
                     if not conn.execute("SELECT 1 FROM agent_state WHERE token=? AND stopping=0", (token,)).fetchone():
@@ -344,11 +369,14 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
                     rows = db.events(event["id"], connection=conn)
                     if not rows or not eligible(rows[0]) or fingerprint(rows[0]) != fingerprint(event):
                         skipped += 1
-                        conn.execute("UPDATE agent_state SET total=total-1 WHERE token=?", (token,))
+                        conn.execute("""UPDATE agent_state SET total=total-1,current='',item_started='',
+                            revision=revision+1 WHERE token=?""", (token,))
                         continue
                     conn.execute("INSERT OR REPLACE INTO agent_results VALUES(?,?,?)",
                                  (event["id"], fingerprint(event), json.dumps(result, ensure_ascii=False)))
-                    conn.execute("UPDATE agent_state SET done=done+1,revision=revision+1 WHERE token=?", (token,))
+                    conn.execute("""UPDATE agent_state SET done=done+1,current='',item_started='',
+                        processed_seconds=processed_seconds+?,model_seconds=model_seconds+?,
+                        revision=revision+1 WHERE token=?""", (time.monotonic() - started, model_seconds, token))
                 message = "분석 완료" if online else "Ollama 연결 대기 · 원문 단서만 정리했습니다."
                 if result["search"] == "error":
                     config = (None, {}, "error")
@@ -371,9 +399,9 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
                 raise
         finally:
             with db.connect() as conn:
-                conn.execute("""UPDATE agent_state SET token='',lease='',current='',stopping=0,
+                conn.execute("""UPDATE agent_state SET token='',lease='',current='',item_started='',stopping=0,
                     finished=?,message=?,revision=revision+1 WHERE token=?""",
-                    (now().isoformat(timespec="seconds"), message, token))
+                    (now().isoformat(timespec="milliseconds"), message, token))
     if background:
         threading.Thread(target=worker, daemon=True, name="lucky-agent").start()
     else:

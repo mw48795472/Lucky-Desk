@@ -795,7 +795,11 @@ async function start() {
   });
   setInterval(()=>checkUpdates().catch(error),30000);
   document.addEventListener('visibilitychange',()=>checkUpdates().catch(error));
-  setInterval(()=>pollAgent().catch(error),2500);
+  let agentTick=0;
+  setInterval(()=>{
+    agentTick=(agentTick+1)%3;
+    if(!agentTick||(data.agent.running&&data.agent.mode==='links'))pollAgent().catch(error);
+  },1000);
   if(pendingClip)await saveCapture();
   if(data.feeds.some(f=>!data.socialFeeds.includes(f.source)&&(!f.attempted||Date.now()-Date.parse(f.attempted)>=3600000)))await refresh(true);
 }

@@ -1,4 +1,5 @@
 """Participation and batch tests. Network calls and model responses are simulated."""
+from datetime import timedelta
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -223,6 +224,101 @@ class BulkTests(unittest.TestCase):
         for args in (dict(key=self.key, mode="all"), dict(mode="unsupported"), dict(mode="all", scheduled=True)):
             with self.assertRaises(ValueError):
                 agent.run(self.db, **args)
+
+    def test_link_timing_tracks_committed_results_and_survives_reload(self):
+        start = collect.now().replace(microsecond=0)
+        seconds = 0
+
+        def assess(*args, **kwargs):
+            nonlocal seconds
+            seconds += 2
+            state = agent.status(Desk(self.db.path))
+            self.assertEqual(state["mode"], "links")
+            self.assertNotIn("token", state)
+            self.assertNotIn("item_started", state)
+            if state["done"] == 0:
+                self.assertEqual(state["elapsedSeconds"], 2)
+                self.assertIsNone(state["averageSeconds"])
+                self.assertIsNone(state["remainingSeconds"])
+                seconds += 2
+            elif state["done"] == 1:
+                self.assertEqual(state["averageSeconds"], 4)
+                self.assertEqual(state["remainingSeconds"], 30)
+                seconds += 4
+                self.assertEqual(agent.status(self.db)["remainingSeconds"], 28)
+            elif state["done"] == 2:
+                self.assertEqual(state["averageSeconds"], 5)
+                self.assertEqual(state["remainingSeconds"], 33)
+            elif state["done"] == 8:
+                seconds += 6
+                self.assertEqual(agent.status(self.db)["remainingSeconds"], 0)
+            return 0, ["설문"], []
+
+        self.assess.side_effect = assess
+        with patch("event_agent.now", side_effect=lambda: start + timedelta(seconds=seconds)), \
+                patch("event_agent.time") as clock:
+            clock.monotonic.side_effect = lambda: seconds
+            agent.run(self.db, mode="links")
+        state = agent.status(self.db)
+        self.assertFalse(state["running"])
+        self.assertIsNone(state["remainingSeconds"])
+        self.assertEqual(state["elapsedSeconds"], 30)
+        self.assertAlmostEqual(state["averageSeconds"], 30/9)
+        self.assertEqual(state["modelAverageSeconds"], state["averageSeconds"])
+        self.assertNotIn("model_seconds", self.db.events()[0]["analysis"])
+        agent.run(self.db, mode="links")  # All addresses are now known.
+        empty = agent.status(self.db)
+        self.assertEqual(empty["total"], 0)
+        self.assertIsNone(empty["averageSeconds"])
+        self.assertIsNone(empty["remainingSeconds"])
+        agent.run(self.db, mode="pending")
+        self.assertNotIn("averageSeconds", agent.status(self.db))
+
+    def test_link_timing_splits_lookup_and_model_wait_including_timeouts(self):
+        seconds = 0
+
+        def lookup(event):
+            nonlocal seconds
+            seconds += 3
+
+        def assess(*args, **kwargs):
+            nonlocal seconds
+            seconds += 5
+            raise TimeoutError()
+
+        self.assess.side_effect = assess
+        with patch("entry_directory.Directory.find", side_effect=lookup), patch("event_agent.time") as clock:
+            clock.monotonic.side_effect = lambda: seconds
+            agent.run(self.db, mode="links")
+            state = agent.status(self.db)
+            self.assertEqual((state["averageSeconds"], state["modelAverageSeconds"]), (8, 5))
+            self.model.return_value = False
+            agent.run(self.db, mode="links")
+            state = agent.status(self.db)
+            self.assertEqual((state["averageSeconds"], state["modelAverageSeconds"]), (3, 0))
+
+    def test_link_timing_excludes_changed_and_stopped_items(self):
+        seconds = 0
+
+        def assess(event, *args, **kwargs):
+            nonlocal seconds
+            seconds += 3 if self.assess.call_count == 1 else 20
+            if self.assess.call_count == 2:
+                self.db.mark(dict(id=event["id"], state="entered"))
+            elif self.assess.call_count == 3:
+                agent.control(self.db, {"action": "stop"})
+                self.assertIsNone(agent.status(self.db)["remainingSeconds"])
+            return 0, ["설문"], []
+
+        self.assess.side_effect = assess
+        with patch("event_agent.time") as clock:
+            clock.monotonic.side_effect = lambda: seconds
+            agent.run(self.db, mode="links")
+        state = agent.status(self.db)
+        self.assertEqual((state["done"], state["total"]), (1, 8))
+        self.assertFalse(state["running"])
+        self.assertEqual(state["averageSeconds"], 3)
+        self.assertIsNone(state["remainingSeconds"])
 
     def test_successful_recheck_rejects_stale_agent_link_but_timeout_keeps_it(self):
         item = dict(EVENT, key="recheck")

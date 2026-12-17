@@ -116,6 +116,11 @@ class Desk:
             for name in ("pages", "updated"):
                 if name not in columns:
                     db.execute(f"ALTER TABLE feeds ADD COLUMN {name} INTEGER DEFAULT 0")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(agent_state)")}
+            for name, spec in (("mode", "TEXT DEFAULT ''"), ("item_started", "TEXT DEFAULT ''"),
+                               ("processed_seconds", "REAL DEFAULT 0"), ("model_seconds", "REAL DEFAULT 0")):
+                if name not in columns:
+                    db.execute(f"ALTER TABLE agent_state ADD COLUMN {name} {spec}")
 
     @contextmanager
     def connect(self):
