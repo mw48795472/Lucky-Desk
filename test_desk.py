@@ -82,6 +82,13 @@ class TestDesk(unittest.TestCase):
         self.assertNotIn("directUrl", sync(official + '<a href="https://example.org/other">응모하기</a>', "설문 제출"))
         form = "https://form.naver.com/response/abcd1234"
         response = f'<a href="{form}">네이버폼 바로가기</a>'
+        for control in (f'<a href="{form}">공식 페이지에서 참가 <span>↗</span></a>',
+                        f'<button data-go="{form}">공식페이지에서 참가하기</button>',
+                        f'<a href="https://freeticket.co.kr/go/1" data-href="{form}">공식 페이지에서 참가</a>',
+                        f'<a href="#" data-url="{form}" aria-label="공식 페이지에서 참여"></a>'):
+            with patch("destinations.CHECKED", {(sync("", "설문 제출")["id"], "2026-12-16"): "https://example.org/old"}):
+                item = sync(control, "설문 제출")
+                self.assertEqual((item["directKind"], item["directUrl"]), ("listing", form))
         self.assertEqual(sync(official + response, "인스타그램 댓글 작성 후 네이버폼 인증")["directUrl"], form)
         self.assertNotIn("directUrl", sync(response + response.replace("abcd", "efgh"), "네이버폼 인증"))
         self.assertNotIn("directUrl", sync(official.replace("href", 'data-go-for="announce" href')))
@@ -169,7 +176,7 @@ class TestDesk(unittest.TestCase):
                 patch("collect.now", return_value=STAMP):
             items = download(HOUSE)
         self.time.return_value += timedelta(hours=1)
-        with patch("desk.download", side_effect=lambda source: items if source == HOUSE else []):
+        with patch("desk.download", side_effect=lambda source, **kwargs: items if source == HOUSE else []):
             result = self.db.refresh(scheduled=True)
         self.assertEqual(result["partial"], [HOUSE])
         self.assertEqual((result["updated"][HOUSE], result["changes"][HOUSE]), (1, 0))

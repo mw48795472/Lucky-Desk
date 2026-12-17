@@ -4,8 +4,11 @@ from html import escape
 from http.client import HTTPException, HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
+import subprocess
 import threading
+import time
 import webbrowser
 from urllib.parse import urlsplit
 
@@ -207,9 +210,32 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({"error": "처리하지 못했습니다. 잠시 후 다시 시도하세요."}, 500)
 
 
+def connect_desktop():
+    """Reuse the local API, starting the installed Windows desktop app only if absent."""
+    try:
+        rag.ollama("/api/tags")
+    except (OSError, HTTPException, ValueError):
+        root = os.getenv("LOCALAPPDATA")
+        exe = Path(root, "Programs", "Ollama", "ollama app.exe") if root else None
+        if not exe or not exe.is_absolute() or not exe.is_file():
+            print("Ollama Desktop을 실행한 후 링크 찾기에서 연결을 다시 확인하세요.", flush=True)
+            return
+        subprocess.Popen([str(exe)], cwd=exe.parent)
+        for _ in range(15):
+            time.sleep(1)
+            try:
+                rag.ollama("/api/tags")
+                break
+            except (OSError, HTTPException, ValueError):
+                continue
+    if not rag.ready():
+        print(f"로컬 모델을 확인하세요. ollama pull {rag.MODEL}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--open", action="store_true", help="Open the dashboard in the browser")
+    parser.add_argument("--ollama", action="store_true", help="Connect to Ollama Desktop and open link discovery")
     parser.add_argument("--stop", action="store_true", help="Stop the running LuckyDesk server")
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
@@ -233,6 +259,9 @@ def main():
         finally:
             conn.close()
         return
+    if args.ollama:
+        connect_desktop()
+        url += "#agent/web"
     try:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError:
@@ -245,7 +274,9 @@ def main():
             raise SystemExit("Port is in use. Try python server.py --open --port 8766") from None
         finally:
             conn.close()
-        if args.open:
+        if args.ollama:
+            webbrowser.open_new_tab(url)
+        elif args.open:
             webbrowser.open(url)
         return
     server.db = Desk()
@@ -254,7 +285,9 @@ def main():
         control.write_text(server.login.stop_key, encoding="ascii")
     server.answers = rag.LocalAnswers()
     print("LuckyDesk  " + url + "   |   Ctrl+C to stop", flush=True)
-    if args.open:
+    if args.ollama:
+        webbrowser.open_new_tab(url)
+    elif args.open:
         webbrowser.open(url)
     try:
         server.serve_forever()
