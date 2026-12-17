@@ -1,4 +1,8 @@
-# Lucky Desk banner
+# Luck Bunny artwork
+
+## 앱 아이콘
+
+네잎클로버를 앞발로 안은 흰 토끼를 이미지 생성 도구로 만들었습니다. 앱과 웹 상단, 홈 화면에는 투명 배경의 [PNG](static/luck-bunny.png)를 사용합니다. 탭에 표시할 [SVG](static/icon.svg)는 작은 크기에서도 얼굴과 클로버를 알아보기 쉽게 단순화했습니다. Chrome·Edge 확장 프로그램은 `extension/bunny-*.png`에서 16, 32, 48, 128픽셀 이미지를 사용합니다.
 
 ## 우사기 배너
 

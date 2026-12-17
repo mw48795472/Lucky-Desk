@@ -1,4 +1,4 @@
-"""Bounded, read-only analysis for Lucky Desk. No submission tools or navigation."""
+"""Bounded, read-only analysis for Luck Bunny. No submission tools or navigation."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import datetime, timedelta

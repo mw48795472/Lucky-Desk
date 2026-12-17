@@ -20,7 +20,7 @@ header{background:white;border-bottom:1px solid var(--line)}
 .head,.actions,nav,.titlebar,.titles,.toolbar,.controls,.tabs,.sources,.heading,.bottom,.examples,.feed,.calHead{display:flex;align-items:center}
 .head{height:74px;gap:clamp(26px,5vw,78px)}
 .brand{font:bold 24px Arial,sans-serif;letter-spacing:-1.15px;color:#12291f;gap:8px}
-.brand img{width:35px;height:35px}
+.brand img{width:42px;height:42px}
 nav{align-self:stretch;gap:clamp(18px,2.55vw,38px)}
 nav button{position:relative;color:#626d67;font-weight:500;font-size:15px;height:100%}
 nav button.active{color:var(--green);font-weight:700}
@@ -341,7 +341,7 @@ html[data-ticket-forward="ready"] .ticketForward{display:grid}
  .wrap{width:calc(100% - 32px)}
  header .head{height:auto;display:grid;grid-template-columns:1fr auto;gap:0;padding-top:12px}
  .actions{grid-area:1/2}.actions .primary{height:35px;font-size:13px;padding:0 10px}
- .brand{justify-self:start;font-size:21px;gap:6px}.brand img{width:30px;height:30px}
+ .brand{justify-self:start;font-size:21px;gap:6px}.brand img{width:34px;height:34px}
  nav{grid-column:1/-1;height:48px;justify-content:space-between;gap:4px;margin-top:6px}
  nav button{font-size:14px;padding:0 5px}
  #hero{margin:16px 0 12px;padding:21px 18px 16px;border-radius:17px}
@@ -422,7 +422,7 @@ html[data-ticket-forward="ready"] .ticketForward{display:grid}
 }
 @media(max-width:390px){
  .actions{gap:1px}.actions .primary{padding:0 8px}
- .brand{font-size:18px;gap:4px}.brand img{width:26px;height:26px}
+ .brand{font-size:18px;gap:4px}.brand img{width:29px;height:29px}
  h1{font-size:18px}.bunny{width:39%}.statText small{display:none}
  .controls .keyword{padding:0 5px;gap:3px}
  .tabs button{padding:4px 7px;font-size:11px}

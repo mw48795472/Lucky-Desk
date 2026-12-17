@@ -1,14 +1,14 @@
-# Ollama Desktop과 Lucky Desk MCP 웹 탐색
+# Ollama Desktop과 Luck Bunny MCP 웹 탐색
 
 ## 새 작업 시작
 
 1. Windows에서 [Ollama](https://ollama.com/download/windows)를 설치한 뒤 터미널에서 `ollama pull qwen3:4b`를 한 번 실행합니다. 로컬 모델 다운로드에는 저장 공간이 필요합니다.
 2. [START_OLLAMA.cmd](START_OLLAMA.cmd)를 두 번 클릭합니다. 로컬 API가 응답하지 않으면 기본 설치 경로의 `ollama app.exe`를 시작합니다. 다른 경로에 설치했다면 Ollama Desktop을 먼저 켜세요.
-3. [AI 에이전트 → 링크 찾기](http://127.0.0.1:8765/#agent/web)가 새 탭에서 열립니다. 기존 Lucky Desk 서버와 응모 기록은 그대로 사용합니다. 앱을 업데이트한 직후에는 [STOP.cmd](STOP.cmd)로 이전 서버를 한 번 종료하고 다시 시작하세요.
+3. [AI 에이전트 → 링크 찾기](http://127.0.0.1:8765/#agent/web)가 새 탭에서 열립니다. 기존 Luck Bunny 서버와 응모 기록은 그대로 사용합니다. 앱을 업데이트한 직후에는 [STOP.cmd](STOP.cmd)로 이전 서버를 한 번 종료하고 다시 시작하세요.
 4. 공지 한 건의 **MCP 웹 탐색**을 먼저 실행하세요. 출처와 참여 조건이 확인된 경우 **응모 바로가기**에 표시됩니다. **검색 후보**는 직접 확인한 뒤 **이 링크 사용 → 바로가기 저장**을 누르세요.
 5. **MCP 웹 일괄 탐색**은 화면 검색어와 관계없이 마감일이 있고 바로가기가 없는 진행 중 프리티켓·이벤트하우스 공지를 처리합니다. 평균과 예상 남은 시간은 첫 건 이후 표시됩니다. **분석 중지**를 누르면 현재 건을 저장하지 않고 이전 건을 유지합니다.
 
-Ollama Desktop의 로컬 API(`127.0.0.1:11434`)로 모델을 호출합니다. 작업 화면은 Lucky Desk에 열리며 Ollama Desktop의 기본 채팅 설정이나 대화 기록은 변경하지 않습니다. 한 공지마다 새 MCP 프로세스와 독립된 모델 요청을 사용합니다. 동시에 실행할 수 있는 일괄 작업은 하나입니다.
+Ollama Desktop의 로컬 API(`127.0.0.1:11434`)로 모델을 호출합니다. 작업 화면은 Luck Bunny에 열리며 Ollama Desktop의 기본 채팅 설정이나 대화 기록은 변경하지 않습니다. 한 공지마다 새 MCP 프로세스와 독립된 모델 요청을 사용합니다. 동시에 실행할 수 있는 일괄 작업은 하나입니다.
 
 ## 서버와 비용
 
@@ -19,9 +19,9 @@ Ollama Desktop의 로컬 API(`127.0.0.1:11434`)로 모델을 호출합니다. �
 | [Ollama Web Search](https://docs.ollama.com/capabilities/web-search) | 선택 | [API 키](https://ollama.com/settings/keys)와 계정별 사용 한도가 적용됩니다. 대량 사용 전에 [요금제](https://ollama.com/pricing)를 확인하세요. |
 | [NAVER API HUB](https://www.ncloud.com/product/applicationService/naverApiHub) | 선택 | 기존 네이버 검색 설정을 재사용합니다. 신청한 상품의 한도와 과금 조건을 확인하세요. |
 
-MCP 웹 탐색은 **Lucky Desk 전용 Ollama 검색 키 → 유효한 네이버 설정 → DuckDuckGo** 순서로 한 서비스만 선택합니다. 네이버 설정이 있으면 웹문서 검색을 사용합니다. 검색이 차단되거나 통신에 실패하면 다른 유료 서비스로 자동 전환하지 않고 해당 건 처리 후 일괄 탐색을 멈춥니다.
+MCP 웹 탐색은 **Luck Bunny 전용 Ollama 검색 키 → 유효한 네이버 설정 → DuckDuckGo** 순서로 한 서비스만 선택합니다. 네이버 설정이 있으면 웹문서 검색을 사용합니다. 검색이 차단되거나 통신에 실패하면 다른 유료 서비스로 자동 전환하지 않고 해당 건 처리 후 일괄 탐색을 멈춥니다.
 
-- Ollama 검색을 선택하려면 Windows 사용자 환경 변수 `LUCKY_OLLAMA_API_KEY`에 키를 설정하고 Lucky Desk 서버를 다시 시작합니다. 기존 `OLLAMA_API_KEY`는 자동으로 사용하지 않습니다.
+- Ollama 검색을 선택하려면 Windows 사용자 환경 변수 `LUCKY_OLLAMA_API_KEY`에 키를 설정하고 Luck Bunny 서버를 다시 시작합니다. 기존 `OLLAMA_API_KEY`는 자동으로 사용하지 않습니다.
 - 네이버는 [README의 네이버 검색 연동](README.md#네이버-검색-연동-선택)을 따르세요. 키를 코드, 채팅, 저장소에 넣지 마세요.
 - 검색 서비스에는 공지의 주최사, 행사 단어, 월, 검색 유형 또는 채널이 전달됩니다. 키는 해당 제공자의 API에만 사용합니다. 계정 로그인 정보, 메모, 직접 등록한 공지는 검색·모델 입력에서 제외합니다.
 
@@ -35,7 +35,7 @@ MCP 웹 탐색은 **Lucky Desk 전용 Ollama 검색 키 → 유효한 네이버 
 
 ## 다른 MCP 클라이언트에서 사용
 
-Lucky Desk는 로컬 표준 입출력(stdio)으로 [mcp_server.py](mcp_server.py)를 실행합니다. 별도 수신 포트를 열지 않습니다. stdio를 지원하는 클라이언트에서는 아래 예시의 Python과 저장소 경로를 실제 설치 경로로 바꾸세요.
+Luck Bunny는 로컬 표준 입출력(stdio)으로 [mcp_server.py](mcp_server.py)를 실행합니다. 별도 수신 포트를 열지 않습니다. stdio를 지원하는 클라이언트에서는 아래 예시의 Python과 저장소 경로를 실제 설치 경로로 바꾸세요.
 
 ```json
 {
@@ -52,4 +52,4 @@ Lucky Desk는 로컬 표준 입출력(stdio)으로 [mcp_server.py](mcp_server.py
 2. `web_search`에 조회한 `event_id`와 `focus`를 전달합니다. 검색 목적은 `campaign`, `form`, `post` 중 하나입니다. 공개 버튼으로 확인되면 결과의 `direct`를 사용합니다.
 3. 같은 세션에서 `follow_link`에 `{"ref":1}`처럼 결과 번호를 전달합니다. `source`가 참이면 0번으로 원문 경로를 확인할 수 있습니다. 번호는 한 번만 사용하며 새 검색이 시작되면 초기화됩니다.
 
-외부 MCP 클라이언트는 공개 공지 조회와 후보 탐색만 가능합니다. Lucky Desk의 내장 에이전트가 검증과 결과 저장을 담당합니다. 외부 클라이언트를 연결할 때는 해당 클라이언트의 모델과 데이터 전송 설정도 확인하세요.
+외부 MCP 클라이언트는 공개 공지 조회와 후보 탐색만 가능합니다. Luck Bunny의 내장 에이전트가 검증과 결과 저장을 담당합니다. 외부 클라이언트를 연결할 때는 해당 클라이언트의 모델과 데이터 전송 설정도 확인하세요.

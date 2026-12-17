@@ -187,6 +187,11 @@ function sites() {
     <button class="outline" data-action="create">${icon('plus')}이벤트 추가</button>
   </div>`,'wide greenDialog');
 }
+let predictDraw=()=>null;
+function estimateMini(e){
+  const info=predictDraw(e);
+  return info?`<span class="estimateMini ${info.probability===null?'unknown':''}">${WinInsights.estimateLabel(info)}</span>`:'';
+}
 function row(e) {
   const duplicate=group(e).some(other=>other.state!=='open');
   const entered=e.state!=='open';
@@ -195,7 +200,7 @@ function row(e) {
     ${bookmark(e)}
     <button class="event" data-id="${e.id}" data-action="detail">${art(e)}
       <span class="desc"><strong>${e.unread?'<b class="fresh">신규</b>':''}${esc(e.title)}</strong>
-        <small class="byline"><span class="organizer">${esc(e.host)}</span>${e.host===e.source?'':'<span class="sourceName"><em>·</em>'+esc(e.source)+'</span>'}${duplicate?' <b class="alert">유사 응모</b>':''}</small>
+        <small class="byline"><span class="organizer">${esc(e.host)}</span>${e.host===e.source?'':'<span class="sourceName"><em>·</em>'+esc(e.source)+'</span>'}${duplicate?' <b class="alert">유사 응모</b>':''} ${estimateMini(e)}</small>
       </span></button>
     <div class="type"><span class="tag m${data.methods.indexOf(e.method)}">${esc(e.method)}</span></div>
     <div class="people">${e.winners?e.winners.toLocaleString()+'명':'미정'}</div>
@@ -258,6 +263,10 @@ function filtered() {
   }
   if(ui.sort==='newest') rows.sort((a,b)=>b.created.localeCompare(a.created));
   if(ui.sort==='most') rows.sort((a,b)=>b.winners-a.winners);
+  if(ui.sort==='estimate'){
+    const scores=new Map(rows.map(e=>[e,predictDraw(e)?.probability??-1]));
+    rows.sort((a,b)=>scores.get(b)-scores.get(a)||when(a).localeCompare(when(b)));
+  }
   if(ui.sort==='applied') rows.sort((a,b)=>b.applied.localeCompare(a.applied));
   if(ui.sort==='result') rows.sort((a,b)=>(a.announcement||'9999').localeCompare(b.announcement||'9999'));
   return rows;
@@ -283,6 +292,7 @@ function list() {
     return `<button data-tab="${key}" aria-pressed="${key===ui.tab}">${label}${count}</button>`;
   }).join('');
   const sorts=[['end','마감 임박순'],['newest','최신 등록순'],['most','당첨 인원순'],['result','발표일순']];
+  sorts.push(['estimate','내 예상 확률순']);
   if(mine) sorts.unshift(['applied','응모 최신순']);
   if(ui.query) sorts.unshift(['rank','관련도순']);
   $('#sort').innerHTML=opts(sorts,ui.sort);
@@ -472,6 +482,7 @@ function go(view='home',tab='',query=null,mineStatus='') {
 }
 async function load() {
   data=await api('data');
+  predictDraw=WinInsights.estimates(data.events,data.today);
   render();
 }
 async function refresh(auto=false) {
@@ -542,6 +553,7 @@ function details(e) {
     </div>
     ${entryPanel(e)}
     <button type="button" class="drawShortcut" data-action="draw" data-id="${e.id}">${icon('chart')} 당첨 확률 계산${e.applicants?' · '+WinInsights.percent(WinInsights.chance(e)):''}</button>
+    ${WinInsights.explanation(predictDraw(e))}
     ${e.analysis?agentSummary(e):''}
     ${similar.length?`<section class="notice">주최사와 마감일, 인원이 같은 공지가 있습니다. 중복 응모 여부를 확인하세요.
     ${similar.map(s=>`<button data-action="detail" data-id="${s.id}">${esc(s.title)} · ${labels[s.state]} ${icon('right',14)}</button>`).join('')}</section>`:''}
@@ -591,7 +603,7 @@ async function settings() {
 }
 function exportData(){
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-  const a=document.createElement('a');a.href=url;a.download='LuckyDesk-'+data.today+'.json';a.click();
+  const a=document.createElement('a');a.href=url;a.download='LuckBunny-'+data.today+'.json';a.click();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 

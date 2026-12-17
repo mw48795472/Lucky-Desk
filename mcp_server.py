@@ -1,4 +1,4 @@
-"""Lucky Desk MCP server over stdio. One active public event per session."""
+"""Luck Bunny MCP server over stdio. One active public event per session."""
 import argparse
 from contextlib import closing
 import json

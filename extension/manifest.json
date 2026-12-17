@@ -1,11 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "Lucky Desk에 저장",
-  "version": "1.1.0",
-  "description": "선택한 SNS 게시물을 Lucky Desk에 저장하고 직접 선택한 프리티켓 행사 한 건의 공식 페이지를 엽니다.",
+  "name": "Luck Bunny에 저장",
+  "version": "1.2.0",
+  "description": "선택한 SNS 게시물을 Luck Bunny에 저장하고 직접 선택한 프리티켓 행사 한 건의 공식 페이지를 엽니다.",
   "permissions": ["activeTab", "contextMenus", "storage"],
   "background": {"service_worker": "background.js"},
-  "action": {"default_title": "Lucky Desk에 이 게시물 저장"},
+  "icons": {"16": "bunny-16.png", "32": "bunny-32.png", "48": "bunny-48.png", "128": "bunny-128.png"},
+  "action": {
+    "default_title": "Luck Bunny에 이 게시물 저장",
+    "default_icon": {"16": "bunny-16.png", "32": "bunny-32.png", "48": "bunny-48.png", "128": "bunny-128.png"}
+  },
   "content_scripts": [{
     "matches": ["http://127.0.0.1/*"],
     "js": ["bridge.js"],

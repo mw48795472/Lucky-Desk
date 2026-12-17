@@ -45,6 +45,23 @@ class WebTests(unittest.TestCase):
         finally:
             connection.close()
 
+    def test_bunny_icons_load_before_sign_in(self):
+        self.server.login = configured({"login": dict(provider="naver", enabled=True, client_id="app",
+                                                       client_secret="secret", owner_id="abc")}, self.server.server_port)
+        for route, mime, marker in (("/", "text/html", b"Luck Bunny"),
+                                    ("/luck-bunny.png", "image/png", b"\x89PNG"),
+                                    ("/icon.svg", "image/svg+xml", b"Luck Bunny")):
+            with self.subTest(route=route):
+                connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+                try:
+                    connection.request("GET", route, headers={"Host": urlsplit(self.server.login.origin).netloc})
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.headers.get_content_type(), mime)
+                    self.assertIn(marker, response.read())
+                finally:
+                    connection.close()
+
     def test_private_records_and_origin(self):
         self.call("mark", {"id": self.key, "state": "entered", "memo": "개인용 메모"})
         self.assertEqual(self.call("search", {"question": "응모한 설문"})["ids"], [self.key])

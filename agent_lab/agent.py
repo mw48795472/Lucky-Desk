@@ -1,4 +1,4 @@
-"""Lucky Desk teaching agent. Real data is preview-only. Only a local fake can accept an entry."""
+"""Luck Bunny teaching agent. Real data is preview-only. Only a local fake can accept an entry."""
 import argparse
 from datetime import date, datetime, timedelta, timezone
 import http.client
@@ -130,7 +130,7 @@ class PracticeDesk:
         if not claim.rowcount:
             return "DUPLICATE"
         self.calls += 1
-        # Local fake receipt, never a real submission or a Lucky Desk entry record.
+        # Local fake receipt, never a real submission or a Luck Bunny entry record.
         receipt = "" if timeout else "LAB-0001"
         state = "SIMULATED" if receipt == "LAB-0001" else "UNKNOWN"
         self.db.execute("UPDATE jobs SET state=?, receipt=? WHERE key=?", (state, receipt, key))
@@ -138,7 +138,7 @@ class PracticeDesk:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Lucky Desk 실습 · 실제 공지는 읽기 전용")
+    parser = argparse.ArgumentParser(description="Luck Bunny 실습 · 실제 공지는 읽기 전용")
     parser.add_argument("mode", choices=("demo", "list", "preview", "fresh"))
     parser.add_argument("--host", default="", help="주최사에 포함된 단어")
     parser.add_argument("--model", default=MODEL)
