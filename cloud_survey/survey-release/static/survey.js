@@ -1,0 +1,430 @@
+'use strict';
+// Survey documents have a separate revision. They never change the entry state.
+const SurveyDraft=(()=>{
+  const google=/^https:\/\/docs\.google\.com\/forms\/d\/(?:e\/)?[\w-]{12,180}\/viewform$/;
+  const naver=/^https:\/\/form\.naver\.com\/response\/[\w-]{5,100}$/;
+  const short=/^https:\/\/(?:forms\.gle|naver\.me)\/[\w-]{5,100}$/;
+  const canonical=url=>google.test(url)||naver.test(url);
+  const sensitive=/개인정보|성명|이름|연락처|전화번호|휴대폰|핸드폰|생년월일|주민등록|이메일|배송지|동의|비밀번호|계좌번호|password|fullname|consent|e-?mail|@|https?:\/\/|(?:\d[()+.-]*){8,}/i;
+  const privateText=text=>sensitive.test(text.replace(/\s+/g,''));
+
+  // Keep only the provider and public form path. Never forward a prefilled query.
+  function cleanLink(raw){
+    const path=raw.trim().split(/[?#]/)[0].replace(/\/$/,'').replace(/\/forms\/u\/\d+\//,'/forms/');
+    return canonical(path)||short.test(path)?path:'';
+  }
+  function links(e){
+    const parts=[e.directUrl,e.url,e.steps,e.details,e.description,e.title,...(e.relatedLinks||[]).flat()];
+    const urls=parts.flatMap(part=>String(part||'').match(/https:\/\/[^\s<>"'()[\]{}，。]+/gi)||[]);
+    return [...new Set(urls.map(raw=>cleanLink(raw.replace(/[.,;!]+$/,''))).filter(Boolean))];
+  }
+  function contextFor(e,title){
+    return [...new Set([title,e.title,e.host].filter(s=>s&&!privateText(s)))].join(' · ').slice(0,350);
+  }
+  function panel(){
+    return `<details class="surveyDraft"><summary>`+icon('sparkles',18)+`설문 답변 · AI 초안</summary>
+      <div class="sd-body"></div></details>`;
+  }
+
+  function pending(){
+    return document.querySelector('#modal[open] .surveyDraft[data-unsaved]');
+  }
+  function mayLeave(){
+    return !pending()||confirm('저장하지 않은 설문 답변이 사라집니다. 이 화면을 나갈까요?');
+  }
+  window.addEventListener('beforeunload',ev=>{
+    if(pending()){ev.preventDefault();ev.returnValue=true;}
+  });
+  function bind(event){
+    const root=modal.querySelector('.surveyDraft');
+    let started=false;
+    root.addEventListener('toggle',()=>{
+      if(root.open&&!started&&modal.open&&root.isConnected){
+        started=true;
+        setup(root,event);
+      }
+    });
+  }
+
+  function setup(root,e){
+    const account=data.account;
+    const current=()=>root.isConnected&&modal.open&&account===data.account&&
+      modal.querySelector('#record')?.dataset.id===String(e.id);
+    const get=name=>root.querySelector('.sd-'+name);
+    get('body').innerHTML=`
+      <fieldset aria-label="설문 응모 준비">
+        <div class="sd-actions sd-tools">
+          <strong class="sd-count"></strong>
+          <button type="button" class="sd-reload">저장본 다시 불러오기</button>
+        </div>
+        <label>설문 링크<input class="sd-link" type="url" placeholder="구글폼 또는 네이버폼 응답 주소" autocomplete="off" spellcheck="false"></label>
+        <select aria-label="공지에서 찾은 설문 링크" class="sd-source" hidden></select>
+        <div class="sd-actions">
+          <button type="button" class="outline sd-read">문항 불러오기</button>
+          <a class="sd-open" target="_blank" rel="noopener noreferrer" hidden>원본 열기 ↗</a>
+        </div>
+        <p class="sd-notice" role="status"></p>
+        <details class="sd-list" hidden><summary></summary><ol></ol></details>
+        <div class="sd-box">
+          <label>답변할 문항<select class="sd-picker"></select></label>
+          <label>질문<textarea class="sd-question" rows="2" maxlength="600" placeholder="문항을 직접 입력해도 됩니다."></textarea></label>
+          <div class="sd-actions">
+            <button type="button" class="outline sd-add">직접 입력 추가</button>
+            <button type="button" class="sd-danger sd-remove">이 답변 삭제</button>
+          </div>
+          <label>참고할 공지 내용<textarea class="sd-context" rows="2" maxlength="350"></textarea></label>
+          <label>내 의견<textarea class="sd-notes" maxlength="500" rows="2" placeholder="예) 달력에 휴관일을 표시해 주세요."></textarea></label>
+          <label class="sd-agree"><input type="checkbox"><span>개인정보를 제외한 질문, 참고 내용, 내 의견을 Vercel AI Gateway를 통해 NVIDIA 모델에 보내는 데 동의합니다. 제공업체가 내용을 보관할 수 있어요.</span></label>
+          <button class="outline sd-write" type="button">AI 초안 작성</button>
+          <p class="sd-ai" role="status"></p>
+          <label>답변<textarea class="sd-answer" rows="4" maxlength="1000" placeholder="직접 작성하거나 AI 초안을 검토하고 수정하세요."></textarea></label>
+          <div class="sd-actions">
+            <span class="sd-length"></span>
+            <button type="button" class="outline sd-copy">답변 복사</button>
+          </div>
+        </div>
+        <p>내 계정에 설문 링크와 작성한 질문·답변만 저장합니다. 이름, 연락처, 동의 항목은 원본에서 직접 입력하세요.</p>
+        <div class="sd-actions">
+          <span class="sd-state"></span>
+          <button type="button" class="sd-danger sd-clear">전체 삭제</button>
+        </div>
+        <div class="sd-actions sd-persist">
+          <button type="button" class="outline sd-save">답변 저장</button>
+          <button type="button" class="primary sd-prepare">응모 준비하기</button>
+        </div>
+      </fieldset>
+      <p class="sd-status" role="status"></p>
+      <section class="sd-review sd-box" hidden>
+        <div class="sd-actions">
+          <strong>제출 전 답변 확인</strong>
+          <button type="button" class="sd-edit">편집으로 돌아가기</button>
+        </div>
+        <p class="sd-summary"></p><ol></ol>
+        <p class="sd-warning">입력된 구글폼을 열면 URL을 통해 Google에 답변이 전달되고 브라우저 방문 기록에 남을 수 있어요. 원본만 열어 직접 입력할 수도 있습니다.</p>
+        <div class="sd-actions">
+          <a class="primary sd-prefill" target="_blank" rel="noopener noreferrer" hidden>답변이 입력된 구글폼 열기 ↗</a>
+          <a class="outline sd-original" target="_blank" rel="noopener noreferrer" hidden>원본만 열기 ↗</a>
+        </div>
+      </section>
+      <small>자동으로 제출되지 않습니다. 원본 설문에서 직접 제출한 뒤 아래 응모 상태를 ‘응모 완료’로 변경해 기록하세요.</small>`;
+
+    const controls=root.querySelector('fieldset');
+    const link=get('link'),source=get('source'),picker=get('picker'),list=get('list');
+    const question=get('question'),context=get('context'),notes=get('notes'),answer=get('answer');
+    const agree=get('agree').querySelector('input'),review=get('review');
+    const urls=links(e);
+    if(urls.length>1){
+      source.hidden=false;
+      source.add(new Option('공지에서 찾은 설문 주소 선택',''));
+      urls.forEach((u,i)=>source.add(new Option((i+1)+'. '+u,u)));
+    }
+    let rev=null, url='', title='', rows=[], active, busy=false;
+    let saved={url:'',answers:[]};
+
+    function row(question='',answer='',field='',imported=false){
+      return {question,answer,field,imported,notes:'',context:contextFor(e,title)};
+    }
+    function snapshot(){
+      const answers=rows.filter(r=>r.answer.trim()).map(r=>({
+        question:r.question.trim(),answer:r.answer.trim(),field:r.field
+      }));
+      return {url:answers.length?url:'',answers};
+    }
+    function dirty(){
+      const doc=snapshot();
+      return doc.url!==saved.url||doc.answers.length!==saved.answers.length||
+        doc.answers.some((a,i)=>['field','answer','question'].some(k=>a[k]!==saved.answers[i][k]));
+    }
+    function notify(message='',bad=false){
+      const status=get('status');
+      status.textContent=message;
+      status.classList.toggle('sd-error',bad);
+      if(bad)status.scrollIntoView({block:'nearest'});
+    }
+    function hideReview(){
+      review.hidden=true;
+      get('prefill').removeAttribute('href');
+      review.querySelector('ol').replaceChildren();
+    }
+    function update(){
+      const count=snapshot().answers.length;
+      const changed=dirty();
+      root.toggleAttribute('data-unsaved',changed||rows.some(r=>!r.answer&&(r.notes||(!r.imported&&r.question))));
+      const switched=url&&url!==cleanLink(link.value);
+      get('count').textContent=rev===null?'저장본 확인 필요':'저장한 답변 '+saved.answers.length+'개';
+      get('state').textContent=count+'/12개 작성'+(changed?' · 저장 전':'');
+      get('save').disabled=rev===null||!changed||!!switched;
+      get('prepare').disabled=rev===null||changed||!count||!!switched;
+      get('clear').disabled=!count&&!rows.some(r=>r.notes||!r.imported&&r.question);
+      get('write').disabled=!agree.checked||!question.value.trim()||!notes.value.trim();
+      get('write').textContent=answer.value?'AI 초안 다시 작성':'AI 초안 작성';
+      get('length').textContent=Array.from(answer.value).length+' / 1,000자';
+      get('copy').disabled=!answer.value.trim();
+      get('remove').disabled=!answer.value&&!notes.value&&(active.imported||!question.value);
+      get('add').disabled=rows.filter(r=>!r.imported).length>=12;
+      get('open').hidden=!url||!!switched;
+      if(url)get('open').href=url;
+      else get('open').removeAttribute('href');
+    }
+    function describe(r,i){
+      return (i+1)+'. '+(r.answer.trim()?'✓ ':'')+(r.question||'문항 직접 입력');
+    }
+    function select(r){
+      if(!rows.length)rows.push(row());
+      active=r||rows[0];
+      picker.replaceChildren(...rows.map((r,i)=>new Option(describe(r,i),String(i))));
+      picker.selectedIndex=rows.indexOf(active);
+      question.readOnly=active.imported||!!active.field;
+      question.value=active.question;
+      context.value=active.context;
+      notes.value=active.notes;
+      answer.value=active.answer;
+      agree.checked=false;
+      get('ai').textContent='';
+      update();
+    }
+    function edit(){
+      hideReview();
+      notify();
+      Object.assign(active,{question:question.value,context:context.value,notes:notes.value,answer:answer.value});
+      picker.selectedOptions[0].textContent=describe(active,picker.selectedIndex);
+      update();
+    }
+    for(const field of [question,context,notes,answer]){
+      field.oninput=()=>{
+        if(field!==answer)agree.checked=false;
+        get('ai').textContent='';
+        edit();
+      };
+    }
+    agree.onchange=update;
+    picker.onchange=()=>select(rows[picker.selectedIndex]);
+    get('add').onclick=()=>{
+      const item=row();
+      rows.push(item);
+      select(item);
+      question.focus();
+    };
+    get('remove').onclick=()=>{
+      if(!confirm('이 문항의 답변을 삭제할까요? 저장하면 다른 기기에도 반영됩니다.'))return;
+      if(active.imported){active.answer='';active.notes='';select(active);}
+      else {rows=rows.filter(r=>r!==active);select();}
+      hideReview();
+      notify('변경 내용을 반영하려면 답변 저장을 누르세요.');
+    };
+    get('clear').onclick=()=>{
+      if(!confirm('모든 질문과 답변을 지울까요? 답변 저장을 눌러야 저장본도 삭제됩니다.'))return;
+      rows=[];url=link.value=title='';
+      list.hidden=true;get('notice').textContent='';
+      select();hideReview();
+      notify('저장본까지 지우려면 답변 저장을 누르세요.');
+    };
+
+    async function task(operation,indicator=get('status')){
+      if(busy||!current())return;
+      busy=controls.disabled=true;
+      hideReview();
+      notify();
+      indicator.classList.remove('sd-error');
+      try{await operation();}
+      catch(err){
+        if(!current())return;
+        indicator.classList.add('sd-error');
+        indicator.textContent=err.message==='Failed to fetch'?'연결을 확인하고 다시 시도하세요.':err.message;
+        if(indicator===get('status'))indicator.scrollIntoView({block:'nearest'});
+      }finally{
+        if(current()){
+          busy=controls.disabled=false;
+          update();
+        }
+      }
+    }
+    async function request(action,args={}){
+      if(!current())throw Error('계정과 이벤트를 다시 확인하세요.');
+      const result=await cloudRequest('survey',{id:e.id,action,...args});
+      if(!current())throw Error('다른 이벤트나 계정으로 이동했어요.');
+      return result;
+    }
+
+    function resetRows(doc){
+      title='';
+      url=link.value=doc.url;
+      source.value='';
+      rows=doc.answers.map(a=>row(a.question,a.answer,a.field));
+      list.hidden=true;
+      list.querySelector('ol').replaceChildren();
+      select();
+    }
+    function accept(result){
+      const doc=result.document;
+      if(!Number.isInteger(result.rev)||!Array.isArray(doc?.answers)||doc.url&&!canonical(doc.url)){
+        throw Error('저장본을 확인하지 못했어요. 다시 불러와 주세요.');
+      }
+      saved=doc;
+      rev=result.rev;
+    }
+    async function load(){
+      if((dirty()||rows.some(r=>r.notes||!r.imported&&!r.field&&r.question&&!r.answer))&&
+          !confirm('저장하지 않은 내용과 내 의견이 사라집니다. 저장본을 다시 불러올까요?'))return;
+      const notice=get('notice');
+      notice.classList.remove('sd-error');
+      notice.textContent='저장한 답변을 확인하고 있어요…';
+      accept(await request('load'));
+      resetRows(saved);
+      if(saved.answers.length){
+        notice.textContent='저장한 답변을 불러왔어요. 다른 문항을 보려면 문항 불러오기를 누르세요.';
+      }else if(urls.length){
+        link.value=urls[0];
+        await readForm();
+      }else notice.textContent='공개 구글폼·네이버폼 링크를 입력하거나 아래에 직접 질문을 적으세요.';
+    }
+
+    async function readForm(){
+      const input=cleanLink(link.value);
+      if(!input)throw Error('공개 구글폼 또는 네이버폼 응답 주소를 입력하세요. 질문을 직접 입력해도 돼요.');
+      link.value=input;
+      const notice=get('notice');
+      notice.textContent='공개 설문을 읽고 있어요…';
+      const form=await request('read',{url:input});
+      if(!canonical(form.url)||!Array.isArray(form.questions))throw Error('원본 설문에서 질문을 복사해 주세요.');
+      const replace=url&&form.url!==url;
+      if(replace&&rows.some(r=>r.answer||r.notes||!r.imported&&r.question)&&
+          !confirm('다른 설문으로 바꾸면 현재 작성 내용이 사라집니다. 답변을 저장하면 기존 저장본도 교체됩니다. 계속할까요?')){
+        link.value=url;
+        notice.textContent='기존 설문을 유지했어요.';
+        return;
+      }
+      // Merge only identical questions. Unmatched answers remain available for review.
+      const previous=replace?[]:rows.filter(r=>r.answer||r.notes||!r.imported&&r.question);
+      url=link.value=form.url;
+      title=form.title;
+      rows=[...previous];
+      const ol=list.querySelector('ol');
+      ol.replaceChildren();
+      let total=0;
+      for(const item of form.questions){
+        const li=document.createElement('li'),desc=document.createElement('small');
+        const kind=item.kind==='text'?'서술형':item.kind==='choice'?'선택형':'직접 응답';
+        li.textContent=item.title;
+        desc.textContent=[item.page+'쪽',kind,item.required?'필수':'',...item.options].filter(Boolean).join(' · ');
+        li.append(desc);
+        ol.append(li);
+        if(item.kind!=='text'||privateText(item.title))continue;
+        total++;
+        const field=google.test(url)&&/^[1-9]\d{0,9}$/.test(item.field)?item.field:'';
+        const found=rows.find(r=>r.question===item.title&&r.field===field);
+        if(found)found.imported=true;
+        else rows.push(row(item.title,'',field,true));
+      }
+      list.hidden=false;
+      list.querySelector('summary').textContent='전체 '+form.questions.length+'문항 보기 · 서술형 '+total+'개';
+      notice.textContent=title+(total?'':' · 자동으로 불러올 서술형 문항이 없습니다.');
+      select(rows.includes(active)?active:null);
+    }
+    const notice=get('notice');
+    get('reload').onclick=()=>task(load,notice);
+    get('read').onclick=()=>task(readForm,notice);
+    source.onchange=()=>{
+      if(source.value){link.value=source.value;get('read').click();}
+    };
+    link.oninput=()=>{
+      hideReview();
+      source.value='';
+      notice.textContent='문항 불러오기를 눌러야 새 주소가 적용됩니다.';
+      update();
+    };
+
+    get('write').onclick=()=>task(async()=>{
+      const input={question:question.value.trim(),context:context.value.trim(),notes:notes.value.trim()};
+      if(!agree.checked||!input.question||!input.notes)return;
+      if(Object.values(input).some(privateText))throw Error('개인정보·동의 항목이나 링크를 제외하고 다시 작성해 주세요.');
+      if(answer.value&&!confirm('현재 답변을 새 초안으로 바꿀까요? 저장한 답변은 다시 저장할 때까지 유지됩니다.'))return;
+      get('ai').textContent='내 의견을 바탕으로 초안을 작성하고 있어요…';
+      agree.checked=false;
+      const result=await request('draft',{...input,consent:true});
+      if(!result.draft||result.draft.length>1000)throw Error('초안을 완성하지 못했어요. 다시 시도하세요.');
+      answer.value=result.draft;
+      edit();
+      get('ai').textContent='초안을 검토하고 내 경험에 맞게 수정하세요.';
+    },get('ai'));
+    get('copy').onclick=async()=>{
+      try{
+        await navigator.clipboard.writeText(answer.value);
+        if(current())toast('답변을 복사했습니다.');
+      }catch{
+        if(current()){answer.focus();answer.select();notify('선택된 답변을 직접 복사하세요.');}
+      }
+    };
+
+    get('save').onclick=()=>task(async()=>{
+      const doc=snapshot();
+      if(rev===null||!dirty())return;
+      const seen=new Set();
+      for(const item of doc.answers){
+        if(!item.question)throw Error('답변을 작성한 문항에 질문을 입력하세요.');
+        if(privateText(item.question)||privateText(item.answer))throw Error('저장할 질문과 답변에서 개인정보, 동의 항목과 링크를 제외하세요.');
+        if(item.field&&(!google.test(doc.url)||!/^[1-9]\d{0,9}$/.test(item.field)))throw Error('설문 문항을 다시 불러와 주세요.');
+        const key=item.field?'id:'+item.field:'manual:'+item.question;
+        if(seen.has(key))throw Error('같은 문항이 중복됩니다. 질문을 확인하세요.');
+        seen.add(key);
+      }
+      if(doc.answers.length>12||new TextEncoder().encode(JSON.stringify(doc)).length>12288){
+        throw Error('최대 12문항, 합계 12KB까지 저장할 수 있어요. 내용을 줄여 주세요.');
+      }
+      if(!doc.answers.length&&!confirm('저장된 설문 답변을 모두 삭제할까요?'))return;
+      notify('답변을 저장하고 있어요…');
+      try{
+        accept(await request('save',{rev,document:doc}));
+      }catch(err){
+        throw Error(err.message+'\n작성 내용은 유지됩니다. 필요한 답변을 복사한 뒤 저장본을 다시 불러오세요.');
+      }
+      notify(saved.answers.length?'내 계정에 답변 '+saved.answers.length+'개를 저장했어요.':'저장된 답변을 삭제했어요.');
+    });
+
+    function verifiedPrefill(result){
+      if(result.mode!=='prefill'||!google.test(saved.url)||!result.filled)return false;
+      const linkUrl=new URL(result.url);
+      if(linkUrl.origin+linkUrl.pathname!==saved.url||linkUrl.hash||linkUrl.username||linkUrl.password)return false;
+      const params=linkUrl.searchParams;
+      if(params.get('usp')!=='pp_url'||Array.from(params).length!==result.filled+1)return false;
+      const entries=new Set();
+      for(const [key,value] of params){
+        if(key==='usp')continue;
+        if(!/^entry\.\d+$/.test(key)||!saved.answers.some(a=>'entry.'+a.field===key&&a.answer===value))return false;
+        entries.add(key);
+      }
+      return entries.size===result.filled;
+    }
+    get('prepare').onclick=()=>task(async()=>{
+      if(rev===null||dirty()||!saved.answers.length)return;
+      notify('저장한 답변과 설문을 대조하고 있어요…');
+      const result=await request('prepare',{rev});
+      const ready=verifiedPrefill(result);
+      const original=get('original'),prefill=get('prefill');
+      original.hidden=!saved.url;
+      if(saved.url)original.href=saved.url;
+      else original.removeAttribute('href');
+      get('warning').hidden=prefill.hidden=!ready;
+      if(ready)prefill.href=result.url;
+      get('summary').textContent=ready?'구글폼에 '+result.filled+'개를 미리 입력할 수 있어요.'+
+        (result.unfilled?' 나머지 '+result.unfilled+'개는 직접 입력하세요.':''):
+        '원본 설문에 직접 입력해 주세요. 위에서 문항별로 답변을 복사할 수 있어요.';
+      const ol=review.querySelector('ol');
+      for(const item of saved.answers){
+        const li=document.createElement('li'),strong=document.createElement('strong');
+        strong.textContent=item.question;
+        li.append(strong,document.createTextNode(item.answer));
+        ol.append(li);
+      }
+      notify();
+      review.hidden=false;
+      review.scrollIntoView({block:'nearest'});
+    });
+    get('edit').onclick=()=>{hideReview();answer.focus();};
+
+    modal.addEventListener('close',()=>{rows=[];root.replaceChildren();},{once:true});
+    select();
+    task(load,notice);
+  }
+  return {panel,bind,mayLeave};
+})();
