@@ -1,0 +1,47 @@
+name: Publish reviewed Luck Bunny Android 0.4.0
+on:
+  push:
+    branches: [codex/publish-android-0-4-0]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'mw48795472/Lucky-Desk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Publish only the exact APK verified from PR 14
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=mw48795472/Lucky-Desk
+          commit=fe277392634b31461f2278f54d3657c1476f2fe1
+          digest=c4275cd94ede9c67c0d8bf6f45b95a8f60f6c57bf4dc473661799c0e0617345f
+          apk=Luck-Bunny-0.4.0.apk
+          status=$(gh api repos/$repo/actions/runs/50185348675 --jq '[.head_sha,.conclusion] | join(" ")')
+          test "$status" = "$commit success"
+          gh api repos/$repo/actions/artifacts/17178000121/zip > build.zip
+          echo '014ccdc0674611bd1e9e557d680c718063a06a894d7f4513e5246b64823a326c  build.zip' | sha256sum --check
+          unzip -p build.zip app-release.apk > "$apk"
+          echo "$digest  $apk" | sha256sum --check
+          cat > release.md <<'END_NOTES'
+          **[Luck Bunny Android 0.4.0 APK 다운로드](https://github.com/mw48795472/Lucky-Desk/releases/download/android-v0.4.0/Luck-Bunny-0.4.0.apk)**
+
+          [운영 웹](https://lucky-desk.vercel.app/)과 같은 계정으로 로그인한 뒤 이벤트 상세에서 **설문 답변 · AI 초안**을 여세요.
+
+          - 공개 구글폼과 네이버폼 문항을 가져오거나 질문을 직접 입력할 수 있습니다.
+          - 전송에 동의하면 서술형 문항과 내 의견을 바탕으로 AI가 초안을 작성합니다. 개인정보는 제외해 주세요.
+          - 답변을 저장하면 웹과 Android에서 같은 계정으로 다시 불러올 수 있습니다. 동시에 수정한 초안은 덮어쓰지 않습니다.
+          - 구글폼은 문항 번호와 제목을 대조해 일부 서술형 답변을 미리 입력할 수 있습니다. 링크를 열면 URL에 답변이 포함되어 Google과 브라우저 방문 기록에 남을 수 있습니다. 네이버폼은 복사한 답변을 원본에 붙여 넣으세요. 제출은 원본에서 직접 확인하고 진행합니다.
+
+          **개인 설치용 테스트 서명 APK입니다.** 이전 버전을 사용한다면 웹에서 로그인과 저장 기록을 먼저 확인하고, 저장하지 않은 내용은 따로 보관하세요. 이전 앱을 삭제한 뒤 새 APK를 설치해야 합니다. 서버에 저장한 기록은 같은 계정으로 로그인하면 다시 불러올 수 있습니다.
+
+          [PR #14](https://github.com/mw48795472/Lucky-Desk/pull/14) · [빌드 기록](https://github.com/mw48795472/Lucky-Desk/actions/runs/50185348675)
+
+
+          SHA-256  `c4275cd94ede9c67c0d8bf6f45b95a8f60f6c57bf4dc473661799c0e0617345f`
+          END_NOTES
+          gh release create android-v0.4.0 "$apk" --repo "$repo" --target "$commit" --prerelease --title 'Luck Bunny Android v0.4.0' --notes-file release.md
+          test "$(gh api repos/$repo/releases/tags/android-v0.4.0 --jq '.assets[0].digest')" = "sha256:$digest"
