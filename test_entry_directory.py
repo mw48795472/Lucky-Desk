@@ -3,6 +3,7 @@ from datetime import timedelta
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Barrier
 import unittest
 from unittest.mock import patch
 
@@ -220,10 +221,97 @@ class BulkTests(unittest.TestCase):
         self.fetch.side_effect = responses()
         agent.run(self.db, mode="links")
         self.assertEqual(agent.status(self.db)["done"], 2)
+        self.assertEqual(self.assess.call_count, agent.LIMIT)
         self.assertNotIn("analysis", self.db.events(self.key)[0])
         for args in (dict(key=self.key, mode="all"), dict(mode="unsupported"), dict(mode="all", scheduled=True)):
             with self.assertRaises(ValueError):
                 agent.run(self.db, **args)
+
+    def test_fast_direct_links_leave_conditions_pending(self):
+        agent.run(self.db, mode="links")
+        self.assess.assert_not_called()
+        self.model.assert_not_called()
+        state = agent.status(self.db)
+        self.assertEqual((state["done"], state["modelAverageSeconds"]), (9, 0))
+        self.assertIn("Ollama 0회", state["message"])
+        pending = agent.worklist(self.db, "", self.config.return_value, True, "pending")
+        self.assertEqual(len(pending), 9)
+        for event in pending:
+            self.assertEqual(event["directUrl"], FORM)
+            self.assertEqual(event["analysis"]["status"], "links_only")
+        agent.run(self.db, mode="pending")
+        self.assertEqual(self.assess.call_count, 9)
+        for event in self.db.events():
+            self.assertEqual(event["directUrl"], FORM)
+            self.assertEqual(event["analysis"]["status"], "matched")
+
+    def test_fast_empty_search_keeps_previous_classification_and_keywords(self):
+        with patch("entry_directory.Directory.find", return_value=None):
+            self.assess.return_value = (0, ["설문"], ["만족도"])
+            agent.run(self.db, self.key)
+            agent.run(self.db, mode="links")
+        self.assess.assert_called_once()
+        item = self.db.events(self.key)[0]
+        self.assertEqual(item["analysis"]["status"], "matched")
+        self.assertEqual(item["analysis"]["keywords"], ["만족도"])
+        self.assertEqual(item["analysis"]["selected"], 0)
+        self.assertTrue(item["lookup"]["ai"])
+        self.assertEqual(len(agent.worklist(self.db, "", self.config.return_value, True, "pending")), 8)
+
+    def test_link_batch_search_overlaps_endpoints_and_caches_only_this_run(self):
+        self.config.return_value = (("client", "secret"), {}, "ready")
+        both = Barrier(2, timeout=4)
+
+        def search(query, client, secret, kind):
+            both.wait()
+            return [dict(link=FORM, title="테스트시청 " + kind)]
+
+        with patch("entry_directory.Directory.find", return_value=None), \
+                patch("agent_tools.naver_items", side_effect=search) as naver:
+            agent.run(self.db, mode="links")
+            self.assertEqual(naver.call_count, 2)
+            self.assertEqual(self.assess.call_count, 9)
+            self.assertEqual(self.db.events()[0]["analysis"]["links"][0]["title"], "테스트시청 webkr")
+            agent.run(self.db, mode="links")
+            self.assertEqual(naver.call_count, 4)
+            self.assertEqual(self.assess.call_count, 9)
+            agent.run(self.db, mode="links_full")
+            self.assertEqual(naver.call_count, 6)
+            self.assertEqual(self.assess.call_count, 18)
+
+    def test_fast_search_failure_stops_provider_requests_and_keeps_progress(self):
+        self.config.return_value = (("client", "secret"), {}, "ready")
+        with patch("entry_directory.Directory.find", return_value=None), \
+                patch("agent_tools.naver_items", side_effect=TimeoutError("secret")) as naver:
+            agent.run(self.db, mode="links")
+        self.assertLessEqual(naver.call_count, 2)
+        self.assess.assert_not_called()
+        state = agent.status(self.db)
+        self.assertNotIn("secret", str(state))
+        self.assertIn("네이버 검색에 실패", state["message"])
+        self.assertEqual(state["done"], 9)
+        self.assertTrue(all(e["analysis"]["search"] == "error" for e in self.db.events()))
+
+    def test_fast_link_timing_counts_public_lookup_and_respects_stop(self):
+        seconds = 0
+
+        def lookup(event):
+            nonlocal seconds
+            if seconds:
+                state = agent.status(self.db)
+                self.assertEqual(state["averageSeconds"], 2)
+                self.assertEqual(state["modelAverageSeconds"], 0)
+                self.assertEqual(state["remainingSeconds"], 16)
+                agent.control(self.db, {"action": "stop"})
+            seconds += 2
+
+        with patch("entry_directory.Directory.find", side_effect=lookup), patch("event_agent.time") as clock, \
+                patch("event_agent.now", return_value=collect.now()):
+            clock.monotonic.side_effect = lambda: seconds
+            agent.run(self.db, mode="links")
+        self.assertEqual(agent.status(self.db)["done"], 1)
+        self.assertEqual(sum("analysis" in e for e in self.db.events()), 1)
+        self.assess.assert_not_called()
 
     def test_link_timing_tracks_committed_results_and_survives_reload(self):
         start = collect.now().replace(microsecond=0)
@@ -233,7 +321,7 @@ class BulkTests(unittest.TestCase):
             nonlocal seconds
             seconds += 2
             state = agent.status(Desk(self.db.path))
-            self.assertEqual(state["mode"], "links")
+            self.assertEqual(state["mode"], "links_full")
             self.assertNotIn("token", state)
             self.assertNotIn("item_started", state)
             if state["done"] == 0:
@@ -258,7 +346,7 @@ class BulkTests(unittest.TestCase):
         with patch("event_agent.now", side_effect=lambda: start + timedelta(seconds=seconds)), \
                 patch("event_agent.time") as clock:
             clock.monotonic.side_effect = lambda: seconds
-            agent.run(self.db, mode="links")
+            agent.run(self.db, mode="links_full")
         state = agent.status(self.db)
         self.assertFalse(state["running"])
         self.assertIsNone(state["remainingSeconds"])
@@ -289,11 +377,11 @@ class BulkTests(unittest.TestCase):
         self.assess.side_effect = assess
         with patch("entry_directory.Directory.find", side_effect=lookup), patch("event_agent.time") as clock:
             clock.monotonic.side_effect = lambda: seconds
-            agent.run(self.db, mode="links")
+            agent.run(self.db, mode="links_full")
             state = agent.status(self.db)
             self.assertEqual((state["averageSeconds"], state["modelAverageSeconds"]), (8, 5))
             self.model.return_value = False
-            agent.run(self.db, mode="links")
+            agent.run(self.db, mode="links_full")
             state = agent.status(self.db)
             self.assertEqual((state["averageSeconds"], state["modelAverageSeconds"]), (3, 0))
 
@@ -313,7 +401,7 @@ class BulkTests(unittest.TestCase):
         self.assess.side_effect = assess
         with patch("event_agent.time") as clock:
             clock.monotonic.side_effect = lambda: seconds
-            agent.run(self.db, mode="links")
+            agent.run(self.db, mode="links_full")
         state = agent.status(self.db)
         self.assertEqual((state["done"], state["total"]), (1, 8))
         self.assertFalse(state["running"])

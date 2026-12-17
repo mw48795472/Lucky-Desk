@@ -112,6 +112,55 @@ class AgentTests(unittest.TestCase):
         with patch("desk.now", return_value=agent.now().replace(year=2100, month=1, day=1)):
             self.assertNotIn("directUrl", self.db.events()[0])
 
+    def test_fast_batch_rechecks_trust_and_only_reuses_unchanged_candidates(self):
+        self.config(official=False)
+        agent.run(self.db, mode="links")
+        first = self.db.events()[0]
+        self.assertNotIn("directUrl", first)
+        self.assertEqual(first["analysis"]["selected"], 1)
+        agent.run(Desk(self.db.path), mode="links")
+        self.assertEqual(self.search.call_count, 4)
+        self.decide.assert_called_once()
+        self.assertIn("Ollama 0회", agent.status(self.db)["message"])
+        self.search.return_value = [dict(self.hit, description="새 공지 설명")]
+        agent.run(self.db, mode="links")
+        self.assertEqual(self.decide.call_count, 2)
+        self.assertNotIn("새 공지 설명", str(self.db.events()[0]["analysis"]))
+        self.config(official=True)
+        agent.run(self.db, mode="links")
+        self.assertEqual(self.decide.call_count, 3)
+        self.assertEqual(self.db.events()[0]["directUrl"], self.url)
+        self.assertIn("Ollama 1회", agent.status(self.db)["message"])
+
+    def test_fast_batch_retries_model_errors_and_drops_missing_candidates(self):
+        self.config(official=False)
+        self.decide.side_effect = [TimeoutError(), (1, ["팔로우", "댓글"], [])]
+        agent.run(self.db, mode="links")
+        self.assertEqual(self.db.events()[0]["analysis"]["status"], "error")
+        agent.run(self.db, mode="links")
+        self.assertEqual(self.db.events()[0]["analysis"]["selected"], 1)
+        self.search.return_value = []
+        agent.run(self.db, mode="links")
+        event = self.db.events()[0]
+        self.assertEqual(self.decide.call_count, 2)
+        self.assertEqual(event["analysis"]["selected"], 0)
+        self.assertEqual(event["analysis"]["links"], [])
+        self.assertNotIn("directUrl", event)
+
+    def test_fast_batch_rechecks_manual_link_before_saving(self):
+        self.config()
+        saved = "https://example.org/form"
+
+        def save(*args, **kwargs):
+            self.db.set_destination(dict(id=self.key, end=self.row["end"], url=saved))
+            return 1, ["팔로우", "댓글"], []
+
+        self.decide.side_effect = save
+        agent.run(self.db, mode="links")
+        self.assertEqual(agent.status(self.db)["done"], 0)
+        self.assertEqual(self.db.events()[0]["directUrl"], saved)
+        self.assertNotIn("analysis", self.db.events()[0])
+
     def test_no_keys_then_configured(self):
         self.decide.return_value = (0, ["공유"], [])
         agent.run(self.db)

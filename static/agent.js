@@ -1,12 +1,20 @@
 "use strict";
 const agentView={tab:'all',keyword:'',limit:10,model:null,polling:false};
+function isLinkBatch(a){
+  return a.mode==='links'||a.mode==='links_full';
+}
+function needsAnalysis(e){
+  return !e.analysis||e.analysis.status==='links_only';
+}
 function needsCheck(e){
   const a=e.analysis;
-  return a&&(a.status!=='matched'||(a.links.length&&!e.directUrl)||a.search==='error');
+  if(!a)return false;
+  return (!needsAnalysis(e)&&a.status!=='matched')||(a.links.length&&!e.directUrl)||a.search==='error';
 }
 function agentSummary(e){
   const a=e.analysis;
-  const labels={matched:'조건 일치',review:'조건 대조 필요',offline:'Ollama 연결 대기',error:'분석 재시도 필요'};
+  const labels={matched:'조건 일치',review:'조건 대조 필요',offline:'Ollama 연결 대기',error:'분석 재시도 필요',
+    links_only:'링크 확인 완료 · 참여 조건 분석 대기'};
   const literal=e.cues?.join(' → ')||'원문 확인 필요';
   return `<div class="analysisNote">
     <div><b>${icon('sparkles',15)} ${labels[a.status]}</b><small>${mmdd(a.checked.slice(0,10))} · ${esc(a.checked.slice(11,16))}</small></div>
@@ -44,10 +52,10 @@ function agentLinks(e){
 }
 function agentRow(e){
   const a=e.analysis;
-  const state=!e.end?'수동 검색':!a?'대기 중':needsCheck(e)?'검토 필요':'분석 완료';
+  const state=!e.end?'수동 검색':needsAnalysis(e)?'대기 중':needsCheck(e)?'검토 필요':'분석 완료';
   return `<article class="agentRow">
     <div class="agentTitle">
-      <span class="agentState ${!a?'pending':needsCheck(e)?'review':'ready'}">${state}</span>
+      <span class="agentState ${needsAnalysis(e)?'pending':needsCheck(e)?'review':'ready'}">${state}</span>
       <button data-action="detail" data-id="${e.id}"><b class="organizer">${esc(e.host)}</b> <span>·</span> ${esc(e.title)}</button>
       <small>${!e.end?'마감일 미정':e.days===0?'오늘 마감':mmdd(e.end)+' 마감'} · ${esc(e.source)}</small>
     </div>
@@ -56,7 +64,7 @@ function agentRow(e){
     <div class="agentFoot">${agentLinks(e)}
       <div class="agentButtons"><button data-action="${e.lookup?'editLink':'detail'}" data-id="${e.id}">${e.lookup?'응모 링크 저장':'상세 보기'} ${icon('right',14)}</button>
       ${e.end?`<button class="outline" data-agent="run" data-id="${e.id}" ${data.agent.running?'disabled':''}>
-      ${icon('sparkles',15)}${a?'다시 분석':'개별 분석'}</button>`:''}</div>
+      ${icon('sparkles',15)}${needsAnalysis(e)?'개별 분석':'다시 분석'}</button>`:''}</div>
     </div></article>`;
 }
 function agentDuration(seconds){
@@ -93,7 +101,7 @@ function updateLinkTimes(a){
 function renderAgent(){
   const a=data.agent;
   const items=data.events.filter(e=>e.cues&&e.state==='open'&&!e.closed);
-  const queue=items.filter(e=>!e.analysis);
+  const queue=items.filter(needsAnalysis);
   const review=items.filter(needsCheck);
   const direct=items.filter(e=>e.directUrl);
   const lookup=data.events.filter(e=>e.lookup);
@@ -101,11 +109,12 @@ function renderAgent(){
   const filters=[['all','전체'],['waiting','분석 대기'],['review','검토 필요'],['lookup','링크 찾기'],['direct','응모 바로가기']];
   const checked=items.length-queue.length;
   const missing=lookup.filter(e=>e.end).length;
-  const links=a.mode==='links', timing=a.running?links:agentView.tab==='lookup';
+  const links=isLinkBatch(a), timing=a.running?links:agentView.tab==='lookup';
   const recent=timing&&links&&!a.running;
   const total=a.running||recent?a.total:timing?missing:items.length;
   const done=a.running||recent?a.done:timing?0:checked;
-  const heading=timing?(recent?'최근 링크 일괄 찾기':'링크 일괄 찾기'):a.running?'이번 분석':'전체 분석 현황';
+  const batchName=a.mode==='links_full'?'링크 + AI 상세 분석':'빠른 링크 일괄 찾기';
+  const heading=timing?(recent?'최근 '+batchName:batchName):a.running?'이번 분석':'전체 분석 현황';
   const note=a.running?(a.stopping?'현재 분석을 중지하고 있습니다.':a.total?esc(a.current||'준비 중'):'분석할 공지를 확인하고 있습니다.'):
     timing&&!links?'첫 건을 마치면 평균과 남은 시간이 표시됩니다.':
     recent&&!a.finished?'작업이 중단되었습니다.':
@@ -141,8 +150,11 @@ function renderAgent(){
       <label class="keyword">${icon('search',16)}<input id="agentSearch" type="search" placeholder="주최사, 경품 검색" aria-label="분석 목록 검색" value="${esc(agentView.keyword)}" maxlength="100"></label>
     </div>
     ${agentView.tab==='lookup'?`<div class="agentLinkBatch">
-      <span>주소가 없는 공지 전체를 대조합니다. 마감일 미정은 수동 검색만 가능합니다.</span>
-      <button class="outline" data-agent="run" data-mode="links" ${a.running||!missing?'disabled':''}>${a.running&&links?(a.stopping?'중지 중':'링크 찾는 중'):`링크 일괄 찾기 · ${missing}건`}</button>
+      <span>빠른 찾기는 새 네이버 검색 후보가 있을 때만 AI로 비교합니다.<br>상세 분석은 모든 대상의 참여 조건과 검색어도 확인합니다.</span>
+      <div class="agentBatch">
+        <button class="primary" data-agent="run" data-mode="links" ${a.running||!missing?'disabled':''}>빠른 링크 일괄 찾기 · ${missing}건</button>
+        <button class="outline" data-agent="run" data-mode="links_full" ${a.running||!missing?'disabled':''}>링크 + AI 상세 분석</button>
+      </div>
       <details id="linkSpeedTips" ${tipsOpen?'open':''}><summary>처리 시간 줄이는 방법</summary>
         ${linkBreakdown(a)}
         <ul>
@@ -180,7 +192,7 @@ async function pollAgent(){
     if(state.revision!==data.agent.revision||state.running!==data.agent.running||state.naver!==data.agent.naver){
       await load();
       if(!state.running)await checkAgentModel();
-    }else if(state.running&&state.mode==='links'){
+    }else if(state.running&&isLinkBatch(state)){
       data.agent=state;
       updateLinkTimes(state);
     }
