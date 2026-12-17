@@ -22,6 +22,7 @@ TYPES = {"/": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=u
          "/style.css": "text/css; charset=utf-8", "/icon.svg": "image/svg+xml",
          "/lucky.png": "image/png", "/usagi.png": "image/png",
          "/social.js": "text/javascript; charset=utf-8",
+         "/insights.js": "text/javascript; charset=utf-8", "/insights.css": "text/css; charset=utf-8",
          "/agent.js": "text/javascript; charset=utf-8", "/agent.css": "text/css; charset=utf-8"}
 HTML = "text/html; charset=utf-8"
 
@@ -186,6 +187,8 @@ class Handler(BaseHTTPRequestHandler):
                 db.set_destination(fields)
             elif self.path == "/api/mark":
                 db.mark(fields)
+            elif self.path == "/api/draw":
+                db.save_draw(fields)
             elif self.path == "/api/delete":
                 db.remove(fields.get("id"))
             elif self.path in ("/api/search", "/api/answer"):

@@ -60,6 +60,8 @@ def expired(obj, at):
 
 def enrich(row, at):
     obj = json.loads(row["info"])
+    if row["applicants"] is not None:
+        obj.update(applicants=row["applicants"], drawWinners=row["draw_winners"])
     obj.update(id=row["id"], saved=bool(row["saved"]), state=row["state"], memo=row["memo"],
                created=row["created"], applied=row["applied"],
                alert=row["alert"], unread=bool(row["unread"]))
@@ -109,6 +111,11 @@ class Desk:
             CREATE TABLE IF NOT EXISTS entry_links(
                 event_id TEXT PRIMARY KEY, deadline TEXT NOT NULL, url TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS draw_counts(
+                event_id TEXT PRIMARY KEY, deadline TEXT NOT NULL, listed INTEGER NOT NULL,
+                draw_winners INTEGER NOT NULL, applicants INTEGER NOT NULL,
+                CHECK(draw_winners > 0 AND applicants >= draw_winners)
+            );
             """)
             db.executescript(event_agent.SCHEMA)
             db.execute("BEGIN IMMEDIATE")
@@ -140,7 +147,10 @@ class Desk:
         with (nullcontext(connection) if connection is not None else self.connect()) as db:
             return db.execute("""
                 SELECT events.*, alerts.seq AS alert, alerts.unread, links.url AS destination,
-                       a.payload AS analysis, a.fingerprint FROM events
+                       draws.applicants, draws.draw_winners, a.payload AS analysis, a.fingerprint FROM events
+                LEFT JOIN draw_counts draws ON events.id=draws.event_id
+                    AND draws.deadline=json_extract(events.info,'$.end')
+                    AND draws.listed=json_extract(events.info,'$.winners')
                 LEFT JOIN agent_results a ON events.id=a.event_id
                 LEFT JOIN entry_links links ON links.event_id=events.id
                     AND links.deadline=json_extract(events.info,'$.end')
@@ -158,6 +168,27 @@ class Desk:
             rows = self._event_rows(connection=conn)
         at = now()
         return dict(status=status, agent=agent, events=[enrich(row, at) for row in rows])
+
+    def save_draw(self, fields):
+        """Keep the user's draw assumptions separate from the published listing."""
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            key = fields.get("id")
+            row = db.execute("SELECT info FROM events WHERE id=?", (key,)).fetchone()
+            if not row:
+                raise ValueError("이벤트를 찾지 못했습니다.")
+            event = json.loads(row["info"])
+            if event["end"] != fields.get("end") or event["winners"] != fields.get("listed"):
+                raise ValueError("공지 정보가 바뀌었습니다. 새로고침 후 다시 확인하세요.")
+            if fields.get("clear") is True:
+                db.execute("DELETE FROM draw_counts WHERE event_id=?", (key,))
+                return
+            winners, applicants = fields.get("drawWinners"), fields.get("applicants")
+            if (type(winners) is not int or type(applicants) is not int or
+                    not 1 <= winners <= applicants <= 999999999):
+                raise ValueError("당첨 인원과 전체 응모자 수를 확인하세요.")
+            db.execute("INSERT OR REPLACE INTO draw_counts VALUES(?,?,?,?,?)",
+                       (key, event["end"], event["winners"], winners, applicants))
 
     def set_destination(self, fields):
         key = fields.get("id")
@@ -333,6 +364,7 @@ class Desk:
     def remove(self, key):
         with self.connect() as db:
             self.require_manual(db, key)
+            db.execute("DELETE FROM draw_counts WHERE event_id=?", (key,))
             db.execute("DELETE FROM events WHERE id=?", (key,))
 
     def mark(self, fields):

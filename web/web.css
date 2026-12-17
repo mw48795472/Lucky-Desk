@@ -1,0 +1,40 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f6f8f7;color:#142e29;font:1rem/1.55 -apple-system,BlinkMacSystemFont,"Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;letter-spacing:-.032em;word-break:keep-all;overflow-wrap:anywhere}
+button,input,select,a{font:inherit;color:inherit;letter-spacing:inherit}
+input,select{min-width:0}
+button,a{background:none;text-decoration:none;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:600;cursor:pointer;white-space:nowrap;font-size:.93rem}
+a:hover,button:hover{color:#00825a}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #63c99f;outline-offset:2px}
+header{border-bottom:1px solid #e3ebe7;background:white}
+.frame{width:min(1160px,92%);margin:auto}
+header .frame,nav,.actions,.scope,dialog .buttons{display:flex;align-items:center;gap:12px}
+header .frame{height:76px;gap:clamp(26px,5vw,80px)}
+.brand{font:bold 24px Arial,sans-serif;letter-spacing:-1.2px}
+.brand img{width:36px}
+nav{height:100%;gap:28px}
+nav a{height:100%;color:#55665f}
+nav a[aria-current]{color:#00865a;box-shadow:inset 0 -3px #029966}
+.actions{margin-left:auto}
+.actions button,dialog button{background:white;border:1px solid #d6e2dc;border-radius:10px;padding:10px 16px;font-size:.9rem}
+button.green{background:#07865c;color:white;border-color:#07865c}
+button.green:hover{background:#006841}
+.scope{margin:24px 0 -10px;border-radius:12px;background:#ebf1ef;padding:12px 18px;font-size:.9rem;justify-content:space-between;color:#446558}
+.scope button,footer button{font-size:.87rem;color:#00744e;text-decoration:underline;text-underline-offset:3px}
+footer{text-align:center;font-size:.875rem;color:#60746a;padding:8px 18px 36px}
+footer button{margin-left:15px}
+dialog{padding:26px;border:0;border-radius:20px;width:min(490px,94%);color:#19352c;box-shadow:0 24px 70px #012a2044}
+dialog::backdrop{background:#142c2766}
+dialog h2{font-size:1.32rem;margin:0 0 14px}
+dialog label{font-size:.91rem;display:block;font-weight:600}
+dialog input,dialog select{display:block;border:1px solid #cbdad3;padding:10px;width:100%;border-radius:8px;margin-top:6px;background:white;color:#152f27;min-height:44px}
+dialog form{display:grid;gap:14px}
+dialog .pair{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+dialog .buttons{justify-content:flex-end;margin-top:9px}
+dialog .delete{border:0;color:#af2d2d;margin-right:auto;padding-left:0}
+dialog p{margin:0;font-size:.91rem;color:#536c60}
+dialog [role=alert]{color:#a52212}
+dialog [role=alert]:empty{display:none}
+#notice{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);background:#132d25;color:white;padding:14px 22px;border-radius:12px;box-shadow:0 5px 16px #00291733;width:max-content;max-width:92%}
+@media(max-width:900px){header .frame{gap:20px}nav{gap:16px}.actions{gap:7px}.actions button{padding:9px}}
+@media(max-width:750px){.frame{width:calc(100% - 28px)}header .frame{flex-wrap:wrap;height:auto;padding-top:14px;gap:10px}nav{order:3;width:100%;height:44px;justify-content:space-around}.brand{font-size:20px}.brand img{width:29px}.actions button{font-size:.875rem;padding:8px}.scope{margin:16px 0 -4px;padding:11px 13px;font-size:.875rem}footer button{display:flex;margin:12px auto}dialog{padding:19px}}
+@media(max-width:375px){.brand{font-size:17px;gap:3px}.brand img{width:23px}.actions button{padding:7px 5px}header .frame{gap:5px}.actions{gap:4px}}
