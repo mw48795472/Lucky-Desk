@@ -68,10 +68,34 @@ def run(context):
     page.locator('.surveyDraft>summary').click()
     page.locator('.sd-prepare').click()
     expect(page.locator('.sd-summary')).to_contain_text('자동 입력 가능 2개')
+    # Chromium may start a chrome.tabs.create navigation before Playwright can
+    # intercept its first request. Keep that navigation offline by opening the
+    # new tab blank and loading the fixture below, after routing is installed.
+    # Keep all extension messaging, permissions and script injection intact.
+    worker = context.service_workers[0] if context.service_workers else context.wait_for_event('serviceworker')
+    worker.evaluate("""expected => {
+        const create = chrome.tabs.create.bind(chrome.tabs);
+        chrome.tabs.create = async options => {
+            if (options.url !== expected) throw Error('Unexpected destination');
+            const tab = await create({active: true, url: 'about:blank'});
+            return new Promise(resolve => {
+                function ready(id, change, current) {
+                    if (id !== tab.id || current.url !== expected || current.status !== 'complete') return;
+                    chrome.tabs.onUpdated.removeListener(ready);
+                    resolve(current);
+                }
+                chrome.tabs.onUpdated.addListener(ready);
+                chrome.tabs.get(tab.id).then(current => ready(tab.id, {}, current));
+            });
+        };
+    }""", fixture.URL)
     with context.expect_page(timeout=7000) as opened:
         page.locator('.sd-naver-fill').click()
     target=opened.value
+    assert target.url == 'about:blank'
+    target.goto(fixture.URL)
     target.wait_for_url(fixture.URL)
+    expect(target.locator('textarea')).to_have_count(2)
     expect(target.locator('textarea').first).to_have_value(rows[0]['answer'],timeout=8000)
     expect(target.locator('textarea').last).to_have_value('기존 답변')
     target.locator('textarea').first.fill('직접 수정')
