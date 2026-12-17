@@ -6,6 +6,8 @@ import 'survey.dart';
 
 typedef SurveyRequest = Future<Json> Function(String action, Json fields);
 
+enum _Open { original, google, naver }
+
 class SurveyPage extends StatefulWidget {
   final Json event;
   final SurveyRequest request;
@@ -282,10 +284,16 @@ class _SurveyPageState extends State<SurveyPage> {
     final ready = await request('prepare', {'rev': rev});
     if (!mounted) return;
     final prefill = reviewedPrefill(ready, saved);
+    final naver = formAddress(url.text) == saved['url']
+        ? reviewedNaver(ready, saved)
+        : null;
+    final matched = (naver?['rows'] as List?)
+        ?.map((row) => row['question'])
+        .toSet();
     final original =
         formAddress(saved['url'], short: false) ?? links.firstOrNull;
     final rows = (saved['answers'] as List).cast<Json>();
-    final chosen = await showDialog<String>(
+    final chosen = await showDialog<_Open>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('저장한 답변 검토'),
@@ -294,13 +302,22 @@ class _SurveyPageState extends State<SurveyPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                prefill == null
-                    ? '답변을 복사해 원본에 붙여 넣으세요.'
-                    : '자동 입력 ${ready['filled']}개 · 직접 입력 ${ready['unfilled']}개\n자동 입력을 선택하면 답변이 URL로 Google에 전송되고 방문 기록에 남을 수 있습니다.',
-              ),
+              if (matched != null)
+                Text(
+                  '자동 입력 대상 ${matched.length}개\n네이버폼에서 해당 문항의 빈칸에만 답변을 넣습니다. 입력한 내용은 네이버에서 볼 수 있습니다. 다음 페이지 이동과 최종 제출은 직접 해 주세요.',
+                )
+              else
+                Text(
+                  prefill == null
+                      ? '답변을 복사해 원본에 붙여 넣으세요.'
+                      : '자동 입력 ${ready['filled']}개 · 직접 입력 ${ready['unfilled']}개\n자동 입력을 선택하면 답변이 URL로 Google에 전송되고 방문 기록에 남을 수 있습니다.',
+                ),
               for (final row in rows) ...[
                 const Divider(),
+                if (matched != null)
+                  Text(
+                    matched.contains(row['question']) ? '자동 입력 대상' : '직접 입력',
+                  ),
                 Text(
                   row['question'],
                   style: const TextStyle(fontWeight: FontWeight.bold),
@@ -323,18 +340,34 @@ class _SurveyPageState extends State<SurveyPage> {
           ),
           if (original != null)
             OutlinedButton(
-              onPressed: () => Navigator.pop(ctx, original),
+              onPressed: () => Navigator.pop(ctx, _Open.original),
               child: const Text('원본 열기'),
             ),
           if (prefill != null)
             FilledButton(
-              onPressed: () => Navigator.pop(ctx, prefill),
+              onPressed: () => Navigator.pop(ctx, _Open.google),
               child: const Text('자동 입력으로 열기'),
+            ),
+          if (naver != null)
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, _Open.naver),
+              child: const Text('네이버폼에 자동 입력'),
             ),
         ],
       ),
     );
-    if (chosen != null && mounted) await widget.open(context, chosen);
+    if (!mounted || chosen == null) return;
+    if (chosen == _Open.naver) {
+      try {
+        await const MethodChannel(
+          'app.luckbunny/browser',
+        ).invokeMethod<void>('naver', naver);
+      } catch (_) {
+        throw const CloudError('네이버폼을 열지 못했습니다. 답변을 복사해 원본에 붙여 넣으세요.');
+      }
+      return;
+    }
+    await widget.open(context, chosen == _Open.google ? prefill! : original!);
   });
 
   int applied = 0;

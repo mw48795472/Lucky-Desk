@@ -12,6 +12,15 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, "app.luckbunny/browser")
             .setMethodCallHandler { call, result ->
+                if (call.method == "naver") {
+                    try {
+                        NaverFormActivity.launch(this, call.arguments)
+                        result.success(null)
+                    } catch (_: Exception) {
+                        result.error("naver", "Unable to open form", null)
+                    }
+                    return@setMethodCallHandler
+                }
                 if (call.method != "open") {
                     result.notImplemented()
                     return@setMethodCallHandler

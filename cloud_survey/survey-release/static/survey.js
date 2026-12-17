@@ -101,6 +101,22 @@ const SurveyDraft=(()=>{
         </div>
         <p class="sd-summary"></p><ol></ol>
         <p class="sd-warning">입력된 구글폼을 열면 URL을 통해 Google에 답변이 전달되고 브라우저 방문 기록에 남을 수 있어요. 원본만 열어 직접 입력할 수도 있습니다.</p>
+        <div class="sd-naver" hidden>
+          <p>자동 입력을 선택하면 새 탭에서 네이버폼이 열립니다. 일치하는 빈 서술형 칸에만 검토한 답변이 입력됩니다. 입력한 내용은 네이버폼에서 볼 수 있습니다.</p>
+          <p>여러 쪽이면 직접 다음 쪽으로 이동해 주세요. 개인정보와 동의 항목은 직접 작성하고, 제출 전에 답변을 확인하세요.</p>
+          <div class="sd-install" hidden>
+            <strong>자동 입력 도우미 설치</strong>
+            <p>Android에서는 Luck Bunny 앱 0.4.1 이상을 사용하세요. PC에서는 Chrome 또는 Edge에 도우미를 한 번 설치하면 됩니다.</p>
+            <ol>
+              <li><a href="/luck-bunny-naver.zip" download>PC용 도우미 다운로드</a> 후 압축을 풉니다.</li>
+              <li>브라우저의 확장 프로그램 관리에서 개발자 모드를 켭니다.</li>
+              <li>‘압축해제된 확장 프로그램을 로드합니다’를 눌러 압축을 푼 폴더를 선택합니다.</li>
+              <li>이 페이지를 새로고침하고 저장한 답변을 다시 열어 주세요.</li>
+            </ol>
+          </div>
+          <button type="button" class="primary sd-naver-fill" hidden>네이버폼 자동 입력으로 열기 ↗</button>
+          <p class="sd-naver-status" role="status"></p>
+        </div>
         <div class="sd-actions">
           <a class="primary sd-prefill" target="_blank" rel="noopener noreferrer" hidden>답변이 입력된 구글폼 열기 ↗</a>
           <a class="outline sd-original" target="_blank" rel="noopener noreferrer" hidden>원본만 열기 ↗</a>
@@ -119,6 +135,7 @@ const SurveyDraft=(()=>{
       urls.forEach((u,i)=>source.add(new Option((i+1)+'. '+u,u)));
     }
     let rev=null, url='', title='', rows=[], active, busy=false;
+    let naverPacket=null, handoff=null;
     let saved={url:'',answers:[]};
 
     function row(question='',answer='',field='',imported=false){
@@ -142,6 +159,11 @@ const SurveyDraft=(()=>{
       if(bad)status.scrollIntoView({block:'nearest'});
     }
     function hideReview(){
+      if(handoff)handoff.abort();
+      handoff=naverPacket=null;
+      get('naver').hidden=true;
+      get('naver-fill').disabled=false;
+      get('naver-status').textContent='';
       review.hidden=true;
       get('prefill').removeAttribute('href');
       review.querySelector('ol').replaceChildren();
@@ -395,11 +417,50 @@ const SurveyDraft=(()=>{
       }
       return entries.size===result.filled;
     }
+    function naverMatches(result){
+      if(result.mode!=='naver'||!naver.test(saved.url)||result.url!==saved.url||
+         !Array.isArray(result.matches)||!result.matches.length||result.matches.length>12)return null;
+      const rows=[],ids=new Set(),titles=new Set();
+      for(const m of result.matches){
+        if(!m||!Number.isInteger(m.index)||m.index<0||!Number.isInteger(m.page)||m.page<1||
+           !['SHORT_TEXT','LONG_TEXT'].includes(m.type)||typeof m.qid!=='string'||
+           !/^[1-9][0-9]{0,9}$/.test(m.qid)||ids.has(m.qid)||titles.has(m.question))return null;
+        const row=saved.answers[m.index];
+        if(!row||row.field!==''||row.question!==m.question||!row.answer.trim()||
+           privateText(row.question)||privateText(row.answer))return null;
+        ids.add(m.qid);
+        titles.add(m.question);
+        rows.push({question:row.question,answer:row.answer,page:m.page,type:m.type,qid:m.qid});
+      }
+      return {url:saved.url,rows};
+    }
+    get('naver-fill').onclick=ev=>{
+      if(!ev.isTrusted||!current()||!naverPacket||review.hidden||dirty()||busy||
+         naverPacket.url!==saved.url||cleanLink(link.value)!==saved.url||handoff)return;
+      const btn=get('naver-fill'),status=get('naver-status');
+      const controller=handoff=new AbortController();
+      btn.disabled=true;
+      status.textContent='네이버폼을 열고 있어요…';
+      function done(opened){
+        controller.abort();
+        if(handoff!==controller||!current())return;
+        handoff=null;
+        btn.disabled=false;
+        status.textContent=opened?'열린 네이버폼에서 입력 결과를 확인하세요.':
+          '자동 입력을 시작할 수 없습니다. 도우미 설치 상태를 확인하거나 답변을 복사해 주세요.';
+      }
+      const timer=setTimeout(()=>done(false),30000);
+      controller.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+      document.addEventListener('luck-bunny-naver-result',event=>done(event.detail==='opened'),
+        {once:true,signal:controller.signal});
+      document.dispatchEvent(new CustomEvent('luck-bunny-naver-fill',{detail:JSON.stringify(naverPacket)}));
+    };
     get('prepare').onclick=()=>task(async()=>{
       if(rev===null||dirty()||!saved.answers.length)return;
       notify('저장한 답변과 설문을 대조하고 있어요…');
       const result=await request('prepare',{rev});
       const ready=verifiedPrefill(result);
+      naverPacket=naverMatches(result);
       const original=get('original'),prefill=get('prefill');
       original.hidden=!saved.url;
       if(saved.url)original.href=saved.url;
@@ -410,9 +471,21 @@ const SurveyDraft=(()=>{
         (result.unfilled?' 나머지 '+result.unfilled+'개는 직접 입력하세요.':''):
         '원본 설문에 직접 입력해 주세요. 위에서 문항별로 답변을 복사할 수 있어요.';
       const ol=review.querySelector('ol');
+      if(naverPacket){
+        const count=naverPacket.rows.length;
+        get('summary').textContent='네이버폼 자동 입력 가능 '+count+'개 · 직접 입력 '+(saved.answers.length-count)+'개';
+        get('naver').hidden=false;
+        const installed=document.documentElement.dataset.luckBunnyNaver==='1';
+        get('install').hidden=installed;
+        get('naver-fill').hidden=!installed;
+      }
       for(const item of saved.answers){
         const li=document.createElement('li'),strong=document.createElement('strong');
         strong.textContent=item.question;
+        if(naverPacket){
+          const match=naverPacket.rows.find(r=>r.question===item.question);
+          strong.textContent=(match?match.page+'쪽 · 자동 입력 가능':'직접 입력')+' · '+item.question;
+        }
         li.append(strong,document.createTextNode(item.answer));
         ol.append(li);
       }
@@ -422,7 +495,7 @@ const SurveyDraft=(()=>{
     });
     get('edit').onclick=()=>{hideReview();answer.focus();};
 
-    modal.addEventListener('close',()=>{rows=[];root.replaceChildren();},{once:true});
+    modal.addEventListener('close',()=>{handoff?.abort();naverPacket=null;rows=[];root.replaceChildren();},{once:true});
     select();
     task(load,notice);
   }

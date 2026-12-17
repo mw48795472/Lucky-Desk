@@ -85,6 +85,11 @@ def checks(page, public, data, first, second, account):
             return r.fulfill(json=saved[event])
         assert op == "prepare" and payload == {"rev": current["rev"]}
         answers = current["document"]["answers"]
+        if current["document"]["url"] == NAVER:
+            return r.fulfill(json=dict(
+                url=NAVER, mode="naver", filled=0, unfilled=len(answers),
+                matches=[dict(index=0, question="위조" if malicious else QUESTION,
+                              page=2, type="LONG_TEXT", qid="9")]))
         if event == second:
             return r.fulfill(json=dict(url="", mode="manual", filled=0, unfilled=len(answers)))
         url = GOOGLE + "?" + urlencode({"usp": "pp_url", "entry.123": answers[0]["answer"]})
@@ -220,6 +225,41 @@ def checks(page, public, data, first, second, account):
     ui("copy").click()
     assert page.evaluate("navigator.clipboard.readText()") == "전시가 좋았습니다."
     layout()
+    saved[second] = dict(rev=2, document=dict(url=NAVER, answers=[
+        dict(question=QUESTION, answer=ANSWER, field=""),
+        dict(question="다른 내용", answer="수동 입력입니다.", field=""),
+    ]))
+    open_detail(second)
+    expect(ui("answer")).to_have_value(ANSWER)
+    ui("prepare").click()
+    expect(ui("install")).to_be_visible()
+    expect(ui("naver-fill")).to_be_hidden()
+    expect(ui("summary")).to_contain_text("자동 입력 가능 1개")
+    expect(ui("original")).to_have_attribute("href", NAVER)
+    expect(ui("install").locator("a")).to_have_attribute("href", "/luck-bunny-naver.zip")
+    layout()
+    page.evaluate("""() => {
+        document.documentElement.dataset.luckBunnyNaver='1';
+        window.packets=[];
+        document.addEventListener('luck-bunny-naver-fill', e=>{
+            window.packets.push(JSON.parse(e.detail));
+            document.dispatchEvent(new CustomEvent('luck-bunny-naver-result',{detail:'opened'}));
+        });
+    }""")
+    ui("prepare").click()
+    expect(ui("naver-fill")).to_be_visible()
+    expect(ui("install")).to_be_hidden()
+    ui("naver-fill").evaluate("btn=>btn.click()")
+    assert page.evaluate("packets.length") == 0
+    ui("naver-fill").click()
+    expect(ui("naver-status")).to_contain_text("열린 네이버폼")
+    assert page.evaluate("packets") == [dict(url=NAVER, rows=[
+        dict(question=QUESTION, answer=ANSWER, page=2, type="LONG_TEXT", qid="9")])]
+    malicious = True
+    ui("prepare").click()
+    expect(ui("naver")).to_be_hidden()
+    malicious = False
+    expect(ui("prefill")).to_be_hidden()
     # Initial load failures must leave an empty manual editor, never the previous event.
     offline = True
     open_detail(first)

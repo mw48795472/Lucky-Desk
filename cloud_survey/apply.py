@@ -6,8 +6,19 @@ account secrets, the private cloud handler, migrations or test fixtures.
 """
 import argparse
 from hashlib import sha256
+import io
 import json
 from pathlib import Path
+import zipfile
+
+
+def package_assist(directory):
+    """Package only the extension runtime, with identical bytes on each build."""
+    content = io.BytesIO()
+    with zipfile.ZipFile(content, 'w') as bundle:
+        for name in ('manifest.json', 'background.js', 'bridge.js', 'target.js', 'fill.js'):
+            bundle.writestr(zipfile.ZipInfo(name), (directory / name).read_bytes())
+    return content.getvalue()
 
 
 def assemble(source, output):
@@ -29,6 +40,7 @@ def assemble(source, output):
         files[path] = data
     for path in ('survey_forms.py', 'survey_service.py', 'static/survey.css', 'static/survey.js'):
         files[path] = (root / 'survey-release' / path).read_bytes()
+    files['public/luck-bunny-naver.zip'] = package_assist(root.parent / 'naver_assist')
     output.mkdir(exist_ok=False)
     for path, data in files.items():
         target = output / path

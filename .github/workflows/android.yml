@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'mobile/**'
+      - 'naver_assist/fill.js'
       - '.github/workflows/android.yml'
 permissions:
   contents: read

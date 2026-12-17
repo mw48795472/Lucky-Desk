@@ -1,0 +1,30 @@
+name: Luck Bunny Naver Form
+on:
+  pull_request:
+    paths:
+      - 'naver_assist/**'
+      - 'cloud_survey/**'
+      - 'test_naver_*.py'
+      - '.github/workflows/naver-assist.yml'
+permissions:
+  contents: read
+jobs:
+  handoff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify survey matching and saved draft versions
+        working-directory: cloud_survey
+        run: PYTHONPATH=survey-release python -B -m unittest -q test_survey_v1_forms test_survey_v1_service
+      - name: Install Chromium for the isolated browser test
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Test packaged extension with synthetic form and mocked network
+        run: python -B test_naver_handoff.py
