@@ -82,6 +82,15 @@ def assess(event, candidates, model=MODEL, *, timeout=120, terms=()):
     body = dict(model=model, messages=messages, format=schema, stream=False, think=False,
                 options=dict(temperature=0, seed=42, num_ctx=3072, num_predict=140, num_thread=4, num_batch=48),
                 keep_alive="2m")
+    choice = json.loads(chat(body, timeout)["content"])
+    words = choice.pop("keywords", []) if terms and isinstance(choice, dict) else []
+    index, labels = validate(choice, len(candidates))
+    if not isinstance(words, list) or len(words) > 3 or any(w not in terms for w in words):
+        words = []
+    return index, labels, list(dict.fromkeys(words))
+
+
+def chat(body, timeout):
     conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=timeout)
     try:
         conn.request("POST", "/api/chat", json.dumps(body, ensure_ascii=False).encode(),
@@ -92,14 +101,9 @@ def assess(event, candidates, model=MODEL, *, timeout=120, terms=()):
         result = json.loads(response.read(500_000))
         if result.get("done") is not True or result.get("done_reason") == "length":
             raise ValueError("모델 응답이 완성되지 않았습니다.")
-        choice = json.loads(result["message"]["content"])
+        return result["message"]
     finally:
         conn.close()
-    words = choice.pop("keywords", []) if terms and isinstance(choice, dict) else []
-    index, labels = validate(choice, len(candidates))
-    if not isinstance(words, list) or len(words) > 3 or any(w not in terms for w in words):
-        words = []
-    return index, labels, list(dict.fromkeys(words))
 
 
 def validate(choice, count):
