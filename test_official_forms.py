@@ -47,6 +47,38 @@ class OfficialFormsTests(TestCase):
         self.fetch.side_effect = [article, json.dumps({"events": rows}), detail]
         return forms.verify(event, ARTICLE)
 
+    def test_search_unavailable_uses_only_pinned_public_titles(self):
+        event = dict(EVENT, id="board", url="https://www.eventhouse.kr/go/10/")
+        self.fetch.return_value = """
+          <a href="https://other.example/123"><span class="title">SNS 만족도 조사</span></a>
+          <a href="/123"><span class="title">다른 행사</span>SNS 만족도 조사</a>
+          <a href="/1234"><span class="title">인천항만공사 SNS 만족도 조사</span></a>"""
+        with patch("mcp_server.search", side_effect=ValueError("challenge")) as provider:
+            result = mcp_server.Session(None).search_event(event, "form", (None, {}, "missing"))
+        provider.assert_called_once()
+        self.fetch.assert_called_once_with("https://incheonport.tistory.com/", detail=True)
+        self.assertEqual(result["provider"], "source")
+        self.assertEqual([h["title"] for h in result["hits"]], ["인천항만공사 SNS 만족도 조사"])
+        self.robots.return_value.can_fetch.return_value = False
+        self.assertEqual(forms.board_search(event), [])
+
+    def test_board_uses_only_known_numeric_public_actions(self):
+        event = dict(EVENT, host="국립중앙도서관", details="우리책과 독서방 만족도 조사", steps="설문 작성 후 제출")
+        self.fetch.return_value = """
+            <a href="#none" onclick="fn_goViewBoard('17')"><strong class="title">우리책 및 독서방 만족도 조사</strong></a>
+            <a href="#none" onclick="fn_goViewBoard('18');other()"><strong class="title">우리책 및 독서방 만족도 조사</strong></a>"""
+        self.assertEqual([h["link"] for h in forms.board_search(event)],
+                         ["https://www.nl.go.kr/NL/contents/N50601000000.do?schM=view&id=17&schBcid=normal0202"])
+
+    def test_only_known_missing_shortener_policy_can_proceed(self):
+        from io import BytesIO
+        missing = b"<!doctype html><head><title>Invalid Dynamic Link</title> Requested URL must be a parseable URI"
+        for code, body, ok in [(400, missing, True), (400, b"challenge", False), (403, missing, False),
+                               (429, missing, False), (500, missing, False)]:
+            self.robots.side_effect = collect.HTTPError("https://forms.gle/robots.txt", code, "", {}, BytesIO(body))
+            self.assertEqual(forms._short_allowed(SHORT), ok)
+        self.assertFalse(forms._short_allowed("https://forms.gle.other.test/example1234"))
+
     def test_scoped_query_and_pinned_origin(self):
         query = "site:incheonport.tistory.com 인천항만공사 2099 SNS 만족도 조사"
         for focus, suffix in (("form", ""), ("campaign", " 이벤트"), ("post", " 댓글")):

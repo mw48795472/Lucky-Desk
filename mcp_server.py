@@ -142,6 +142,14 @@ class Session:
             items = search(provider, creds, query)
         except (web.NETWORK_ERRORS + (KeyError, TypeError, AttributeError)):
             items, status = [], "blocked"
+        if self.scoped and not any(official_forms.allowed_page(event, item.get("link")) for item in items):
+            # Do not retry the blocked provider. Check only the issuer's fixed public board.
+            try:
+                board = official_forms.board_search(event)
+            except web.NETWORK_ERRORS:
+                board = []
+            if board:
+                items, provider, status = board, "source", "ok"
         for item in items:
             link = item.get("link")
             try:

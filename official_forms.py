@@ -4,6 +4,7 @@ A search result is only a discovery hint. Never fetch the response form, accept
 a caller-supplied directory match, or infer trust from a shared blog domain.
 """
 from datetime import date
+from html.parser import HTMLParser
 import re
 from urllib.parse import urlsplit
 
@@ -79,6 +80,73 @@ def allowed_page(event, url):
                                  + r"\?schM=view&id=[1-9][0-9]{0,14}&schBcid=normal0202", url))
     return bool(domain and isinstance(url, str)
                 and re.fullmatch(r"https://" + re.escape(domain) + r"/[1-9][0-9]{0,14}/?", url))
+
+
+class _Board(HTMLParser):
+    """Extract title links from a public issuer index without executing page actions."""
+    def __init__(self, event, domain):
+        super().__init__()
+        self.topic = ed.compact(_topic(event))
+        self.domain = domain
+        self.hits = {}
+        self.link, self.caption, self.in_title = "", [], False
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "a":
+            self.link, self.caption, self.in_title = "", [], False
+            path = a.get("href") or ""
+            if self.domain == _LIBRARY:
+                row = re.fullmatch(r"fn_goViewBoard\('([1-9][0-9]{0,14})'\)", a.get("onclick") or "")
+                if row and path == "#none":
+                    self.link = f"https://{_LIBRARY}{_BOARD}?schM=view&id={row[1]}&schBcid=normal0202"
+            elif re.fullmatch(r"/[1-9][0-9]{0,14}/?", path):
+                self.link = "https://" + self.domain + path
+        if self.link and tag in ("span", "strong") and "title" in (a.get("class") or "").split():
+            self.in_title = True
+
+    def handle_data(self, text):
+        if self.in_title:
+            self.caption.append(text)
+
+    def handle_endtag(self, tag):
+        if tag in ("span", "strong", "a"):
+            self.in_title = False
+        if tag == "a" and self.link:
+            title = " ".join("".join(self.caption).split())
+            if self.topic in ed.compact(title):
+                self.hits[self.link] = title
+            self.link = ""
+
+
+def board_search(event):
+    """Search one public board when web search has no usable official notice."""
+    domain = scope(event)
+    if not domain:
+        return []
+    url = "https://" + domain + (_BOARD if domain == _LIBRARY else "/")
+    if not collect.robots(url, detail=True).can_fetch(collect.AGENT, url):
+        return []
+    board = _Board(event, domain)
+    board.feed(collect.fetch(url, detail=True))
+    board.close()
+    return [dict(link=link, title=title) for link, title in board.hits.items() if allowed_page(event, link)]
+
+
+def _short_allowed(url):
+    if urlsplit(url).hostname != "forms.gle" or not entry_forms.SHORT.fullmatch(url):
+        return False
+    try:
+        return collect.robots(url, detail=True).can_fetch(collect.AGENT, url)
+    except collect.HTTPError as exc:
+        # The Google short-link service treats /robots.txt as an invalid link.
+        # Only its specific missing-resource response permits one HEAD request.
+        with exc:
+            if exc.code != 400 or exc.url != "https://forms.gle/robots.txt":
+                return False
+            body = exc.read(16001)
+            return (len(body) <= 16000 and body.startswith(b"<!doctype html><head><title>Invalid Dynamic Link</title>")
+                    and b"Requested URL must be a parseable URI" in body)
 
 
 class _Notice(entry_forms.FormLinks):
@@ -201,8 +269,7 @@ def verify(event, url):
         return ""
     found = article.links.pop()
     if entry_forms.SHORT.fullmatch(found):
-        if (urlsplit(found).hostname != "forms.gle"
-                or not collect.robots(found, detail=True).can_fetch(collect.AGENT, found)):
+        if not _short_allowed(found):
             return ""
         found = ed.form_redirect(found)
     found = entry_forms.canonical_form(found)
