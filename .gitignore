@@ -10,3 +10,15 @@ __pycache__/
 .venv/
 LuckyDesk-*.json
 LuckBunny-*.json
+
+# Android signing credentials never belong in a checkout.
+*.p12
+*.jks
+*.keystore
+*.pass
+*.pk8
+*.pem
+*.key
+*.apk
+*.idsig
+key.properties

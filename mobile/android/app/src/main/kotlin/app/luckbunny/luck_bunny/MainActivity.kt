@@ -9,6 +9,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var proof: ProofDocuments? = null
+    private var updates: AppUpdates? = null
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (proof?.handleResult(requestCode, resultCode, data) != true) {
@@ -17,6 +18,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        updates?.close()
+        updates = null
         proof?.close()
         proof = null
         super.cleanUpFlutterEngine(engine)
@@ -24,6 +27,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        updates = AppUpdates(this, engine.dartExecutor.binaryMessenger)
         proof = ProofDocuments(this, engine.dartExecutor.binaryMessenger)
         engine.platformViewsController.registry.registerViewFactory(
             "app.luckbunny/form-preview", FormPreviewFactory()

@@ -17,6 +17,8 @@ jobs:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -29,9 +31,29 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: flutter build apk --release
+      - name: Verify package, build number and unsigned release
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          test -s "$apk"
+          bash -n tool/sign-release.sh
+          version=$(awk '/^version: / {print $2}' pubspec.yaml)
+          name=${version%+*}
+          code=${version#*+}
+          "$tools/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='app.luckbunny.mobile' versionCode='$code' versionName='$name'" badging.txt
+          grep -F "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" badging.txt
+          if grep -q '^application-debuggable' badging.txt || "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then
+            echo 'CI must never sign a release APK or use the debug identity'
+            exit 1
+          fi
+          "$tools/zipalign" -c 4 "$apk"
+          mv "$apk" app-unsigned.apk
+          sha256sum app-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: luck-bunny-android
-          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          name: luck-bunny-unsigned
+          path: mobile/app-unsigned.apk
           if-no-files-found: error
           retention-days: 7
