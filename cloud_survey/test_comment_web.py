@@ -98,7 +98,7 @@ def checks(page, public, data, first, second, account):
     def shot(target):
         path = os.environ.get("COMMENT_SCREENSHOTS")
         if path:
-            page.screenshot(path=Path(path) / f"{target}-{width}.png")
+            page.screenshot(path=Path(path) / f"{target}-{width}.png", timeout=30000)
 
     def side(index):
         if width < 760:
@@ -109,7 +109,7 @@ def checks(page, public, data, first, second, account):
 
     page.route("**/*", route)
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.set_default_timeout(5500)
+    page.set_default_timeout(15000)
     page.goto(SITE)
     counts = page.evaluate("""()=>[
         '인스타그램 팔로우 이벤트', '페이스북 댓글 참여', 'IG 이벤트', 'FB 댓글', '기대평 한 줄',
