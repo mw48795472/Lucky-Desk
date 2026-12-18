@@ -1,0 +1,97 @@
+/* The profile is optional and never participates in the login request. */
+#profileOpen,.sd-body [data-profile-open]{
+  display:inline-flex;align-items:center;gap:6px;color:#076f49;background:#ecf8f1;
+  border:1px solid #d4eadd;border-radius:10px;font-size:14px;font-weight:700;min-height:36px;padding:0 11px;
+}
+#profileOpen:hover,.sd-body [data-profile-open]:hover{color:#045234;background:#def1e5}
+.sd-body [data-profile-open]{font-size:13px;min-height:34px;padding:0 10px}
+.profileFields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px}
+.profileFields label{display:block;min-width:0}
+#gateForm #joinProfile{
+  min-width:0;margin:20px 0 0;padding:10px 13px 12px;border:1px solid #cce5d7;
+  border-radius:16px;background:#f4faf6
+}
+#joinProfile legend{padding:0 6px;font-size:14px;font-weight:700;color:#165a3c}
+#joinProfile legend span{font-size:12px;font-weight:550;color:#52695e}
+#gateForm #joinProfile input{height:43px;padding-inline:10px;margin-top:4px;border-radius:10px}
+#gate #joinProfile p{margin-top:9px;font-size:12px;line-height:1.55;color:#4e685a}
+#gate[data-mode=join]{padding-block:18px}
+#gate[data-mode=join] article{padding-block:18px 14px}
+#gate[data-mode=join] .gateLogo{width:94px}
+#gate[data-mode=join] :is(h1,#gateLead){margin-top:5px}
+#gate[data-mode=join] #gateForm{margin-top:17px}
+#gate[data-mode=join] .gateField{margin-top:12px}
+#gate[data-mode=join] .primary{margin-top:16px}
+#gate[data-mode=join] .gateLinks{margin-top:6px}
+#profileDialog{width:min(440px,94vw);max-width:94vw;word-break:keep-all;overflow-wrap:anywhere}
+#profileDialog .dialogTop{padding:14px 19px 12px 23px}
+#profileDialog h2{font-size:20px}
+#profileDialog .profileBody{padding:18px 23px 22px}
+#profileDialog p{font-size:14px;line-height:1.55;color:#4e695a}
+#profileControls{border:none;padding:0;min-width:0;margin:0}
+#profileDialog .profileCaption,.profileActions,.profileValues>div{
+  display:flex;align-items:center;justify-content:space-between;gap:12px
+}
+.profileCaption{margin:14px 0 6px;font-size:15px}
+#profileReveal{min-width:48px;min-height:36px;color:#06744d}
+.profileValues{border:1px solid #dae8e0;border-radius:14px;padding:0 15px}
+.profileValues>div{display:grid;grid-template-columns:62px minmax(0,1fr) auto;padding:14px 0}
+.profileValues>div+div{border-top:1px solid #e2ece6}
+.profileValues span{font-size:13px;color:#4b655a}
+.profileValues strong{font-size:16px;letter-spacing:0;user-select:text}
+.profileValues button{height:36px;padding:0 12px;color:#126440;font-size:13px}
+#profileDialog .profileHelp{margin-top:11px;font-size:13px;color:#587063}
+#profileDialog .profileActions{margin-top:21px}
+#profileDialog .profileActions button{min-height:43px}
+#profileDialog .primary{min-width:125px;background:#08764f}
+#profileDialog .primary:hover{background:#076342}
+#profileClear{color:#a83832;font-weight:600}
+#profileEditor .profileFields{grid-template-columns:1fr;gap:14px;margin-top:20px}
+#profileEditor label{font-size:14px;font-weight:650}
+#profileEditor input{
+  width:100%;border:1px solid #cbdcd3;border-radius:11px;padding:12px 13px;margin-top:5px;
+  font-size:16px;font-weight:400;color:#1b3625;letter-spacing:0
+}
+#profileDialog #profileNote:not(:empty){margin-top:13px;color:#08764f;font-weight:600;white-space:pre-line}
+#profileDialog #profileNote[data-error]{color:#a83832}
+#profileDialog .profilePrivacy{
+  display:flex;align-items:center;gap:7px;background:#eef8f2;border-radius:12px;color:#21593b;
+  margin-top:16px;padding:11px;font-size:13px
+}
+#profileReload{margin-top:16px;width:100%}
+#profileRetry{margin:15px 0;border:1px solid #ead6ac;background:#fff9e9;padding:14px;border-radius:12px;color:#704519}
+#profileRetry button{margin-left:6px;color:#075336;text-decoration:underline;text-underline-offset:3px}
+@media(min-width:751px) and (max-width:1150px){
+  .wrap.head{gap:16px;width:95%}
+  .head nav button svg{display:none}
+  .head nav,.head .actions{gap:9px}
+  .head .actions .primary{font-size:0;gap:0;width:37px;padding:0}
+}
+@media(min-width:751px) and (max-width:870px){
+  .head .brand{font-size:20px;gap:6px}
+  .head .brand img{width:34px;height:34px}
+  .head nav button{font-size:14px}
+  .head .actions{gap:4px}
+}
+@media(max-width:560px){
+  .head .actions{gap:3px}
+  #profileOpen{font-size:13px;padding:0 8px;min-height:34px}
+  #profileOpen svg{display:none}
+  .head .actions .primary{font-size:0;gap:0;width:34px;padding:0}
+  #profileDialog .profileBody{padding:15px 17px 17px}
+  #profileDialog .dialogTop{padding:10px 15px 10px 17px}
+}
+@media(max-width:395px){
+  #joinProfile .profileFields{grid-template-columns:1fr;gap:8px}
+  .profileValues>div{gap:6px;grid-template-columns:51px minmax(0,1fr) auto}
+  .profileValues{padding:0 10px}
+  .profileValues button{padding-inline:9px}
+  .profileValues strong{font-size:14px}
+  .sd-body .sd-editor .sd-count{display:none}
+}
+@media(max-width:355px){
+  .head .brand{font-size:16px;gap:2px}
+  .head .actions{gap:0}
+  .head .actions .icon,.head .actions .primary{width:32px}
+  #profileOpen{font-size:12px;padding:0 7px}
+}

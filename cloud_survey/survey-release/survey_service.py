@@ -5,9 +5,8 @@ answers. A prefilled URL is built from a checked, persisted revision only.
 """
 import json
 import re
-from http.cookies import SimpleCookie
 
-import accounts
+from member_session import SessionError, session
 from cloud_store import RemoteError
 import survey_forms as forms
 
@@ -81,24 +80,7 @@ def document(value):
 
 
 def _run(env, fields, prefix, headers, authenticate, db_client):
-    # Username and member-email accounts use an opaque cookie. The database
-    # verifies its digest, expiry, server proof and actor together on each call.
-    # The legacy owner email path needs the original JWT refresh logic instead.
-    token = SimpleCookie(env.get('HTTP_COOKIE', '')).get(prefix + 'account')
-    actor = env.get('HTTP_X_LUCKY_ACCOUNT', '')
-    if token and token.value:
-        if not accounts.valid_token(token.value):
-            raise Rejected(401)
-        if not re.fullmatch(r'[a-z0-9][a-z0-9_.-]{3,31}', actor):
-            raise Rejected(409)
-        sid, remote = accounts.digest(token.value), db_client()
-    else:
-        if actor != '@email':
-            raise Rejected(401)
-        remote, state = authenticate(env, 'status', {}, headers)
-        if not state or state.get('access') != 'owner' or state.get('name'):
-            raise Rejected(403)
-        sid = None
+    remote, identity = session(env, prefix, headers, authenticate, db_client)
     if not isinstance(fields, dict):
         raise Rejected(422)
     action = fields.get('action')
@@ -132,8 +114,7 @@ def _run(env, fields, prefix, headers, authenticate, db_client):
 
     # Authorize the event, compare revisions and reserve any quota atomically
     # BEFORE making a public-form request or sending any prompt to AI Gateway.
-    payload = dict(guard=accounts.mac('lucky.accounts.rpc.v1'), sid=sid,
-                   actor=actor, event_id=event, operation=action,
+    payload = dict(identity, event_id=event, operation=action,
                    expected_rev=rev, document=doc)
     result = remote.post(RPC, payload)
     if not isinstance(result, dict):
@@ -163,8 +144,8 @@ def handle(env, fields, prefix, headers, authenticate, db_client):
         return 200, _run(env, fields, prefix, headers, authenticate, db_client)
     except forms.Problem as exc:
         return 422, {'error': str(exc)}
-    except (Rejected, RemoteError) as exc:
-        code = exc.status if isinstance(exc, Rejected) else exc.code
+    except (Rejected, SessionError, RemoteError) as exc:
+        code = exc.code if isinstance(exc, RemoteError) else exc.status
         if code not in MESSAGES:
             code = 503
         return code, {'error': MESSAGES[code]}

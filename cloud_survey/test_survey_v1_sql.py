@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 
 MIGRATION = Path(__file__).with_name('survey-release') / 'survey_drafts.sql'
+PROFILE = MIGRATION.with_name('member_profiles.sql')
 RUNNER = r"""
 import { PGlite } from '@electric-sql/pglite'
 import assert from 'node:assert/strict'
@@ -79,6 +80,43 @@ await db.exec(`
     ('${B}','entries','not-an-event','{}');
 `)
 await db.exec(migration)
+const profile = async (user=a, opts={}) =>
+  scalar('select public.lucky_profile($1,$2,$3,$4,$5,$6,$7)', [
+    user.sid,user.actor,opts.key ?? guard,opts.rev == null?'load':'save',
+    opts.rev ?? null,opts.name ?? null,opts.phone ?? null])
+const none={name:'',phone:'',rev:0}
+const card={name:'봄토끼',phone:'01000000000',rev:0}
+const expectProfile = async (expected,user,opts) => assert.deepEqual(await profile(user,opts),expected)
+await db.exec('SET ROLE unrelated')
+await assert.rejects(profile(),e=>e.code==='42501')
+await jwt()
+await assert.rejects(db.query('select * from lucky_private.member_profiles'),e=>e.code==='42501')
+await expectProfile(none)
+await expectProfile({status:401},legacy)
+await expectProfile({status:401},{...a,actor:b.actor})
+await expectProfile({status:401},{...a,sid:'e'.repeat(64)})
+await expectProfile({status:401},a,{key:'f'.repeat(64)})
+for(const invalid of [{phone:'010'}, {name:'x'.repeat(41)}, {name:'x\n'}, {phone:null}, {rev:-1}])
+  await expectProfile({status:422},a,{...card,...invalid})
+await expectProfile({...card,rev:1},a,card)
+await expectProfile({status:409},a,card)
+await expectProfile(none,b)
+await expectProfile(none,owner)
+await expectProfile({...card,rev:1},owner,card)
+await jwt(B)
+await expectProfile({status:401},legacy)
+await expectProfile({status:401},a)
+await jwt(O)
+await expectProfile({...card,rev:1},legacy)
+await expectProfile({...none,rev:2},legacy,{...none,rev:1})
+await jwt()
+await expectProfile({...none,rev:2},owner)
+await expectProfile({...card,rev:1},a)
+await expectProfile({...none,rev:2},a,{...none,rev:1})
+await expectProfile({status:409},a,{...card,rev:1})
+await expectProfile({...none,rev:2},a)
+await db.exec('RESET ROLE')
+console.log('PASS: private profile, verified sessions, owner aliases, revision checks and clearing')
 await db.exec('SET ROLE unrelated')
 await assert.rejects(call('load'),e=>e.code==='42501')
 await jwt()
@@ -182,14 +220,14 @@ await reject(429,'save',{user:b,data:doc,rev:30})
 console.log('PASS: sliding quotas shared across events/sessions, isolated per account and action')
 
 await db.exec(`RESET ROLE; DELETE FROM lucky_private.accounts WHERE id='${A}'`)
-for(const table of ['survey_limits','survey_drafts']) {
+for(const table of ['survey_limits','survey_drafts','member_profiles']) {
   assert.equal(await scalar(`select count(*)::int from lucky_private.${table} where account_id='${A}'`),0)
   assert.equal(await scalar(`select count(*)::int from lucky_private.${table} where account_id is null`)>0,true)
 }
 await jwt()
 await reject(401,'load')
 assert.deepEqual(await call('load',{user:b}),{rev:30,document:doc})
-console.log('PASS: member deletion cascades only its own drafts and limits')
+console.log('PASS: member deletion cascades only its own drafts, limits and profile')
 } catch (error) {
   console.error(error.message,error.where||'',error.detail||'',error.stack?.split('\n').slice(0,6))
   process.exitCode=1
@@ -201,4 +239,4 @@ console.log('PASS: member deletion cascades only its own drafts and limits')
 if __name__ == '__main__':
     subprocess.run(['node','--input-type=module'], check=True,
                    cwd=os.getenv('PGLITE_ROOT') or Path(__file__).parent,
-                   input=RUNNER.replace('__MIGRATION__',json.dumps(MIGRATION.read_text())),text=True)
+                   input=RUNNER.replace('__MIGRATION__',json.dumps(MIGRATION.read_text()+'\n'+PROFILE.read_text())),text=True)

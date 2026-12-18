@@ -1,7 +1,7 @@
 {
   "static/app.js": {
     "before": "bb84d5750629473392fdb342290fd9901364dd2c76ebe92e143cbb52c425fbc8",
-    "after": "cfa4eaa900bf177355e4b047f4e47b2ac7d22f9a6dfd1ceb9596e7e374faf284",
+    "after": "de4c5a64352f603c3678e536455a73a61aa8c86e2721223f3d463b8c86c5f339",
     "edits": [
       [
         285,
@@ -27,6 +27,13 @@
         ]
       ],
       [
+        557,
+        557,
+        [
+          "  if(data.account!==next.account)MemberProfile.close();\n"
+        ]
+      ],
+      [
         630,
         630,
         [
@@ -45,6 +52,13 @@
         759,
         [
           "  if(['close','detail','survey','draw','editLink','edit','delete'].includes(d.action)&&!SurveyDraft.mayLeave())return;\n"
+        ]
+      ],
+      [
+        774,
+        775,
+        [
+          "  else if(d.action==='logout'){MemberProfile.close();await api('logout',{});history.replaceState(null,'','/');location.reload()}\n"
         ]
       ],
       [
@@ -86,16 +100,27 @@
   },
   "static/index.html": {
     "before": "fb7784ab3dd60d4964afc1a8bee1ef3ce85d3db31b1f384adcf6f9417e4414dc",
-    "after": "38c219797fa3549ec4a041176a9d8ab6899711364461168c7b05dea7a26ab4f5",
+    "after": "557f19997f0d42ba47f53827d6139b7705cf12aa2e20a281fa5ef259fb140f68",
     "edits": [
       [
         13,
-        13,
+        15,
         [
           "  <link rel=\"stylesheet\" href=\"/survey.css\">\n",
           "  <script src=\"/survey.js\" defer></script>\n",
           "  <link rel=\"stylesheet\" href=\"/survey-platforms.css\">\n",
-          "  <script src=\"/survey-platforms.js\" defer></script>\n"
+          "  <script src=\"/survey-platforms.js\" defer></script>\n",
+          "  <script src=\"/inbox.js\" defer></script><script src=\"/talk.js\" defer></script><script src=\"/profile.js\" defer></script><script src=\"/cloud.js\" defer></script><script src=\"/insights.js\" defer></script><script src=\"/app.js\" defer></script>\n",
+          "<link rel=\"manifest\" href=\"/manifest.webmanifest\"><link rel=\"apple-touch-icon\" href=\"/luck-bunny.png\"><link rel=\"stylesheet\" href=\"/cloud.css\"><link rel=\"stylesheet\" href=\"/insights.css\"><link rel=\"stylesheet\" href=\"/profile.css\"></head>\n"
+        ]
+      ],
+      [
+        27,
+        27,
+        [
+          "    <button id=\"profileOpen\" type=\"button\" data-profile-open aria-haspopup=\"dialog\" aria-controls=\"profileDialog\">\n",
+          "      <svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21a8 7 0 0 1 16 0\"/></svg>내 정보\n",
+          "    </button>\n"
         ]
       ],
       [
@@ -104,34 +129,54 @@
         [
           "    <div id=\"surveyPlatforms\" role=\"group\" aria-label=\"응모 플랫폼\"></div>\n"
         ]
+      ],
+      [
+        87,
+        87,
+        [
+          "<dialog id=\"profileDialog\" class=\"greenDialog\" aria-labelledby=\"profileHeading\"></dialog>\n"
+        ]
       ]
     ]
   },
   "prepare_auth.py": {
     "before": "ed0b87b0cb744acfdc302812d17d7b05a3d64fd4ec146ec4a93c0937e50d9ead",
-    "after": "c80b58c7ed313f6985dce8fcf67ec4d4f04d5191f31cc8e0927c970fe15a31aa",
+    "after": "e883de9291a881fa9862e5949de80a039fa6a07c5f2298dbdb235d2cd77f962c",
     "edits": [
       [
         46,
         47,
         [
-          "    lines[i] = lines[i].replace('*BASIC', \"'survey', *account_recovery.OPS, *BASIC\")\n"
+          "    lines[i] = lines[i].replace('*BASIC', \"'survey', 'profile', *account_recovery.OPS, *BASIC\")\n"
         ]
       ],
       [
         58,
         58,
         [
+          "        space + \"elif op == 'profile':\\n\",\n",
+          "        space + '    from member_profile import handle as profile_request\\n',\n",
+          "        space + '    status, value = profile_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
           "        space + \"elif op == 'survey':\\n\",\n",
           "        space + '    from survey_service import handle as survey_request\\n',\n",
           "        space + '    status, value = survey_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n"
+        ]
+      ],
+      [
+        60,
+        60,
+        [
+          "        # Bind the optional follow-up write to this registration, even when a\n",
+          "        # different tab changes the login between register and the first load.\n",
+          "        space + \"    if op == 'register' and isinstance(value, dict) and 'error' not in value:\\n\",\n",
+          "        space + \"        value['registeredAccount'] = fields['username'].strip().lower()\\n\",\n"
         ]
       ]
     ]
   },
   "build.mjs": {
     "before": "ae5059e0a0ae23f16c642130e4baca99442d062b7b2ba4aa2d109dca13231233",
-    "after": "dc46762c82dec725a60559908df2076d4882214428d5811273565d5e645c5390",
+    "after": "848306f3f5c944662b38a73025dbb3c3be4430822216bb256d41cc500838aa78",
     "edits": [
       [
         4,
@@ -139,6 +184,13 @@
         [
           "                   'icon.svg','usagi.png','insights.js','insights.css','survey.js','survey.css',\n",
           "                   'survey-platforms.js','survey-platforms.css','luck-bunny.png','bunny-512.png']){\n"
+        ]
+      ],
+      [
+        7,
+        8,
+        [
+          "for(const file of ['inbox.js','profile.js','profile.css','cloud.js','talk.js','cloud.css','manifest.webmanifest','sw.js']){\n"
         ]
       ]
     ]
@@ -152,6 +204,134 @@
         31,
         [
           "          \"value\": \"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src https://form.naver.com/response/ https://docs.google.com/forms/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:\"\n"
+        ]
+      ]
+    ]
+  },
+  "web/cloud.js": {
+    "before": "4f4b70d8634a25fbb4a28388e692ec414c817d6d0786f862cbe37f4ef30b94ec",
+    "after": "a5428ba4a544571030a07a826afe51af1bfcc3572b2883efa616c227337e9b4d",
+    "edits": [
+      [
+        14,
+        15,
+        [
+          "    if(res.status===401&&cloudGate.hidden&&path!=='mail-options'){\n",
+          "      MemberProfile.close();\n",
+          "      location.replace('/');\n",
+          "    }\n"
+        ]
+      ],
+      [
+        48,
+        48,
+        [
+          "  const profileFields=node('joinProfile'),fullName=node('joinName'),phone=node('joinPhone');\n",
+          "  MemberProfile.formatOnBlur(phone);\n"
+        ]
+      ],
+      [
+        60,
+        60,
+        [
+          "    profileFields.disabled=busy||mode!=='join';\n"
+        ]
+      ],
+      [
+        74,
+        74,
+        [
+          "    fullName.value=phone.value='';\n"
+        ]
+      ],
+      [
+        95,
+        95,
+        [
+          "    profileFields.hidden=mode!=='join';\n"
+        ]
+      ],
+      [
+        193,
+        193,
+        [
+          "    let registered=false, registration;\n",
+          "    if(mode==='join'){\n",
+          "      const values=MemberProfile.validate(fullName,phone);\n",
+          "      if(values.error){message(values.error,true);values.field.focus();return;}\n",
+          "      if(values.name||values.phone)registration={name:values.name,phone:values.phone};\n",
+          "    }\n"
+        ]
+      ],
+      [
+        219,
+        220,
+        [
+          "        const result=await cloudRequest('register',{username:id,password:password.value,confirm:confirm.value,attach:owner});\n",
+          "        registered=true;\n",
+          "        if(registration&&(id.includes('@')||id===result.registeredAccount)){\n",
+          "          registration.actor=result.registeredAccount;\n",
+          "        }\n"
+        ]
+      ],
+      [
+        228,
+        229,
+        [
+          "      await onSignedIn(false,registration);\n"
+        ]
+      ],
+      [
+        230,
+        230,
+        [
+          "      if(registered){\n",
+          "        busy=false;\n",
+          "        change('login');\n",
+          "        message('회원가입이 완료됐어요. 로그인한 뒤 내 정보를 확인해 주세요.');\n",
+          "        return;\n",
+          "      }\n"
+        ]
+      ],
+      [
+        248,
+        249,
+        [
+          "  async function signedIn(fromMail,registration){\n"
+        ]
+      ],
+      [
+        250,
+        250,
+        [
+          "    const retry=registration&&!await MemberProfile.saveNew(registration);\n"
+        ]
+      ],
+      [
+        253,
+        253,
+        [
+          "    if(retry)MemberProfile.retryNotice();\n"
+        ]
+      ]
+    ]
+  },
+  "web/gate.html": {
+    "before": "d0382dd2cf544a17205ee6b6a5efdecefff8fa321415cb602e4e5625daef7082",
+    "after": "0f55e74013a76eccf737262010b6ce4efaa0e1a590dd6dc13d3156c48b83f667",
+    "edits": [
+      [
+        46,
+        46,
+        [
+          "      <fieldset id=\"joinProfile\" hidden disabled>\n",
+          "        <legend>내 정보 <span>선택</span></legend>\n",
+          "        <div class=\"profileFields\">\n",
+          "          <label>이름<input id=\"joinName\" type=\"text\" autocomplete=\"name\" spellcheck=\"false\" placeholder=\"이름 입력\"></label>\n",
+          "          <label>전화번호<input id=\"joinPhone\" type=\"tel\" inputmode=\"tel\" autocomplete=\"tel-national\" placeholder=\"010-0000-0000\"></label>\n",
+          "        </div>\n",
+          "        <p>입력하면 내 계정에 저장되고 웹과 앱에서 함께 사용할 수 있어요. 설문이나 AI에 자동으로 보내지 않으며 언제든 수정하거나 지울 수 있어요.</p>\n",
+          "      </fieldset>\n"
         ]
       ]
     ]
