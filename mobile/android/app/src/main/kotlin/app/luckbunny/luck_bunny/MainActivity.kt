@@ -10,6 +10,9 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        engine.platformViewsController.registry.registerViewFactory(
+            "app.luckbunny/form-preview", FormPreviewFactory()
+        )
         MethodChannel(engine.dartExecutor.binaryMessenger, "app.luckbunny/browser")
             .setMethodCallHandler { call, result ->
                 if (call.method == "naver") {

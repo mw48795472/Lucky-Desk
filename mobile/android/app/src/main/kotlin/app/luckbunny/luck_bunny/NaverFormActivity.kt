@@ -1,20 +1,14 @@
 package app.luckbunny.luck_bunny
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.ConsoleMessage
-import android.webkit.CookieManager
 import android.webkit.HttpAuthHandler
-import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -71,8 +65,6 @@ class NaverFormActivity : Activity() {
     private var browser: WebView? = null
     @Volatile private var installed = false
 
-    @SuppressLint("SetJavaScriptEnabled")
-    @Suppress("DEPRECATION")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val handoff = pending
@@ -113,27 +105,7 @@ class NaverFormActivity : Activity() {
         try {
             val web = WebView(this)
             browser = web
-            web.isSaveEnabled = false
-            if (Build.VERSION.SDK_INT >= 26) {
-                web.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            }
-            web.settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                allowFileAccess = false
-                allowContentAccess = false
-                allowFileAccessFromFileURLs = false
-                allowUniversalAccessFromFileURLs = false
-                javaScriptCanOpenWindowsAutomatically = false
-                saveFormData = false
-                savePassword = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                cacheMode = WebSettings.LOAD_NO_CACHE
-            }
-            CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
-            web.webChromeClient = object : WebChromeClient() {
-                override fun onConsoleMessage(message: ConsoleMessage?) = true
-            }
+            web.configureForSurvey()
             web.webViewClient = FormClient()
             content.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             web.loadUrl(target)

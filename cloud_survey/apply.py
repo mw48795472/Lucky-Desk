@@ -24,7 +24,7 @@ def package_assist(directory):
 def assemble(source, output):
     root = Path(__file__).resolve().parent
     changes = json.loads((root / 'web-edits.json').read_text())
-    if set(changes) != {'prepare_auth.py', 'build.mjs', 'static/index.html', 'static/app.js'}:
+    if set(changes) != {'prepare_auth.py', 'build.mjs', 'static/index.html', 'static/app.js', 'vercel.json'}:
         raise ValueError('Unexpected input paths')
     files = {}
     for path, changeset in changes.items():
@@ -38,8 +38,10 @@ def assemble(source, output):
         if sha256(data).hexdigest() != changeset['after']:
             raise ValueError(f'Inconsistent output for {path}')
         files[path] = data
-    for path in ('survey_forms.py', 'survey_service.py', 'static/survey.css', 'static/survey.js'):
+    for path in ('survey_forms.py', 'survey_service.py', 'static/survey.css', 'static/survey.js',
+                 'static/survey-platforms.css', 'static/survey-platforms.js'):
         files[path] = (root / 'survey-release' / path).read_bytes()
+    files['survey_korean.py'] = (root.parent / 'survey_korean.py').read_bytes()
     files['public/luck-bunny-naver.zip'] = package_assist(root.parent / 'naver_assist')
     output.mkdir(exist_ok=False)
     for path, data in files.items():

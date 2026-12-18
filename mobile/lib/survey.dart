@@ -60,6 +60,7 @@ List<String> formLinks(Json event) {
     'details',
     'description',
     'title',
+    'relatedLinks',
   ]) {
     for (final link in links.allMatches(event[key]?.toString() ?? '')) {
       final address = formAddress(
@@ -69,6 +70,25 @@ List<String> formLinks(Json event) {
     }
   }
   return found.toList();
+}
+
+/// A post and its linked survey may be on different platforms.
+Set<String> eventPlatforms(Json event) {
+  final raw = event['platform'];
+  final names = <String>{};
+  if (raw is String && raw.trim().isNotEmpty) {
+    names.add(switch (raw.replaceAll(' ', '').toLowerCase()) {
+      '네이버폼' || 'naverform' || 'naverforms' => '네이버폼',
+      '구글폼' || 'googleform' || 'googleforms' => '구글폼',
+      _ => raw.trim(),
+    });
+  }
+  for (final address in formLinks(event)) {
+    final host = Uri.parse(address).host;
+    if (host == 'form.naver.com') names.add('네이버폼');
+    if (host == 'docs.google.com' || host == 'forms.gle') names.add('구글폼');
+  }
+  return names;
 }
 
 /// Local notes and context are never part of the saved document.

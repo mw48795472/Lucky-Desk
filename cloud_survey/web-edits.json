@@ -1,8 +1,31 @@
 {
   "static/app.js": {
     "before": "bb84d5750629473392fdb342290fd9901364dd2c76ebe92e143cbb52c425fbc8",
-    "after": "7314bce598eac0b40c39593e81420037d511c0df2ee356c9290ecd6409b315d6",
+    "after": "cfa4eaa900bf177355e4b047f4e47b2ac7d22f9a6dfd1ceb9596e7e374faf284",
     "edits": [
+      [
+        285,
+        286,
+        [
+          "    <div class=\"type\"><span class=\"tag m${data.methods.indexOf(e.method)}\">${esc(e.method)}</span>\n",
+          "      <button type=\"button\" class=\"surveyLaunch\" data-id=\"${esc(e.id)}\" data-action=\"survey\" aria-haspopup=\"dialog\" aria-label=\"${esc(e.title)} 설문 AI 초안\">${icon('sparkles',15)}AI 초안</button>\n",
+          "    </div>\n"
+        ]
+      ],
+      [
+        359,
+        360,
+        [
+          "  const items=SurveyPlatforms.filter(filtered(),()=>{ui.page=1;list()});\n"
+        ]
+      ],
+      [
+        544,
+        544,
+        [
+          "  SurveyPlatforms.clear();\n"
+        ]
+      ],
       [
         630,
         630,
@@ -21,7 +44,21 @@
         759,
         759,
         [
-          "  if(['close','detail','draw','editLink','edit','delete'].includes(d.action)&&!SurveyDraft.mayLeave())return;\n"
+          "  if(['close','detail','survey','draw','editLink','edit','delete'].includes(d.action)&&!SurveyDraft.mayLeave())return;\n"
+        ]
+      ],
+      [
+        818,
+        819,
+        [
+          "  } else if(d.action==='detail'||d.action==='survey'||d.row){\n"
+        ]
+      ],
+      [
+        820,
+        820,
+        [
+          "    if(d.action==='survey')modal.querySelector('.surveyDraft > summary').click();\n"
         ]
       ],
       [
@@ -49,14 +86,23 @@
   },
   "static/index.html": {
     "before": "fb7784ab3dd60d4964afc1a8bee1ef3ce85d3db31b1f384adcf6f9417e4414dc",
-    "after": "ef890baafc704900206a9ab764e391f299bcc39030ffb59215b893e42d852c08",
+    "after": "38c219797fa3549ec4a041176a9d8ab6899711364461168c7b05dea7a26ab4f5",
     "edits": [
       [
         13,
         13,
         [
           "  <link rel=\"stylesheet\" href=\"/survey.css\">\n",
-          "  <script src=\"/survey.js\" defer></script>\n"
+          "  <script src=\"/survey.js\" defer></script>\n",
+          "  <link rel=\"stylesheet\" href=\"/survey-platforms.css\">\n",
+          "  <script src=\"/survey-platforms.js\" defer></script>\n"
+        ]
+      ],
+      [
+        81,
+        81,
+        [
+          "    <div id=\"surveyPlatforms\" role=\"group\" aria-label=\"응모 플랫폼\"></div>\n"
         ]
       ]
     ]
@@ -85,13 +131,27 @@
   },
   "build.mjs": {
     "before": "ae5059e0a0ae23f16c642130e4baca99442d062b7b2ba4aa2d109dca13231233",
-    "after": "fffe508952d5703e0fa18f21a3afb79f92d5f393b8208cbc0bc41c3bf61fe340",
+    "after": "dc46762c82dec725a60559908df2076d4882214428d5811273565d5e645c5390",
     "edits": [
       [
         4,
         5,
         [
-          "                   'icon.svg','usagi.png','insights.js','insights.css','survey.js','survey.css','luck-bunny.png','bunny-512.png']){\n"
+          "                   'icon.svg','usagi.png','insights.js','insights.css','survey.js','survey.css',\n",
+          "                   'survey-platforms.js','survey-platforms.css','luck-bunny.png','bunny-512.png']){\n"
+        ]
+      ]
+    ]
+  },
+  "vercel.json": {
+    "before": "8b2fd307b7be665609e4261cda020684d5adb02d8127c5c2d89c9e7a14cf8680",
+    "after": "74441cd2945aa8cbd070a580f164091ec45181aa4369f1c4a57c710c04d7d83f",
+    "edits": [
+      [
+        30,
+        31,
+        [
+          "          \"value\": \"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src https://form.naver.com/response/ https://docs.google.com/forms/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:\"\n"
         ]
       ]
     ]

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'account.dart';
+import 'survey.dart';
 import 'survey_page.dart';
 import 'cloud.dart';
 
@@ -68,6 +69,9 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   bool busy = false, stale = false;
   bool joining = false, showPassword = false;
   String error = '', filter = '전체';
+  String platform = '';
+  final channels = <Json, Set<String>>{};
+  List<String> platforms = const [];
   int page = 0;
   DateTime? synced;
   @override
@@ -104,6 +108,9 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     joining = false;
     page = 0;
     filter = '전체';
+    platform = '';
+    channels.clear();
+    platforms = const [];
     synced = null;
     stale = false;
   }
@@ -133,6 +140,17 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
 
   void accept(Snapshot value) {
     snapshot = value;
+    channels.clear();
+    for (final e in value.events) {
+      channels[e] = eventPlatforms(e);
+    }
+    final available = channels.values.expand((values) => values).toSet();
+    platforms = [
+      for (final name in ['네이버폼', '구글폼'])
+        if (available.remove(name)) name,
+      ...(available.toList()..sort()),
+    ];
+    if (!platforms.contains(platform)) platform = '';
     stale = false;
     synced = DateTime.now();
   }
@@ -218,6 +236,29 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> openSurvey(Json event, {BuildContext? sheet}) async {
+    final base = snapshot!;
+    final expired = await Navigator.push<bool>(
+      sheet ?? context,
+      MaterialPageRoute(
+        builder: (_) => SurveyPage(
+          key: ValueKey((base.key, event['id'])),
+          event: event,
+          request: (action, body) =>
+              cloud.survey(base, event['id'], action, body),
+          open: browse,
+          importSingleLink: sheet == null,
+        ),
+      ),
+    );
+    if (expired != true || !mounted || snapshot != base) return;
+    if (sheet != null && sheet.mounted) Navigator.pop(sheet);
+    setState(() {
+      reset();
+      error = '세션이 만료됐습니다. 다시 로그인하세요.';
+    });
+  }
+
   Future<void> edit(Json e) async {
     final base = snapshot!;
     final changes = await showModalBottomSheet<Json>(
@@ -226,30 +267,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       useSafeArea: true,
       builder: (context) => Editor(
         event: e,
-        onSurvey: () async {
-          final expired = await Navigator.push<bool>(
-            context,
-            MaterialPageRoute(
-              builder: (_) => SurveyPage(
-                key: ValueKey((base.key, e['id'])),
-                event: e,
-                request: (action, body) =>
-                    cloud.survey(base, e['id'], action, body),
-                open: browse,
-              ),
-            ),
-          );
-          if (expired == true &&
-              context.mounted &&
-              mounted &&
-              snapshot == base) {
-            Navigator.pop(context);
-            setState(() {
-              reset();
-              error = '세션이 만료됐습니다. 다시 로그인하세요.';
-            });
-          }
-        },
+        onSurvey: () => openSurvey(e, sheet: context),
       ),
     );
     if (!mounted || changes == null) return;
@@ -476,6 +494,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               onDestinationSelected: (i) => setState(() {
                 page = i;
                 filter = '전체';
+                platform = '';
                 query.clear();
               }),
               destinations: const [
@@ -498,18 +517,22 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
 
   Widget dashboard(Snapshot data) {
     final events = data.events;
+    final term = query.text.trim().toLowerCase();
     final played = events.where((e) => e['state'] != 'open').length;
     final won = events.where((e) => e['state'] == 'won').length;
     final items = events.where((e) {
       if (page == 1 && e['saved'] != true || page == 2 && e['state'] == 'open')
         return false;
+      if (platform.isNotEmpty && !channels[e]!.contains(platform)) return false;
       if (filter == '진행 중' && e['closed'] == true) return false;
       if (states.containsKey(filter) && e['state'] != filter) return false;
-      return ['title', 'host', 'prize'].any(
-        (k) => (e[k] ?? '').toString().toLowerCase().contains(
-          query.text.trim().toLowerCase(),
-        ),
-      );
+      return term.isEmpty ||
+          channels[e]!.any((channel) => channel.toLowerCase().contains(term)) ||
+          [
+            'title',
+            'host',
+            'prize',
+          ].any((k) => (e[k] ?? '').toString().toLowerCase().contains(term));
     }).toList();
     return RefreshIndicator(
       onRefresh: refresh,
@@ -570,6 +593,34 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
+                      if (platforms.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: PopupMenuButton<String>(
+                            tooltip: '플랫폼 선택',
+                            initialValue: platform,
+                            onSelected: (next) =>
+                                setState(() => platform = next),
+                            itemBuilder: (_) => [
+                              for (final name in ['', ...platforms])
+                                PopupMenuItem(
+                                  value: name,
+                                  child: Text(name.isEmpty ? '모든 플랫폼' : name),
+                                ),
+                            ],
+                            child: Chip(
+                              label: Text(platform.isEmpty ? '플랫폼' : platform),
+                              avatar: const Icon(Icons.tune, size: 17),
+                              backgroundColor: platform.isEmpty
+                                  ? Colors.white
+                                  : mint,
+                              labelStyle: const TextStyle(
+                                color: pine,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
                       for (final k in [
                         '전체',
                         if (page != 2) '진행 중',
@@ -604,6 +655,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               ],
             );
           final e = items[i - 1];
+          final hasSurvey = formLinks(e).isNotEmpty;
           return Card(
             color: Colors.white,
             elevation: 0,
@@ -624,10 +676,16 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   states[e['state']],
                 ].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
               ),
-              trailing: Icon(
-                e['saved'] == true ? Icons.bookmark : Icons.chevron_right,
-                color: pine,
-              ),
+              trailing: hasSurvey
+                  ? IconButton.filledTonal(
+                      tooltip: '설문 초안 열기',
+                      onPressed: busy || stale ? null : () => openSurvey(e),
+                      icon: const Icon(Icons.edit_note_rounded),
+                    )
+                  : Icon(
+                      e['saved'] == true ? Icons.bookmark : Icons.chevron_right,
+                      color: pine,
+                    ),
               onTap: busy || stale ? null : () => edit(e),
             ),
           );

@@ -21,7 +21,7 @@ ANSWER = "도서관 휴관일을 달력에 함께 표시해 주세요."
 
 
 def checks(page, public, data, first, second, account):
-    saved, calls, errors, held = {}, [], [], []
+    saved, calls, errors, held, frames = {}, [], [], [], []
     conflict = delay = malicious = offline = False
     data.update(member=bool(account), account=account)
     csp = json.loads((SOURCE / "vercel.json").read_text())["headers"][0]["headers"][-1]["value"]
@@ -29,6 +29,20 @@ def checks(page, public, data, first, second, account):
 
     def route(r):
         req = r.request
+        if req.url in (GOOGLE + "?embedded=true", NAVER):
+            assert req.method == "GET" and req.resource_type == "document"
+            assert "referer" not in req.headers and not req.post_data
+            frames.append(req.url)
+            return r.fulfill(content_type="text/html", body=(
+                '<!doctype html><html lang="ko"><meta charset="utf-8">'
+                '<body style="background:#f5f1fb;color:#272731;font:16px sans-serif;margin:0;padding:24px">'
+                '<article style="background:white;padding:24px;border-radius:12px;border-top:10px solid #6843ac">'
+                '<h1 style="margin-top:0">도서관 설문</h1>행운 도서관의 새 프로그램에 대한 의견을 들려주세요.</article>'
+                '<div style="margin:16px auto;background:white;padding:24px;border-radius:12px">'
+                '<label>다음 프로그램에 바라는 점은 무엇인가요?<br><br>'
+                '<textarea rows="3" style="width:100%;border:0;border-bottom:1px solid #ccc" placeholder="내 답변"></textarea>'
+                '</label></div></body></html>'
+            ))
         if not req.url.startswith(SITE + "/"):
             errors.append("unexpected external request")
             return r.abort()
@@ -117,13 +131,52 @@ def checks(page, public, data, first, second, account):
     page.set_default_timeout(6000)
     page.goto(SITE)
     page.wait_for_function("()=>data.events.length===2&&!document.body.classList.contains('signedOut')")
-    open_detail(first)
+    bar = page.locator("#surveyPlatforms")
+    expect(bar).to_be_visible()
+    bar.locator('button[value="네이버폼"]').click()
+    expect(page.locator(".surveyLaunch")).to_have_count(1)
+    expect(page.locator(".surveyLaunch")).to_have_attribute("data-id", second)
+    bar.locator('button[value="구글폼"]').click()
+    expect(page.locator(".surveyLaunch")).to_have_count(1)
+    expect(page.locator(".surveyLaunch")).to_have_attribute("data-id", first)
+    page.locator(".surveyLaunch").click()
     expect(ui("answer")).to_be_enabled()
     expect(ui("question")).to_have_value(QUESTION)
     expect(ui("picker option")).to_have_count(2)
     expect(ui("list li")).to_have_count(5)
     assert calls == ["load", "read"]
     layout()
+    narrow = page.viewport_size["width"] < 880
+    expect(ui("editor")).to_be_visible()
+    if narrow:
+        ui("to-editor").focus()
+        page.keyboard.press("ArrowRight")
+        expect(ui("editor")).to_be_hidden()
+        expect(ui("to-page")).to_be_focused()
+    else:
+        left, right = ui("editor").bounding_box(), ui("page").bounding_box()
+        assert left["x"] + left["width"] < right["x"] and left["y"] == right["y"]
+    expect(ui("page")).to_be_visible()
+    assert ui("frame iframe").bounding_box()["height"] > page.viewport_size["height"] * 0.6
+    assert page.locator("#modal").evaluate("el=>el.scrollHeight<=el.clientHeight+1")
+    expect(ui("frame iframe")).to_have_attribute("src", GOOGLE + "?embedded=true")
+    expect(ui("open")).to_have_attribute("href", GOOGLE)
+    expect(ui("frame iframe")).to_have_attribute("sandbox", "allow-scripts allow-same-origin allow-forms")
+    field = page.frame_locator(".sd-frame iframe").locator("textarea")
+    expect(field).to_be_visible()
+    field.fill("원본에서 직접 입력한 내용")
+    expect(ui("total")).to_have_text("총 5문항")
+    expect(ui("form-title")).to_have_text("도서관 설문")
+    expect(ui("show-page")).to_have_attribute("aria-pressed", "true")
+    ui("show-list").click()
+    expect(ui("show-list")).to_have_attribute("aria-pressed", "true")
+    expect(ui("list")).to_be_visible()
+    expect(ui("list")).to_contain_text("선호 장소")
+    ui("show-page").click()
+    expect(field).to_have_value("원본에서 직접 입력한 내용")
+    if narrow:
+        ui("to-editor").click()
+    expect(ui("answer")).to_have_value("")
     ui("context").fill("우리 동네 도서관")
     ui("notes").fill("휴관일")
     expect(ui("write")).to_be_disabled()
@@ -133,6 +186,18 @@ def checks(page, public, data, first, second, account):
     ui("agree input").check()
     ui("write").click()
     expect(ui("answer")).to_have_value(ANSWER)
+    if narrow:
+        ui("to-page").click()
+        expect(ui("page")).to_be_visible()
+    expect(field).to_have_value("원본에서 직접 입력한 내용")
+    if narrow:
+        ui("to-editor").click()
+    page.locator(".sd-back").click()
+    expect(page.locator(".surveyDraft>summary")).to_be_visible()
+    page.locator(".surveyDraft>summary").click()
+    expect(ui("answer")).to_have_value(ANSWER)
+    expect(field).to_have_value("원본에서 직접 입력한 내용")
+    assert frames == [GOOGLE + "?embedded=true"]
     expect(ui("agree input")).not_to_be_checked()
     expect(ui("prepare")).to_be_disabled()
     assert calls.count("draft") == 1
@@ -201,11 +266,14 @@ def checks(page, public, data, first, second, account):
     delay = False
     open_detail(second)
     expect(ui("notice")).to_contain_text("접근 권한")
+    expect(ui("open")).to_have_attribute("href", NAVER)
+    expect(ui("frame iframe")).to_have_count(0)
     held.pop().fulfill(json={"rev": 7, "document": expected})
     expect(ui("question")).to_have_value("")
     ui("link").fill("https://docs.google.com.evil.test/forms/d/e/abcdef1234567890/viewform")
     ui("read").click()
     expect(ui("notice")).to_contain_text("응답 주소")
+    expect(ui("frame iframe")).to_have_count(0)
     assert calls.count("read") == 2
     ui("question").fill("내 연락처")
     ui("answer").fill("비공개")
@@ -232,6 +300,7 @@ def checks(page, public, data, first, second, account):
     open_detail(second)
     expect(ui("answer")).to_have_value(ANSWER)
     ui("prepare").click()
+    expect(ui("frame iframe")).to_have_attribute("src", NAVER)
     expect(ui("install")).to_be_visible()
     expect(ui("naver-fill")).to_be_hidden()
     expect(ui("summary")).to_contain_text("자동 입력 가능 1개")
@@ -274,6 +343,10 @@ def checks(page, public, data, first, second, account):
     assert page.evaluate("navigator.clipboard.readText()") == "친환경 건축입니다."
     expect(ui("answer")).to_have_value("친환경 건축입니다.")
     assert calls.count("draft") == 1 and not errors, errors
+    accept_dialog()
+    page.locator('#modal .dialogTop [data-action="close"]').click()
+    expect(page.locator("#modal")).to_be_hidden()
+    expect(page.locator("#modal iframe")).to_have_count(0)
     print(page.viewport_size, "설문 초안, 동의, 저장·삭제, 충돌, 응모 준비 검증 통과", flush=True)
 
 
@@ -300,7 +373,7 @@ if __name__ == "__main__":
             cloud=True, catalog=1, today=collect.now().date().isoformat(), methods=collect.METHODS,
         )
         for row in data["events"]:
-            row["memo"] = "개인 메모 미전송"
+            row.update(memo="개인 메모 미전송", unread=False, closed=False)
             if row["id"] == first:
                 row["directUrl"] = GOOGLE.replace("/forms/", "/forms/u/2/") + "?entry.456=ignored"
             else:

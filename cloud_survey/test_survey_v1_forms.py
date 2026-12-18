@@ -9,6 +9,7 @@ from unittest.mock import call, patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'survey-release'))
 import survey_forms as forms
 
@@ -239,6 +240,51 @@ class FormTests(unittest.TestCase):
                 with self.assertRaises(forms.Problem):
                     forms.draft(DRAFT, {})
                 self.assertEqual(get.call_count, 1)
+
+    def test_one_clean_rewrite_uses_original_opinion_and_preserves_the_time_budget(self):
+        rejected = '어두운 길에서 주변을 살피는 것이 key가 됩니다.'
+        edited = '야간 보행자 안전 수칙을 짧은 영상으로 알려 주시면 좋겠습니다.'
+        body = DRAFT | dict(question='SNS에 바라는 점은?', notes='야간 보행자 안전을 short 영상으로 소개')
+        results = [catalog(input=0, output=0), generated(rejected), generated(' “'+edited+'” ')]
+        with patch.object(forms, 'read', side_effect=results) as get, \
+                patch.object(forms.time, 'monotonic', side_effect=[100, 100, 120]):
+            self.assertEqual(forms.draft(body, {}), {'draft': edited})
+        self.assertEqual(get.call_count, 3)
+        requests = [json.loads(c.kwargs['payload']) for c in get.call_args_list[1:]]
+        initial, retry = (r['messages'] for r in requests)
+        self.assertIn('영문자', retry[0]['content'])
+        self.assertNotEqual(initial[0], retry[0])
+        self.assertEqual(initial[1:], retry[1:])
+        self.assertNotIn(rejected, str(retry))
+        self.assertEqual(json.loads(retry[1]['content'])['notes'], body['notes'])
+        self.assertEqual(get.call_args.kwargs['timeout'], 33)
+
+    def test_no_foreign_or_structured_draft_even_on_second_attempt(self):
+        for mixed in ['핵심은 safety입니다.', 'Ｋｅｙ가 됩니다.', '야간 安全 수칙', '답변: 중요합니다.',
+                      '하나. 둘. 셋. 넷.', 'ㄱ'*4, '필요합니다.'*40, '책\u200b상입니다.']:
+            with self.subTest(value=mixed), patch.object(forms, 'read', side_effect=[
+                    catalog(input=0, output=0), generated(mixed), generated(mixed)]) as get:
+                with self.assertRaisesRegex(forms.Problem, '한국어'):
+                    forms.draft(DRAFT, {})
+                self.assertEqual(get.call_count, 3)
+
+    def test_time_and_privacy_guards_precede_retry(self):
+        prices = catalog(input=0, output=0)
+        with patch.object(forms, 'read', side_effect=[prices,generated('핵심은 key입니다.')]) as get, \
+                patch.object(forms.time, 'monotonic', side_effect=[0, 0, 51]):
+            with self.assertRaisesRegex(forms.Problem, '한국어'):
+                forms.draft(DRAFT, {})
+            self.assertEqual(get.call_count, 2)
+        with patch.object(forms, 'read', side_effect=[prices,generated('이메일은 example@example.invalid')]) as get:
+            with self.assertRaises(forms.Problem):
+                forms.draft(DRAFT, {})
+            self.assertEqual(get.call_count, 2)
+
+    def test_korean_spacing_and_numbers_preserved(self):
+        reply = '주말에도 오후 3시까지\n  문을 열어 주시면 좋겠어요.'
+        with patch.object(forms, 'read', side_effect=[catalog(input=0, output=0),generated(reply)]) as get:
+            self.assertEqual(forms.draft(DRAFT, {})['draft'], '주말에도 오후 3시까지 문을 열어 주시면 좋겠어요.')
+            self.assertEqual(get.call_count, 2)
 
     def test_only_visible_input_fields_sent_to_free_model(self):
         prices = catalog(input=0, output='0')
