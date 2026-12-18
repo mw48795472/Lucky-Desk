@@ -16,6 +16,35 @@ const pcStates = {
   'expired': '요청 만료',
 };
 
+/// Show only known outcomes and tools. A provider may be the configured tool
+/// even when the agent resolved the address from the original notice.
+String? pcJobDetail(Json? job) {
+  if (job == null) return null;
+  final provider = job['provider'];
+  if (job['state'] == 'error') {
+    return switch (provider) {
+      'model_timeout' => 'Ollama 응답 시간이 초과됐습니다. PC에서 모델 실행 상태를 확인한 뒤 다시 시도하세요.',
+      'search_blocked' => '검색 서비스에 접근할 수 없습니다. PC의 네트워크와 검색 설정을 확인하세요.',
+      'model_error' => 'Ollama 모델 오류입니다. PC에서 모델이 정상적으로 실행되는지 확인하세요.',
+      _ => null,
+    };
+  }
+  if (job['state'] != 'verified') return null;
+  final method = switch (provider) {
+    'duck' => 'Ollama 에이전트 · DuckDuckGo 검색 도구',
+    'naver' => 'Ollama 에이전트 · 네이버 검색 도구',
+    'ollama' => 'Ollama 에이전트 · Ollama 웹 검색 도구',
+    'directory' => '공개 이벤트 목록과 대조',
+    'source' => '공지 원문에서 확인',
+    _ => null,
+  };
+  if (method == null) return null;
+  final hops = job['hops'];
+  return hops is int && hops >= 1 && hops <= 10
+      ? '$method · ${hops}단계 경유'
+      : method;
+}
+
 String? pcTime(Object? raw) {
   if (raw is! String) return null;
   final parsed = DateTime.tryParse(raw);

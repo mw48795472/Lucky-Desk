@@ -50,6 +50,30 @@ def checks(page):
                 {'source': '직접 등록'}, {'directKind': 'saved'}):
         page.evaluate('bad=>PcLinks.bind({...data.events[0],...bad})', bad)
         expect(panel).to_have_count(0)
+
+    def status(state, provider, hops):
+        page.evaluate('job=>{data.pcLinks.jobs=[job];'+bind+'}',
+                      dict(id='a', state=state, provider=provider, hops=hops))
+        return panel.get_by_role('status').inner_text()
+
+    for provider, label in [('duck', 'DuckDuckGo'), ('naver', '네이버'), ('ollama', 'Ollama 웹 검색')]:
+        note = status('verified', provider, 2)
+        assert all(x in note for x in ('확인 근거', 'Ollama', label, '최대 2회 이동'))
+        assert page.evaluate('modal.scrollWidth<=modal.clientWidth')
+    for provider, label in [('source', '행사 원문'), ('directory', '공개 행사 목록')]:
+        note = status('verified', provider, 0)
+        assert label in note and 'Ollama' not in note and '회 이동' not in note
+    for provider, label in [('model_timeout', '응답 시간'), ('search_blocked', '접근을 제한'),
+                            ('model_error', '모델 설정')]:
+        note = status('error', provider, 1)
+        assert label in note and '확인 근거' not in note and provider not in note
+    for value in ('<img src=x>', 'constructor', '__proto__', None):
+        assert status('verified', value, 2) == 'PC에서 최종 응모 링크를 확인했습니다.'
+        assert status('error', value, 2).startswith('탐색에 실패했습니다.')
+        assert status(value, 'naver', 2).startswith('공식 참여 버튼')
+    for hops in (-1, 11, '2', 1.5, None, True):
+        assert '회 이동' not in status('verified', 'naver', hops)
+    page.evaluate('data.pcLinks.jobs=[]')
     page.evaluate(bind)
     expect(enqueue).to_be_visible()
     assert page.evaluate('modal.scrollWidth<=modal.clientWidth')
@@ -69,7 +93,8 @@ def checks(page):
     expect(page.locator('.entryLink a')).to_have_count(0)
     reload.click()
     page.evaluate("""url=>respond({...data, events:[{...eventById('a'),directKind:'pc',directUrl:url}],
-        pcLinks:{connected:true,jobs:[{id:'a',state:'verified',url}]}})""", FORM)
+        pcLinks:{connected:true,jobs:[{id:'a',state:'verified',provider:'duck',hops:1,url}]}})""", FORM)
+    expect(panel).to_contain_text('Ollama 참여 경로 대조')
     expect(page.locator('.entryLink a')).to_have_attribute('href', FORM)
     expect(page.locator('.linkEditor input')).to_have_value('https://example.org/user')
     expect(page.locator('#record textarea')).to_have_value('작성 중')

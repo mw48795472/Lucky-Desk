@@ -190,7 +190,14 @@ class _PcAgentPanelState extends PcMonitor<PcAgentPanel> {
     return ExpansionTile(
       tilePadding: EdgeInsets.zero,
       title: Text(personal ? '내 PC · 응모 링크 찾기' : 'PC 에이전트 · 응모 링크 찾기'),
-      subtitle: Text(personal && label != null ? label : pcConnection(current)),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(personal && label != null ? label : pcConnection(current)),
+          if (personal && state == 'error' && queuedState == null)
+            if (pcJobDetail(job) case final detail?) Text(detail),
+        ],
+      ),
       children: [
         if (personal) ...[
           if (label != null) Text(pcConnection(current)),

@@ -90,12 +90,20 @@ class Reader:
     """One event. Fail closed on crawl restrictions, challenges or unknown response types."""
     def __init__(self):
         self.rules = {}
-        self.deadline = time.monotonic() + 65
+        self.remaining = 65
 
     def get(self, url):
-        p = checked(url)
-        if time.monotonic() >= self.deadline:
+        # Count network work across all hops, without charging model inference.
+        if self.remaining <= 0:
             raise TimeoutError
+        start = time.monotonic()
+        try:
+            return self._get(url)
+        finally:
+            self.remaining -= time.monotonic() - start
+
+    def _get(self, url):
+        p = checked(url)
         host = p.hostname
         if host not in self.rules:
             code, location, rules = request(host, "/robots.txt", 128_000)

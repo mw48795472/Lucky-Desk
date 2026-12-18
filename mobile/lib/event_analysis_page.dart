@@ -264,10 +264,16 @@ class _EventAnalysisPageState extends State<EventAnalysisPage> {
     }
   }
 
-  Widget linkTile(EntryLink link) => Card(
+  Widget linkTile(EntryLink link, {String? evidence}) => Card(
     child: ListTile(
       title: Text(link.label),
-      subtitle: Text(Uri.parse(link.address).host),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(Uri.parse(link.address).host),
+          if (evidence != null) Text(evidence),
+        ],
+      ),
       trailing: const Icon(Icons.open_in_new),
       onTap: busy ? null : () => widget.open(context, link.address),
     ),
@@ -277,6 +283,15 @@ class _EventAnalysisPageState extends State<EventAnalysisPage> {
   Widget build(BuildContext context) {
     final direct = eventDirectLink(event);
     final other = links.where((item) => item.address != direct);
+    final job = event['directKind'] == 'pc'
+        ? account.jobFor(event['id'])
+        : null;
+    // A failed retry may leave the previous verified shortcut in place.
+    final evidence =
+        job?['state'] == 'verified' &&
+            (job?['url'] == null || job?['url'] == event['directUrl'])
+        ? pcJobDetail(job)
+        : null;
     return Scaffold(
       appBar: AppBar(title: const Text('AI 에이전트 분석')),
       body: SafeArea(
@@ -286,7 +301,7 @@ class _EventAnalysisPageState extends State<EventAnalysisPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (direct != null) linkTile(links.first),
+              if (direct != null) linkTile(links.first, evidence: evidence),
               if (steps case final items?) results(items) else review(),
               if (account.hasPcAgent || account.pcLinks != null)
                 PcAgentPanel(

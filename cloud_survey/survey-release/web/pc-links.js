@@ -11,6 +11,29 @@ const PcLinks=(()=>{
     error:'탐색에 실패했습니다. PC 연결을 확인한 뒤 다시 시도하세요.',
     expired:'대기 시간이 지났습니다. PC를 연결하고 다시 요청하세요.'
   };
+  const failures=new Map([
+    ['model_timeout','Ollama 응답 시간이 초과됐습니다. 잠시 후 다시 요청하세요.'],
+    ['search_blocked','검색 서비스가 접근을 제한했습니다. 행사 원문을 확인하세요.'],
+    ['model_error','Ollama 응답을 처리하지 못했습니다. PC의 모델 설정을 확인하세요.']
+  ]);
+  // The configured search provider may have returned a source route directly.
+  // Hops is the maximum across inspected routes, not a count of search results.
+  const evidence=new Map([
+    ['source','행사 원문에서 연결된 경로'],
+    ['directory','공개 행사 목록과 대조'],
+    ['duck','Ollama 참여 경로 대조 · 검색 설정 DuckDuckGo'],
+    ['naver','Ollama 참여 경로 대조 · 검색 설정 네이버'],
+    ['ollama','Ollama 참여 경로 대조 · 검색 설정 Ollama 웹 검색']
+  ]);
+  function jobMessage(job){
+    const state=job?.state;
+    if(typeof state!=='string' || !Object.hasOwn(messages,state))return '';
+    if(state==='error')return failures.get(job.provider)||messages.error;
+    if(state!=='verified' || !evidence.has(job.provider))return messages[state];
+    const hops=Number.isInteger(job.hops) && job.hops>0 && job.hops<=10
+      ? ' · 탐색 중 최대 '+job.hops+'회 이동' : '';
+    return messages.verified+' 확인 근거 · '+evidence.get(job.provider)+hops;
+  }
   const active=job=>job?.state==='queued'||job?.state==='running';
   const applicable=e=>e && !e.closed && e.state==='open' && e.directKind!=='saved'
     && ['프리티켓','이벤트하우스'].includes(e.source)
@@ -48,7 +71,7 @@ const PcLinks=(()=>{
       if(!pc || !applicable(eventById(id))){panel.remove();return}
       const paired=pc.connected===true;
       heading.textContent=(paired?'내 PC 연결됨':'내 PC 연결 대기')+lastSeen(pc.lastSeen);
-      note.textContent=message || messages[job?.state] ||
+      note.textContent=message || jobMessage(job) ||
         (paired?'공식 참여 버튼과 공개 웹에서 응모 주소를 찾습니다.':'PC에서 링크 탐색 프로그램을 실행하세요.');
       request.hidden=!paired||active(job);
       request.disabled=busy;

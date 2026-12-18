@@ -241,9 +241,10 @@ def search(event, creds, trusted, batch=None):
 
 
 def discover_cloud(event, config, model_ready, *, timeout=50):
-    """Explicit owner request only. No SQLite, saved URLs, user notes or cached results."""
+    """Explicit personal PC request only. No SQLite, saved URLs, user notes or cached results."""
     import mcp_server
     import mcp_web
+    import official_forms
 
     if not isinstance(event, dict):
         raise ValueError("event")
@@ -284,7 +285,8 @@ def discover_cloud(event, config, model_ready, *, timeout=50):
             verified = candidate_url(notice, verified)
             if not verified:
                 original = "invalid"
-    if not verified and original not in CONFLICTS:
+    # Scoped surveys require a fresh publisher check as well as the directory.
+    if not verified and original not in CONFLICTS and not (model_ready and official_forms.scope(notice)):
         try:
             match = entry_directory.Directory().find(notice)
             if match:
@@ -338,10 +340,13 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
             with (nullcontext(web_client) if web_client is not None else mcp_agent.Client(web_path)) as client:
                 web, candidates, verified = mcp_agent.discover(
                     client, dict(event, title=subject(event)), {**OFFICIAL, **trusted}, trusted_match, timed)
+        except (mcp_agent.ModelTimeout, mcp_agent.ModelError) as exc:
+            reason = "model_timeout" if isinstance(exc, mcp_agent.ModelTimeout) else "model_error"
+            web = dict(provider=web_provider(config_state), state="error", hops=0, reason=reason)
         except ERRORS:
             web = dict(provider=web_provider(config_state), state="error", hops=0)
         web["calls"] = calls
-        source_state = "found" if verified else web.get("original", "web")
+        source_state = "web" if web.get("state") == "verified" else "found" if verified else web.get("original", "web")
         if source_state not in CONFLICTS and not verified:
             source_state = "web"
         search_state = ("skip" if verified else "found" if candidates else
@@ -410,8 +415,10 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
         try:
             selected, labels, keywords = ai.assess(dict(event, title=subject(event)), candidates, timeout=timeout, terms=terms)
             status = "matched" if cues == labels and cues and "기타" not in labels else "review"
-        except ERRORS:
+        except ERRORS as exc:
             status = "error"
+            if web is not None:
+                web["reason"] = "model_timeout" if isinstance(exc, TimeoutError) else "model_error"
         finally:
             model_seconds = time.monotonic() - model_start
     matches = [i for i, c in enumerate(candidates, 1) if c["trusted"]]

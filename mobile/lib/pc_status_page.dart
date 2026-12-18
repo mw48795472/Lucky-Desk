@@ -94,11 +94,17 @@ class _PcStatusPageState extends PcMonitor<PcStatusPage> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: Text(
-                    [
-                      pcStates[job['state']] ?? '상태 미확인',
-                      pcTime(job['checked']),
-                    ].whereType<String>().join(' · '),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        [
+                          pcStates[job['state']] ?? '상태 미확인',
+                          pcTime(job['checked']),
+                        ].whereType<String>().join(' · '),
+                      ),
+                      if (pcJobDetail(job) case final detail?) Text(detail),
+                    ],
                   ),
                   onTap: checking || !byId.containsKey(job['id'])
                       ? null
