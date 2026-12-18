@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'account.dart';
+import 'comment_links.dart';
+import 'comment_page.dart';
 import 'survey.dart';
 import 'survey_page.dart';
 import 'profile.dart';
@@ -148,10 +150,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     channels.clear();
     for (final e in value.events) {
       channels[e] = eventPlatforms(e);
+      if (isCommentEvent(e)) channels[e]!.add('댓글형');
     }
     final available = channels.values.expand((values) => values).toSet();
     platforms = [
-      for (final name in ['네이버폼', '구글폼'])
+      for (final name in ['댓글형', '네이버폼', '구글폼'])
         if (available.remove(name)) name,
       ...(available.toList()..sort()),
     ];
@@ -322,6 +325,32 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     });
   }
 
+  Future<void> openComments(Json event, {BuildContext? sheet}) async {
+    final base = snapshot!;
+    final outcome = await Navigator.push<CommentOutcome>(
+      sheet ?? context,
+      MaterialPageRoute(
+        builder: (_) => CommentPage(
+          key: ValueKey((base.key, event['id'])),
+          event: event,
+          cloud: cloud,
+          account: base,
+          open: browse,
+        ),
+      ),
+    );
+    if (!mounted || snapshot != base) return;
+    if (outcome == CommentOutcome.expired) {
+      if (sheet != null && sheet.mounted) Navigator.pop(sheet);
+      setState(() {
+        reset();
+        error = '세션이 만료됐습니다. 다시 로그인하세요.';
+      });
+    } else if (outcome == CommentOutcome.mark && sheet == null) {
+      await edit(event);
+    }
+  }
+
   Future<void> edit(Json e) async {
     final base = snapshot!;
     final changes = await showModalBottomSheet<Json>(
@@ -331,6 +360,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       builder: (context) => Editor(
         event: e,
         onSurvey: () => openSurvey(e, sheet: context),
+        onComment: () => openComments(e, sheet: context),
       ),
     );
     if (!mounted || changes == null) return;
@@ -755,6 +785,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
             );
           final e = items[i - 1];
           final hasSurvey = formLinks(e).isNotEmpty;
+          final hasComments = channels[e]!.contains('댓글형');
           return Card(
             color: Colors.white,
             elevation: 0,
@@ -775,11 +806,27 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   states[e['state']],
                 ].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
               ),
-              trailing: hasSurvey
-                  ? IconButton.filledTonal(
-                      tooltip: '설문 초안 열기',
-                      onPressed: busy || stale ? null : () => openSurvey(e),
-                      icon: const Icon(Icons.edit_note_rounded),
+              trailing: hasSurvey || hasComments
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (hasComments)
+                          IconButton.filledTonal(
+                            tooltip: '댓글 초안 열기',
+                            onPressed: busy || stale
+                                ? null
+                                : () => openComments(e),
+                            icon: const Icon(Icons.chat_bubble_outline_rounded),
+                          ),
+                        if (hasSurvey)
+                          IconButton.filledTonal(
+                            tooltip: '설문 초안 열기',
+                            onPressed: busy || stale
+                                ? null
+                                : () => openSurvey(e),
+                            icon: const Icon(Icons.edit_note_rounded),
+                          ),
+                      ],
                     )
                   : Icon(
                       e['saved'] == true ? Icons.bookmark : Icons.chevron_right,
@@ -796,8 +843,13 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
 
 class Editor extends StatefulWidget {
   final Json event;
-  final VoidCallback onSurvey;
-  const Editor({super.key, required this.event, required this.onSurvey});
+  final VoidCallback onSurvey, onComment;
+  const Editor({
+    super.key,
+    required this.event,
+    required this.onSurvey,
+    required this.onComment,
+  });
   @override
   State<Editor> createState() => _EditorState();
 }
@@ -853,6 +905,11 @@ class _EditorState extends State<Editor> {
               onPressed: widget.onSurvey,
               icon: const Icon(Icons.edit_note),
               label: const Text('설문 답변 · AI 초안'),
+            ),
+            OutlinedButton.icon(
+              onPressed: widget.onComment,
+              icon: const Icon(Icons.chat_bubble_outline_rounded),
+              label: const Text('댓글 응모 · AI 초안'),
             ),
             for (final k in ['host', 'prize', 'steps', 'details'])
               if ((e[k] ?? '').toString().isNotEmpty)

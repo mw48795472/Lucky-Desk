@@ -39,7 +39,8 @@ def assemble(source, output):
         if sha256(data).hexdigest() != changeset['after']:
             raise ValueError(f'Inconsistent output for {path}')
         files[path] = data
-    for path in ('member_session.py', 'member_profile.py', 'web/profile.js', 'web/profile.css',
+    for path in ('comment_ai.py', 'comment_analysis.py', 'comment_service.py', 'web/comment.js', 'web/comment.css',
+                 'member_session.py', 'member_profile.py', 'web/profile.js', 'web/profile.css',
                  'survey_forms.py', 'survey_service.py', 'static/survey.css', 'static/survey.js',
                  'static/survey-platforms.css', 'static/survey-platforms.js'):
         files[path] = (root / 'survey-release' / path).read_bytes()

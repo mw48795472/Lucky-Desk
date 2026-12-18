@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'cloud.dart';
+import 'comment_settings.dart';
 
 /// Profile fields only travel over the authenticated profile endpoint.
 class MemberProfile {
@@ -190,6 +191,18 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     name.dispose();
     phone.dispose();
     super.dispose();
+  }
+
+  Future<void> openCommentSettings() async {
+    setState(revealed.clear);
+    final expired = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            CommentSettings(cloud: widget.cloud, account: widget.account),
+      ),
+    );
+    if (expired == true && mounted) Navigator.pop(context, true);
   }
 
   void closeEditor() {
@@ -455,6 +468,14 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
                               ? '정보 입력'
                               : '정보 수정',
                         ),
+                      ),
+                    ],
+                    if (!editing) ...[
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: busy ? null : openCommentSettings,
+                        icon: const Icon(Icons.chat_bubble_outline),
+                        label: const Text('댓글 설정'),
                       ),
                     ],
                   ],

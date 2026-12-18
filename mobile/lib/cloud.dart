@@ -49,7 +49,8 @@ class Session {
 
   Future<Json> send(String op, Json body, String? account) async {
     final session = _session;
-    final drafting = op == 'survey' && body['action'] == 'draft';
+    final drafting =
+        (op == 'survey' || op == 'comment') && body['action'] == 'draft';
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
     try {

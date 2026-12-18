@@ -1,7 +1,7 @@
 'use strict';
 // Form providers can appear inside a post from a different event platform.
 const SurveyPlatforms=(()=>{
-  const fixed=['','네이버폼','구글폼'];
+  const fixed=['','네이버폼','구글폼','댓글형'];
   let selection='';
   function names(event){
     const platforms=new Set();
@@ -10,6 +10,7 @@ const SurveyPlatforms=(()=>{
     const links=SurveyDraft.links(event);
     if(links.some(u=>u.startsWith('https://form.naver.com/'))||/네이버\s*폼|naver\s*form/i.test(name))platforms.add('네이버폼');
     if(links.some(u=>/^https:\/\/(?:docs\.google\.com|forms\.gle)\//.test(u))||/구글\s*(?:폼|설문)|google\s*form/i.test(name))platforms.add('구글폼');
+    if(CommentDraft.eligible(event))platforms.add('댓글형');
     return platforms;
   }
 
