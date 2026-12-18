@@ -14,6 +14,12 @@ class CloudError implements Exception {
   String toString() => message;
 }
 
+/// Registration succeeded, but its account could not be safely loaded.
+class RegisteredWithoutSession extends CloudError {
+  const RegisteredWithoutSession()
+    : super('가입이 완료됐습니다. 다시 로그인한 뒤 내 정보를 확인하세요.');
+}
+
 class Snapshot {
   final String account;
   final Object version;
@@ -139,13 +145,27 @@ class Cloud {
     _checkPassword(password, confirm);
     // Initialize the signup cookie without attaching any prior owner's data.
     await send('signup-info', {}, null);
-    await send('register', {
+    final receipt = await send('register', {
       'username': id,
       'password': password,
       'confirm': confirm,
       'attach': false,
     }, null);
-    return load();
+    try {
+      final account = await load();
+      final registered = receipt['registeredAccount'];
+      if (registered != null && registered != account.key ||
+          account.account.isEmpty ||
+          !id.contains('@') && id != account.key ||
+          id.contains('@') &&
+              !RegExp(r'^em[0-9a-f]{30}$').hasMatch(account.key)) {
+        throw const RegisteredWithoutSession();
+      }
+      return account;
+    } catch (_) {
+      // The account already exists. Do not invite the user to sign up again.
+      throw const RegisteredWithoutSession();
+    }
   }
 
   String _address(String email) {

@@ -1,6 +1,6 @@
 # Luck Bunny 설문 초안과 응모 준비
 
-웹과 Android 0.4.2에서 같은 계정으로 로그인한 뒤, 이벤트 목록에서 **네이버폼**, **구글폼** 또는 원하는 플랫폼을 고른다. 웹은 이벤트의 **AI 초안**, Android는 설문 링크가 있는 이벤트의 **설문 초안 열기** 아이콘을 누른다. 이벤트 상세의 **설문 답변 · AI 초안**에서도 들어갈 수 있다. 공지에 링크가 없으면 공개 설문 주소를 붙여 넣고 **문항 불러오기**를 누른다.
+웹과 Android 0.4.3에서 같은 계정으로 로그인한 뒤, 이벤트 목록에서 **네이버폼**, **구글폼** 또는 원하는 플랫폼을 고른다. 웹은 이벤트의 **AI 초안**, Android는 설문 링크가 있는 이벤트의 **설문 초안 열기** 아이콘을 누른다. 이벤트 상세의 **설문 답변 · AI 초안**에서도 들어갈 수 있다. 공지에 링크가 없으면 공개 설문 주소를 붙여 넣고 **문항 불러오기**를 누른다.
 
 넓은 화면은 왼쪽에 초안, 오른쪽에 실제 설문을 표시한다. 좁은 화면에서는 초안과 설문 원본 탭을 전환한다. 원본에는 검증한 설문 주소만 전달한다. 로그인이나 외부 사이트 저장소 제한 때문에 원본이 보이지 않을 때에는 웹의 **문항 목록**을 확인하거나 원본을 새 탭 또는 브라우저에서 연다. 원본에서 직접 작성한 내용은 초안에 저장되지 않는다.
 
@@ -12,7 +12,16 @@
 **한국어 초안 검사**는 웹과 Android 공용 서버, PC용 Ollama에서 같은 규칙을 쓴다. 사용자의 제안과 요청을 살려 쉬운 말로 작성한다. 외국어가 섞이거나 200자를 넘긴 경우 같은 문항과 의견으로 한 번만 다시 작성한다. 개인정보가 검출된 답변은 즉시 거절한다. 초안 생성에 실패해도 사용자가 작성한 답변을 덮어쓰지 않는다. 질문 원문과 직접 작성한 답변은 영어도 그대로 유지한다.
 
 
+## 내 정보
+
+회원가입할 때 이름과 국내 전화번호를 선택 입력할 수 있다. 기존 회원은 대시보드나 설문 작성 화면에서 **내 정보**를 열고 두 항목을 따로 등록하거나 수정한다. 기본 화면에서는 일부 글자를 가린다. **보기**로 확인하거나 **복사**를 눌러 원하는 칸에 직접 붙여 넣는다. 복사한 값은 기기 클립보드에 남을 수 있다. 각 항목을 비우고 저장하거나 **정보 지우기**로 두 값을 지울 수 있다.
+
+연락처는 같은 계정으로 웹과 앱에서 내 정보를 열 때마다 불러온다. 로그인이나 복구 수단으로 사용하지 않는다. 외부 설문, 자동 입력, AI 초안, 이벤트 데이터에는 프로필을 전달하지 않는다. 가입 후 연락처 저장이 실패하면 다시 가입하지 않고 내 정보에서 등록한다.
+
 ## 서버 및 데이터베이스
+
+- 계정 서비스 설치 후 `survey-release/member_profiles.sql`을 한 번 적용한다. `lucky_private.member_profiles`는 회원별로 분리하고, 기존 소유자의 두 로그인 방식은 같은 정보를 사용한다. 일반 회원 계정 삭제 시 회원의 연락처도 삭제된다. 두 필드를 지워도 수정 번호는 유지한다.
+- `POST /api/cloud?op=profile`은 기존 쿠키, 계정 헤더, 서버 증명을 검증한다. `{"action":"load"}`로 읽고 `{"action":"save","name":"봄토끼","phone":"01000000000","rev":0}`처럼 전체 값을 저장한다. 응답은 이름, 숫자만 있는 전화번호와 최신 수정 번호다. 충돌 응답(409)이 오면 최신 정보를 다시 읽는다. 회원가입 응답의 `registeredAccount`와 열린 계정이 일치할 때만 최초 정보를 등록한다.
 
 - 운영 웹과 Android는 기존 계정 쿠키와 계정 헤더를 사용해 `POST /api/cloud?op=survey`를 호출한다. `load`, `read`, `draft`, `save`, `prepare`는 이벤트 ID를 받는다. 저장과 준비 요청은 마지막으로 읽은 `rev`가 필요하다.
 - `survey-release/survey_drafts.sql`은 기존 Supabase 계정 서비스에 한 번 적용하는 마이그레이션이다. 비공개 테이블 두 개와 RPC 하나를 추가한다. 계정 세션이나 소유자 인증과 서버 증명을 검사한다. 회원 삭제 시 해당 회원의 저장본과 요청 제한 자료도 삭제한다. 소유자 계정 로그인 방식들은 같은 보관 공간을 쓴다.
@@ -22,9 +31,10 @@
 ```sh
 cd cloud_survey
 python3 apply.py /path/to/unbuilt-web /path/to/new-overlay
-PYTHONPATH=survey-release:.. python3 -B -m unittest -q test_survey_v1_forms test_survey_v1_service
+PYTHONPATH=survey-release:.. python3 -B -m unittest -q test_survey_v1_forms test_survey_v1_service test_profile_service
 PGLITE_ROOT=/path/to/npm-project python3 -B test_survey_v1_sql.py
 PYTHONPATH=.. LUCK_BUNNY_WEB_SOURCE=/path/to/combined-web python3 -B test_survey_v1_web.py
+PYTHONPATH=.. LUCK_BUNNY_WEB_SOURCE=/path/to/combined-web python3 -B test_profile_web.py
 ```
 
 SQL 테스트는 `@electric-sql/pglite`를 설치한 디렉터리를 사용한다. 웹 테스트에는 Playwright와 Chromium이 필요하다. 비공개 웹 빌드가 끝나면 해당 폴더에서 `PYTHONPATH=. python3 -B /path/to/cloud_survey/check_survey_wsgi.py`로 실제 라우팅과 모의 저장소 조합을 확인한다. 테스트는 외부 설문을 제출하지 않는다.

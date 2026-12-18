@@ -81,6 +81,7 @@ const SurveyDraft=(()=>{
           <h3>${icon('sparkles',19)} AI 초안</h3>
           <div class="sd-actions">
             <span class="sd-count"></span>
+            <button type="button" data-profile-open aria-haspopup="dialog" aria-controls="profileDialog">내 정보</button>
             <button type="button" class="sd-reload" aria-label="저장본 다시 불러오기" title="저장본 다시 불러오기">${icon('refresh',16)}</button>
           </div>
         </div>

@@ -24,7 +24,8 @@ def package_assist(directory):
 def assemble(source, output):
     root = Path(__file__).resolve().parent
     changes = json.loads((root / 'web-edits.json').read_text())
-    if set(changes) != {'prepare_auth.py', 'build.mjs', 'static/index.html', 'static/app.js', 'vercel.json'}:
+    if set(changes) != {'prepare_auth.py', 'build.mjs', 'static/index.html', 'static/app.js',
+                       'web/gate.html', 'web/cloud.js', 'vercel.json'}:
         raise ValueError('Unexpected input paths')
     files = {}
     for path, changeset in changes.items():
@@ -38,7 +39,8 @@ def assemble(source, output):
         if sha256(data).hexdigest() != changeset['after']:
             raise ValueError(f'Inconsistent output for {path}')
         files[path] = data
-    for path in ('survey_forms.py', 'survey_service.py', 'static/survey.css', 'static/survey.js',
+    for path in ('member_session.py', 'member_profile.py', 'web/profile.js', 'web/profile.css',
+                 'survey_forms.py', 'survey_service.py', 'static/survey.css', 'static/survey.js',
                  'static/survey-platforms.css', 'static/survey-platforms.js'):
         files[path] = (root / 'survey-release' / path).read_bytes()
     files['survey_korean.py'] = (root.parent / 'survey_korean.py').read_bytes()

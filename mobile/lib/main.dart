@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'account.dart';
 import 'survey.dart';
 import 'survey_page.dart';
+import 'profile.dart';
 import 'cloud.dart';
 
 const pine = Color(0xff00694e);
@@ -64,8 +65,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   final user = TextEditingController(),
       password = TextEditingController(),
       confirm = TextEditingController(),
+      signupName = TextEditingController(),
+      signupPhone = TextEditingController(),
       query = TextEditingController();
   Snapshot? snapshot;
+  MemberProfile? pendingProfile;
   bool busy = false, stale = false;
   bool joining = false, showPassword = false;
   String error = '', filter = '전체';
@@ -83,7 +87,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    for (final c in [user, password, confirm, query]) {
+    for (final c in [user, password, confirm, query, signupName, signupPhone]) {
       c.dispose();
     }
     session.clear();
@@ -102,6 +106,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   void reset() {
     session.clear();
     snapshot = null;
+    pendingProfile = null;
     query.clear();
     user.clear();
     clearPasswords();
@@ -161,6 +166,8 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   void clearPasswords() {
     password.clear();
     confirm.clear();
+    signupName.clear();
+    signupPhone.clear();
     showPassword = false;
   }
 
@@ -179,6 +186,9 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     session.clear();
     showPassword = false;
     try {
+      final info = joining
+          ? MemberProfile.input(signupName.text, signupPhone.text)
+          : null;
       final value = joining
           ? await cloud.register(user.text, password.text, confirm.text)
           : await cloud.login(user.text, password.text);
@@ -186,6 +196,27 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       clearPasswords();
       joining = false;
       accept(value);
+      if (info != null && !info.isEmpty) {
+        try {
+          await cloud.saveProfile(value, info);
+        } catch (e) {
+          if (!mounted || snapshot != value) return;
+          if (e is CloudError && e.status == 401) {
+            reset();
+            error = '가입이 완료됐습니다. 다시 로그인한 뒤 내 정보를 입력하세요.';
+            return;
+          }
+          // Keep the retry only in memory for this authenticated account.
+          pendingProfile = info;
+        }
+      }
+    } on RegisteredWithoutSession {
+      if (mounted) {
+        session.clear();
+        clearPasswords();
+        joining = false;
+      }
+      rethrow;
     } on CloudError catch (e) {
       session.clear();
       if (!joining && e.status == 401) {
@@ -236,6 +267,37 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<bool> showProfile(BuildContext from, Snapshot base) async {
+    if (busy || snapshot != base) return false;
+    FocusScope.of(from).unfocus();
+    final expired = await Navigator.push<bool>(
+      from,
+      MaterialPageRoute(
+        builder: (_) => ProfilePage(
+          key: ValueKey(base.key),
+          account: base,
+          cloud: cloud,
+          retry: pendingProfile,
+          onSaved: () {
+            if (mounted && snapshot == base && pendingProfile != null) {
+              setState(() => pendingProfile = null);
+            }
+          },
+        ),
+      ),
+    );
+    return mounted && snapshot == base && expired == true;
+  }
+
+  Future<void> openProfile() async {
+    if (await showProfile(context, snapshot!) && mounted) {
+      setState(() {
+        reset();
+        error = '세션이 만료됐습니다. 다시 로그인하세요.';
+      });
+    }
+  }
+
   Future<void> openSurvey(Json event, {BuildContext? sheet}) async {
     final base = snapshot!;
     final expired = await Navigator.push<bool>(
@@ -248,6 +310,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               cloud.survey(base, event['id'], action, body),
           open: browse,
           importSingleLink: sheet == null,
+          profile: (from) => showProfile(from, base),
         ),
       ),
     );
@@ -366,12 +429,26 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   enableSuggestions: false,
                   autocorrect: false,
                   enableIMEPersonalizedLearning: false,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => authenticate(),
+                  textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
                     labelText: '비밀번호 확인',
                     prefixIcon: Icon(Icons.lock_outline),
                   ),
+                ),
+                const SizedBox(height: 20),
+                const Text(
+                  '내 정보 (선택)',
+                  style: TextStyle(fontWeight: FontWeight.bold, color: ink),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  '입력하면 내 계정에 저장하고 웹과 앱에서 함께 씁니다. AI나 설문으로 자동 전송하지 않습니다. 나중에 바꾸거나 지울 수 있어요.',
+                ),
+                const SizedBox(height: 12),
+                ProfileFields(
+                  name: signupName,
+                  phone: signupPhone,
+                  enabled: !busy,
                 ),
               ],
               if (error.isNotEmpty)
@@ -558,17 +635,39 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                         '${data.displayName}   ·   ${TimeOfDay.fromDateTime(synced!).format(context)} 동기화',
                         style: const TextStyle(color: mint),
                       ),
-                      TextButton.icon(
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          padding: EdgeInsets.zero,
-                        ),
-                        icon: const Icon(Icons.manage_accounts_outlined),
-                        onPressed: busy ? null : accountSettings,
-                        label: Text(
-                          data.account.isEmpty ? '웹에서 비밀번호 설정' : '계정 설정',
-                        ),
+                      Wrap(
+                        spacing: 18,
+                        children: [
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              padding: EdgeInsets.zero,
+                            ),
+                            icon: const Icon(Icons.person_outline),
+                            onPressed: busy ? null : openProfile,
+                            label: const Text('내 정보'),
+                          ),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              padding: EdgeInsets.zero,
+                            ),
+                            icon: const Icon(Icons.manage_accounts_outlined),
+                            onPressed: busy ? null : accountSettings,
+                            label: Text(
+                              data.account.isEmpty ? '웹에서 비밀번호 설정' : '계정 설정',
+                            ),
+                          ),
+                        ],
                       ),
+                      if (pendingProfile != null)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            '가입은 완료됐지만 기본 정보를 저장하지 못했습니다. 내 정보에서 다시 저장하세요.',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ),
                       Text(
                         '응모 $played건    당첨 $won건',
                         style: const TextStyle(
