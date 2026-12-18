@@ -9,6 +9,7 @@ import 'profile.dart';
 import 'proof_links.dart';
 import 'proof_page.dart';
 import 'cloud.dart';
+import 'update_page.dart';
 
 const pine = Color(0xff00694e);
 const mint = Color(0xffd9f6e8);
@@ -20,7 +21,7 @@ class Bunny extends StatelessWidget {
   const Bunny({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Luck Bunny',
+    title: 'Luck Bunny+',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: pine, primary: pine),
@@ -377,6 +378,26 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     });
   }
 
+  Widget updateButton({bool onDark = false}) => TextButton.icon(
+    style: onDark
+        ? TextButton.styleFrom(
+            foregroundColor: Colors.white,
+            padding: EdgeInsets.zero,
+          )
+        : null,
+    onPressed: busy
+        ? null
+        : () {
+            FocusScope.of(context).unfocus();
+            Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const UpdatePage()),
+            );
+          },
+    icon: const Icon(Icons.system_update, size: 18),
+    label: const Text('앱 업데이트'),
+  );
+
   Widget signIn() => PopScope(
     canPop: !joining,
     onPopInvokedWithResult: (didPop, _) {
@@ -394,7 +415,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               Image.asset('assets/bunny.png', height: joining ? 62 : 94),
               const SizedBox(height: 8),
               Text(
-                joining ? '회원가입' : 'Luck Bunny',
+                joining ? '회원가입' : 'Luck Bunny+',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: pine,
@@ -536,6 +557,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   ),
                 ],
               ),
+              if (!joining) Center(child: updateButton()),
             ],
           ),
         ),
@@ -555,7 +577,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   Image.asset('assets/bunny.png', height: 34),
                   const Flexible(
                     child: Text(
-                      ' Luck Bunny',
+                      ' Luck Bunny+',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -691,6 +713,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                               data.account.isEmpty ? '웹에서 비밀번호 설정' : '계정 설정',
                             ),
                           ),
+                          updateButton(onDark: true),
                         ],
                       ),
                       if (pendingProfile != null)

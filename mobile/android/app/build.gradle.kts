@@ -17,7 +17,7 @@ val copyNaverAssist = tasks.register<Sync>("copyNaverAssist") {
 android {
     namespace = "app.luckbunny.luck_bunny"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    ndkVersion = providers.gradleProperty("luckNdk").orNull ?: flutter.ndkVersion
     sourceSets.getByName("main").assets.srcDir(assistAssets)
 
     compileOptions {
@@ -30,10 +30,8 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "app.luckbunny.luck_bunny"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        // This ID is permanent. Older, per-run debug keys cannot authorize an update.
+        applicationId = "app.luckbunny.mobile"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -41,10 +39,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".dev"
+        }
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Sign separately after build verification. No fallback to a disposable key.
+            signingConfig = null
         }
     }
 }
