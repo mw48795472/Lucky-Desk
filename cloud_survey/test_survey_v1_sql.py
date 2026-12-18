@@ -8,6 +8,7 @@ import subprocess
 
 MIGRATION = Path(__file__).with_name('survey-release') / 'survey_drafts.sql'
 PROFILE = MIGRATION.with_name('member_profiles.sql')
+COMMENT = MIGRATION.with_name('comment_workspace.sql')
 RUNNER = r"""
 import { PGlite } from '@electric-sql/pglite'
 import assert from 'node:assert/strict'
@@ -80,6 +81,44 @@ await db.exec(`
     ('${B}','entries','not-an-event','{}');
 `)
 await db.exec(migration)
+const comments = async (op, {user=a,event='public',rev=null,payload=null,proof=guard}={}) =>
+  scalar('select public.lucky_comment($1,$2,$3,$4,$5,$6,$7::jsonb)',
+    [user.sid,user.actor,proof,event,op,rev,payload===null?null:JSON.stringify(payload)])
+const post={url:'https://www.instagram.com/p/Example044',text:'봄꽃이 기다려져요! @friend',checked:['comment','tag']}
+const clear={url:'',text:'',checked:[]}
+const preferences={instagram:'lucky',facebook:'https://www.facebook.com/profile.php?id=123',
+  friends:['ami','friend'],tone:'간결하게',interests:'꽃',emoji:true}
+await db.exec('SET ROLE unrelated')
+await assert.rejects(comments('load'),e=>e.code==='42501')
+await jwt()
+await assert.rejects(db.query('select * from lucky_private.comment_workspace'),e=>e.code==='42501')
+for (const obj of [{proof:null},{proof:'e'.repeat(64)}, {user:{...a,actor:b.actor}},
+                   {user:{...a,sid:'e'.repeat(64)}},{user:legacy}])
+  assert.deepEqual(await comments('load',obj),{status:401})
+assert.deepEqual(await comments('save',{rev:0,payload:post}),{rev:1,document:post})
+assert.deepEqual(await comments('load',{user:b}),{rev:0,document:clear})
+assert.deepEqual(await comments('load',{user:owner}),{rev:0,document:clear})
+assert.deepEqual(await comments('analyze',{event:'private'}),{ok:true})
+assert.deepEqual(await comments('analyze',{event:'private',user:b}),{status:422})
+assert.deepEqual(await comments('load',{event:null}),{status:422})
+assert.deepEqual(await comments('prefs'),{status:422})
+assert.deepEqual(await comments('savePrefs',{event:null,payload:preferences,rev:0}),{rev:1,document:preferences})
+assert.deepEqual((await comments('prefs',{event:null,user:b})).document.friends,[])
+assert.deepEqual(await comments('load'),{rev:1,document:post})
+await jwt(O)
+assert.deepEqual(await comments('save',{user:legacy,rev:0,payload:post}),{rev:1,document:post})
+await jwt()
+assert.deepEqual(await comments('load',{user:owner}),{rev:1,document:post})
+for (const invalid of [{extra:1},{text:'a'.repeat(1001)},{checked:['tag','tag']},{checked:['other']},
+                       {checked:[1]},{url:'https://example.com/'},{checked:{}}])
+  assert.deepEqual(await comments('save',{rev:1,payload:{...post,...invalid}}),{status:422})
+for (const invalid of [{friends:['same','same']},{friends:[42]},{tone:'invalid'},{emoji:0}])
+  assert.deepEqual(await comments('savePrefs',{event:null,rev:1,payload:{...preferences,...invalid}}),{status:422})
+assert.deepEqual(await comments('save',{rev:1,payload:clear}),{rev:2,document:clear})
+for (const rev of [0,1]) assert.deepEqual(await comments('save',{rev,payload:post}),{status:409})
+assert.deepEqual(await comments('load'),{rev:2,document:clear})
+await db.exec('RESET ROLE')
+console.log('PASS: comment authorization, account isolation, preferences, checklist, deletion and conflicts')
 const profile = async (user=a, opts={}) =>
   scalar('select public.lucky_profile($1,$2,$3,$4,$5,$6,$7)', [
     user.sid,user.actor,opts.key ?? guard,opts.rev == null?'load':'save',
@@ -220,14 +259,14 @@ await reject(429,'save',{user:b,data:doc,rev:30})
 console.log('PASS: sliding quotas shared across events/sessions, isolated per account and action')
 
 await db.exec(`RESET ROLE; DELETE FROM lucky_private.accounts WHERE id='${A}'`)
-for(const table of ['survey_limits','survey_drafts','member_profiles']) {
+for(const table of ['survey_limits','survey_drafts','member_profiles','comment_workspace']) {
   assert.equal(await scalar(`select count(*)::int from lucky_private.${table} where account_id='${A}'`),0)
   assert.equal(await scalar(`select count(*)::int from lucky_private.${table} where account_id is null`)>0,true)
 }
 await jwt()
 await reject(401,'load')
 assert.deepEqual(await call('load',{user:b}),{rev:30,document:doc})
-console.log('PASS: member deletion cascades only its own drafts, limits and profile')
+console.log('PASS: member deletion cascades only its own drafts, limits, profiles and comments')
 } catch (error) {
   console.error(error.message,error.where||'',error.detail||'',error.stack?.split('\n').slice(0,6))
   process.exitCode=1
@@ -239,4 +278,4 @@ console.log('PASS: member deletion cascades only its own drafts, limits and prof
 if __name__ == '__main__':
     subprocess.run(['node','--input-type=module'], check=True,
                    cwd=os.getenv('PGLITE_ROOT') or Path(__file__).parent,
-                   input=RUNNER.replace('__MIGRATION__',json.dumps(MIGRATION.read_text()+'\n'+PROFILE.read_text())),text=True)
+                   input=RUNNER.replace('__MIGRATION__',json.dumps(MIGRATION.read_text()+'\n'+PROFILE.read_text()+'\n'+COMMENT.read_text())),text=True)

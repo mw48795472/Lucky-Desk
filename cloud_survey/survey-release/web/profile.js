@@ -145,6 +145,7 @@ const MemberProfile=(()=>{
     dialog.innerHTML='<div class="dialogTop"><h2 id="profileHeading">내 정보</h2>'+
       '<button type="button" class="icon" id="profileClose" aria-label="내 정보 닫기">'+icon('x',21)+'</button></div>'+
       '<div class="profileBody"><p>웹과 앱에서 함께 사용하는 내 응모 정보입니다.</p>'+
+      '<button type="button" data-comment-prefs aria-haspopup="dialog" class="cpShortcut">댓글 설정'+icon('right',16)+'</button>'+
       '<form id="profileForm" method="post"><fieldset id="profileControls">'+
       '<div id="profileView" hidden>'+
       '<div class="profileCaption"><strong>기본 정보</strong><button type="button" id="profileReveal" aria-pressed="false">보기</button></div>'+
@@ -209,6 +210,7 @@ const MemberProfile=(()=>{
     if(event.target.closest('button[data-profile-open]'))open();
   });
   function reset(){
+    CommentDraft.reset();
     close();
     document.getElementById('profileRetry')?.remove();
   }
