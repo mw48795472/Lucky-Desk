@@ -246,7 +246,7 @@ const CommentDraft=(()=>{
       '<small>수집한 안내 문구에서 조건을 찾아요. 누락된 내용은 직접 붙여 넣으세요. 원문은 저장하지 않아요.</small>'+
       '<button class="outline" id="cmAnalyze">'+icon('refresh',16)+'참여 조건 다시 찾기</button>'+
       '<div class="cmBar"><h3>참여 체크리스트</h3><span id="cmProgress"></span></div>'+
-      '<div id="cmTasks"></div><small>실제로 마친 항목만 체크하세요. 댓글은 게시물에서 직접 등록해야 해요.</small></div></section></div>'+
+      '<div id="cmTasks"></div><button type="button" id="cmProof">'+icon('camera',16)+'구독 인증 캡처</button><small>실제로 마친 항목만 체크하세요. 댓글은 게시물에서 직접 등록해야 해요.</small></div></section></div>'+
       '<div class="cmFoot"><div class="cmFeedback"><p id="cmNote" role="status"></p>'+
       '<button id="cmReload" hidden>저장본 불러오기</button></div>'+
       '<div class="cmFlex"><button id="cmDetail">참여 기록</button><button id="cmClear">지우기</button>'+
@@ -274,6 +274,8 @@ const CommentDraft=(()=>{
     const checked=()=>[...cm('Tasks').querySelectorAll(':checked')].map(el=>el.value);
     const record=()=>({url:cm('Url').value.trim(),text:cm('Text').value,checked:checked()});
     const url=()=>postLink(cm('Url').value.trim());
+    cm('Proof').onclick=()=>ProofEvents.open({...e,steps:cm('Source').value,
+      relatedLinks:[url(),e.steps,...(e.relatedLinks||[])]});
     const network=()=>url()?(url().includes('instagram.com/')?'instagram':'facebook'):analysis.platform;
     function tokenList(){
       return [...cm('Extras').querySelectorAll('input:checked')].map(el=>
@@ -492,5 +494,5 @@ const CommentDraft=(()=>{
     if(editor?.dirty||preferences?.dirty){ev.preventDefault();ev.returnValue=true;}
   });
   window.addEventListener('pagehide',reset);
-  return {eligible,launch,reset};
+  return {eligible,launch,reset,postLink};
 })();

@@ -6,6 +6,8 @@ import 'comment_page.dart';
 import 'survey.dart';
 import 'survey_page.dart';
 import 'profile.dart';
+import 'proof_links.dart';
+import 'proof_page.dart';
 import 'cloud.dart';
 
 const pine = Color(0xff00694e);
@@ -151,10 +153,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     for (final e in value.events) {
       channels[e] = eventPlatforms(e);
       if (isCommentEvent(e)) channels[e]!.add('댓글형');
+      if (isProofEvent(e)) channels[e]!.add('구독 인증');
     }
     final available = channels.values.expand((values) => values).toSet();
     platforms = [
-      for (final name in ['댓글형', '네이버폼', '구글폼'])
+      for (final name in ['구독 인증', '댓글형', '네이버폼', '구글폼'])
         if (available.remove(name)) name,
       ...(available.toList()..sort()),
     ];
@@ -786,6 +789,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
           final e = items[i - 1];
           final hasSurvey = formLinks(e).isNotEmpty;
           final hasComments = channels[e]!.contains('댓글형');
+          final hasProof = channels[e]!.contains('구독 인증');
           return Card(
             color: Colors.white,
             elevation: 0,
@@ -799,12 +803,25 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                 e['title'] ?? '',
                 style: const TextStyle(fontWeight: FontWeight.bold, color: ink),
               ),
-              subtitle: Text(
-                [
-                  e['host'],
-                  e['end'],
-                  states[e['state']],
-                ].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    [e['host'], e['end'], states[e['state']]]
+                        .whereType<String>()
+                        .where((s) => s.isNotEmpty)
+                        .join(' · '),
+                  ),
+                  if (hasProof)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      onPressed: busy || stale
+                          ? null
+                          : () => ProofPage.show(context, e, browse),
+                      icon: const Icon(Icons.screenshot_outlined, size: 18),
+                      label: const Text('인증 캡처'),
+                    ),
+                ],
               ),
               trailing: hasSurvey || hasComments
                   ? Row(
@@ -911,6 +928,18 @@ class _EditorState extends State<Editor> {
               icon: const Icon(Icons.chat_bubble_outline_rounded),
               label: const Text('댓글 응모 · AI 초안'),
             ),
+            if (isProofEvent(e))
+              FilledButton.icon(
+                onPressed: () => ProofPage.show(context, e, browse),
+                icon: const Icon(Icons.screenshot_outlined),
+                label: const Text('구독 인증 캡처'),
+              )
+            else
+              OutlinedButton.icon(
+                onPressed: () => ProofPage.show(context, e, browse),
+                icon: const Icon(Icons.screenshot_outlined),
+                label: const Text('구독 인증 캡처'),
+              ),
             for (final k in ['host', 'prize', 'steps', 'details'])
               if ((e[k] ?? '').toString().isNotEmpty)
                 Padding(

@@ -8,8 +8,23 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var proof: ProofDocuments? = null
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (proof?.handleResult(requestCode, resultCode, data) != true) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
+    override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        proof?.close()
+        proof = null
+        super.cleanUpFlutterEngine(engine)
+    }
+
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        proof = ProofDocuments(this, engine.dartExecutor.binaryMessenger)
         engine.platformViewsController.registry.registerViewFactory(
             "app.luckbunny/form-preview", FormPreviewFactory()
         )

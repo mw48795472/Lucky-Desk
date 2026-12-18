@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'cloud.dart';
+import 'proof_links.dart';
+import 'proof_page.dart';
 import 'survey.dart';
 import 'survey_workspace.dart';
 
@@ -688,6 +690,22 @@ class _SurveyPageState extends State<SurveyPage> {
                             ),
                           ],
                         ),
+                        if (isProofEvent(widget.event) ||
+                            questions.any(
+                              (q) => isProofEvent(q) || q['type'] == 'file',
+                            ))
+                          OutlinedButton.icon(
+                            onPressed: busy
+                                ? null
+                                : () => ProofPage.show(context, {
+                                    ...widget.event,
+                                    if (formAddress(url.text)
+                                        case final String link)
+                                      'directUrl': link,
+                                  }, widget.open),
+                            icon: const Icon(Icons.screenshot_outlined),
+                            label: const Text('구독 인증 캡처'),
+                          ),
                         if (questions.isNotEmpty)
                           ExpansionTile(
                             tilePadding: EdgeInsets.zero,

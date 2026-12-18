@@ -1,13 +1,21 @@
 {
   "static/app.js": {
     "before": "bb84d5750629473392fdb342290fd9901364dd2c76ebe92e143cbb52c425fbc8",
-    "after": "a40a6976b0a7cf1d6b3adfb4d8bf8b9315a30495b855802adcea59511bf887c0",
+    "after": "a1f3d1693e87fcb62d59edabeee7731ae6bddadc1251a2768030430badff1940",
     "edits": [
+      [
+        3,
+        3,
+        [
+          "  camera:'<path d=\"M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z\"/><circle cx=\"12\" cy=\"13\" r=\"4\"/>',\n"
+        ]
+      ],
       [
         285,
         286,
         [
           "    <div class=\"type\"><span class=\"tag m${data.methods.indexOf(e.method)}\">${esc(e.method)}</span>\n",
+          "      ${ProofEvents.eligible(e)?ProofEvents.launch(e):''}\n",
           "      ${CommentDraft.eligible(e)?CommentDraft.launch(e):''}\n",
           "      <button type=\"button\" class=\"surveyLaunch\" data-id=\"${esc(e.id)}\" data-action=\"survey\" aria-haspopup=\"dialog\" aria-label=\"${esc(e.title)} 설문 AI 초안\">${icon('sparkles',15)}AI 초안</button>\n",
           "    </div>\n"
@@ -38,6 +46,7 @@
         630,
         630,
         [
+          "    ${ProofEvents.launch(e,true)}\n",
           "    ${CommentDraft.launch(e,true)}\n",
           "    ${SurveyDraft.panel()}\n"
         ]
@@ -54,6 +63,13 @@
         759,
         [
           "  if(['close','detail','survey','draw','editLink','edit','delete'].includes(d.action)&&!SurveyDraft.mayLeave())return;\n"
+        ]
+      ],
+      [
+        760,
+        760,
+        [
+          "  else if(d.action==='proof')ProofEvents.open(e);\n"
         ]
       ],
       [
@@ -102,7 +118,7 @@
   },
   "static/index.html": {
     "before": "fb7784ab3dd60d4964afc1a8bee1ef3ce85d3db31b1f384adcf6f9417e4414dc",
-    "after": "b7b4ecafb11b41f1f6fb51cdcc90195572e6f4edf1f3c6ccafc85630bfd1ef42",
+    "after": "1ea58c45dd19e2317176a536d9788a424a150f99c3541a5c423300e4b0aa50c9",
     "edits": [
       [
         13,
@@ -112,6 +128,9 @@
           "  <script src=\"/survey.js\" defer></script>\n",
           "  <link rel=\"stylesheet\" href=\"/survey-platforms.css\">\n",
           "  <script src=\"/survey-platforms.js\" defer></script>\n",
+          "  <link rel=\"stylesheet\" href=\"/proof.css\">\n",
+          "  <script src=\"/proof.js\" defer></script>\n",
+          "  <script src=\"/proof-events.js\" defer></script>\n",
           "  <link rel=\"stylesheet\" href=\"/comment.css\">\n",
           "  <script src=\"/comment.js\" defer></script>\n",
           "  <script src=\"/inbox.js\" defer></script><script src=\"/talk.js\" defer></script><script src=\"/profile.js\" defer></script><script src=\"/cloud.js\" defer></script><script src=\"/insights.js\" defer></script><script src=\"/app.js\" defer></script>\n",
@@ -185,7 +204,7 @@
   },
   "build.mjs": {
     "before": "ae5059e0a0ae23f16c642130e4baca99442d062b7b2ba4aa2d109dca13231233",
-    "after": "d4b213c5caa0662451f760d926dcb12e19bc39ce9843cb4fa2c1784303387b08",
+    "after": "b9ddfbd67ecc6c72719bf72f9695ace1746cef2d01cc8001b07e72ed5c3ad6de",
     "edits": [
       [
         4,
@@ -199,7 +218,7 @@
         7,
         8,
         [
-          "for(const file of ['inbox.js','profile.js','profile.css','comment.js','comment.css','cloud.js','talk.js','cloud.css','manifest.webmanifest','sw.js']){\n"
+          "for(const file of ['inbox.js','profile.js','profile.css','comment.js','comment.css','proof.js','proof.css','proof-events.js','cloud.js','talk.js','cloud.css','manifest.webmanifest','sw.js']){\n"
         ]
       ]
     ]

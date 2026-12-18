@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import 'cloud.dart';
 import 'comment_links.dart';
+import 'proof_links.dart';
+import 'proof_page.dart';
 import 'comment_settings.dart';
 import 'survey.dart' show sensitive;
 
@@ -541,6 +543,19 @@ class _CommentPageState extends State<CommentPage> {
                   checked.remove(entry.key);
                 }
               }),
+            ),
+          if (rows.containsKey('proof') ||
+              rows.containsKey('follow') ||
+              isProofEvent(widget.event))
+            OutlinedButton.icon(
+              onPressed: busy
+                  ? null
+                  : () => ProofPage.show(context, {
+                      ...widget.event,
+                      if (link != null) 'entryUrl': link,
+                    }, widget.open),
+              icon: const Icon(Icons.screenshot_outlined),
+              label: const Text('구독 인증 캡처'),
             ),
           const Text('실제로 마친 항목만 체크하고 댓글과 함께 저장하세요. 응모 완료는 이벤트 상세에서 직접 기록하세요.'),
           TextButton(

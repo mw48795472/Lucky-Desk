@@ -210,6 +210,7 @@ const MemberProfile=(()=>{
     if(event.target.closest('button[data-profile-open]'))open();
   });
   function reset(){
+    window.LuckyProof.close();
     CommentDraft.reset();
     close();
     document.getElementById('profileRetry')?.remove();

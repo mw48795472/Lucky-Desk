@@ -29,3 +29,5 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Test packaged extension with synthetic form and mocked network
         run: python -B test_naver_handoff.py
+      - name: Verify local proof capture and redacted PNG pixels
+        run: python -B cloud_survey/test_proof_web.py
