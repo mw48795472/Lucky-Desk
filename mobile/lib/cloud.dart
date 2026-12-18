@@ -22,10 +22,12 @@ class RegisteredWithoutSession extends CloudError {
 
 class Snapshot {
   final String account;
+  final bool hasPcAgent;
   final Object version;
   final List<Json> events;
   Snapshot(Json data)
     : account = data['account'] as String? ?? '',
+      hasPcAgent = data['member'] == false && data['agent'] is Map,
       version = data['status']['version'] as Object,
       events = (data['events'] as List).cast<Json>();
   String get key => account.isEmpty ? '@email' : account;
@@ -49,8 +51,9 @@ class Session {
 
   Future<Json> send(String op, Json body, String? account) async {
     final session = _session;
-    final drafting =
-        (op == 'survey' || op == 'comment') && body['action'] == 'draft';
+    final aiRequest =
+        (op == 'survey' || op == 'comment') && body['action'] == 'draft' ||
+        op == 'survey' && body['action'] == 'analyzeEvent';
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
     try {
@@ -94,7 +97,13 @@ class Session {
         return result;
       }
 
-      return await perform().timeout(Duration(seconds: drafting ? 75 : 35));
+      return await perform().timeout(Duration(seconds: aiRequest ? 75 : 35));
+    } on TimeoutException {
+      throw CloudError(
+        aiRequest
+            ? 'AI 응답 시간이 초과됐습니다. 잠시 후 다시 시도하세요.'
+            : '응답 시간이 초과됐습니다. 연결을 확인한 뒤 다시 시도하세요.',
+      );
     } on CloudError {
       rethrow;
     } catch (_) {

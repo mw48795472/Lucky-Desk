@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'account.dart';
 import 'comment_links.dart';
 import 'comment_page.dart';
+import 'event_analysis_page.dart';
 import 'survey.dart';
 import 'survey_page.dart';
 import 'profile.dart';
@@ -305,21 +306,39 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> openSurvey(Json event, {BuildContext? sheet}) async {
-    final base = snapshot!;
-    final expired = await Navigator.push<bool>(
-      sheet ?? context,
-      MaterialPageRoute(
-        builder: (_) => SurveyPage(
+  Future<void> openAnalysis(Json event, {BuildContext? sheet}) =>
+      _openEventPage(
+        sheet,
+        (base) => EventAnalysisPage(
           key: ValueKey((base.key, event['id'])),
           event: event,
-          request: (action, body) =>
-              cloud.survey(base, event['id'], action, body),
+          cloud: cloud,
+          account: base,
           open: browse,
-          importSingleLink: sheet == null,
-          profile: (from) => showProfile(from, base),
         ),
-      ),
+      );
+
+  Future<void> openSurvey(Json event, {BuildContext? sheet}) => _openEventPage(
+    sheet,
+    (base) => SurveyPage(
+      key: ValueKey((base.key, event['id'])),
+      event: event,
+      request: (action, body) => cloud.survey(base, event['id'], action, body),
+      open: browse,
+      importSingleLink: sheet == null,
+      profile: (from) => showProfile(from, base),
+    ),
+  );
+
+  Future<void> _openEventPage(
+    BuildContext? sheet,
+    Widget Function(Snapshot) page,
+  ) async {
+    final base = snapshot!;
+    FocusScope.of(sheet ?? context).unfocus();
+    final expired = await Navigator.push<bool>(
+      sheet ?? context,
+      MaterialPageRoute(builder: (_) => page(base)),
     );
     if (expired != true || !mounted || snapshot != base) return;
     if (sheet != null && sheet.mounted) Navigator.pop(sheet);
@@ -363,6 +382,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       useSafeArea: true,
       builder: (context) => Editor(
         event: e,
+        onAnalysis: () => openAnalysis(e, sheet: context),
         onSurvey: () => openSurvey(e, sheet: context),
         onComment: () => openComments(e, sheet: context),
       ),
@@ -835,15 +855,26 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                         .where((s) => s.isNotEmpty)
                         .join(' · '),
                   ),
-                  if (hasProof)
-                    TextButton.icon(
-                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                      onPressed: busy || stale
-                          ? null
-                          : () => ProofPage.show(context, e, browse),
-                      icon: const Icon(Icons.screenshot_outlined, size: 18),
-                      label: const Text('인증 캡처'),
-                    ),
+                  Wrap(
+                    spacing: 12,
+                    children: [
+                      TextButton.icon(
+                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                        onPressed: busy || stale ? null : () => openAnalysis(e),
+                        icon: const Icon(Icons.auto_awesome, size: 18),
+                        label: const Text('AI 분석'),
+                      ),
+                      if (hasProof)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                          onPressed: busy || stale
+                              ? null
+                              : () => ProofPage.show(context, e, browse),
+                          icon: const Icon(Icons.screenshot_outlined, size: 18),
+                          label: const Text('인증 캡처'),
+                        ),
+                    ],
+                  ),
                 ],
               ),
               trailing: hasSurvey || hasComments
@@ -883,10 +914,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
 
 class Editor extends StatefulWidget {
   final Json event;
-  final VoidCallback onSurvey, onComment;
+  final VoidCallback onAnalysis, onSurvey, onComment;
   const Editor({
     super.key,
     required this.event,
+    required this.onAnalysis,
     required this.onSurvey,
     required this.onComment,
   });
@@ -940,6 +972,11 @@ class _EditorState extends State<Editor> {
                   ),
                 ),
               ],
+            ),
+            FilledButton.icon(
+              onPressed: widget.onAnalysis,
+              icon: const Icon(Icons.auto_awesome),
+              label: const Text('AI 에이전트 분석'),
             ),
             FilledButton.tonalIcon(
               onPressed: widget.onSurvey,
