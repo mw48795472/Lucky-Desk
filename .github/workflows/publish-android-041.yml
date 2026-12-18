@@ -1,0 +1,63 @@
+name: Publish verified Luck Bunny Android 0.4.1
+on:
+  push:
+    branches: [codex/publish-android-0-4-1]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'mw48795472/Lucky-Desk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Publish verified APK and desktop helper
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=mw48795472/Lucky-Desk
+          commit=e018e11eb988bb1220f037af38c81ef58471ebe2
+          apk=Luck-Bunny-0.4.1.apk
+          helper=luck-bunny-naver.zip
+          helper_digest=e01609309ec6d94d6e5e0c3444d975af26d1229784304bfcac7488a1ca2d0ad9
+          status=$(gh api repos/$repo/actions/runs/50187899012 --jq '[.head_sha,.conclusion] | join(" ")')
+          test "$status" = "$commit success"
+          gh api repos/$repo/actions/artifacts/17178641210/zip > build.zip
+          echo '9bb0407f01a70d9c2dbbf120c6ccf87824e889d2b49805e28c7228e95c7c1ba2  build.zip' | sha256sum --check
+          unzip -p build.zip app-release.apk > "$apk"
+          test "$(unzip -Z1 build.zip)" = app-release.apk
+          test -s "$apk"
+          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$build_tools/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='app.luckbunny.luck_bunny' versionCode='6' versionName='0.4.1'" badging.txt
+          grep -F "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'" badging.txt || (grep '^native-code:' badging.txt | grep arm64-v8a | grep armeabi-v7a | grep x86_64)
+          "$build_tools/apksigner" verify --print-certs "$apk" > signature.txt
+          grep -F 'Signer #1 certificate SHA-256 digest:' signature.txt
+          if grep -F '2ed0d72d370b1aaf96d4d654ba4ec6dc58ebce89d60d002b9b3aa7eab3e8b68f' signature.txt; then exit 1; fi
+          unzip -p "$apk" assets/assist/fill.js > android.js
+          echo "5d9032fff24bb7c6fab4b4c9d32712095e243d0566e652efee11ce3a76943d94  android.js" | sha256sum -c -
+          digest=$(sha256sum "$apk" | cut -d' ' -f1)
+          echo "$digest  $apk"
+          curl -fsSL --retry 2 https://lucky-desk.vercel.app/luck-bunny-naver.zip -o "$helper"
+          echo "$helper_digest  $helper" | sha256sum --check
+          unzip -p "$helper" fill.js > desktop.js
+          cmp desktop.js android.js
+          cat > release.md <<'END_NOTES'
+          **[Android 0.4.1 APK 다운로드](https://github.com/mw48795472/Lucky-Desk/releases/download/android-v0.4.1/Luck-Bunny-0.4.1.apk)** · [PC용 Chrome·Edge 도우미](https://github.com/mw48795472/Lucky-Desk/releases/download/android-v0.4.1/luck-bunny-naver.zip) · [운영 웹](https://lucky-desk.vercel.app/)
+
+          이벤트 상세의 **설문 답변 · AI 초안**에서 공개 네이버폼 문항을 불러와 서술형 답변을 작성하고 저장하세요.
+
+          - Android에서는 **저장본 검토 → 네이버폼에 자동 입력**을 선택하면 앱 안에서 설문이 열립니다.
+          - PC에서는 ZIP의 압축을 풀고 Chrome 또는 Edge 확장 프로그램 관리에서 개발자 모드로 해당 폴더를 한 번 로드합니다. Luck Bunny 웹을 새로고침한 뒤 **응모 준비하기 → 네이버폼 자동 입력으로 열기**를 누르세요.
+          - 비어 있는 서술형 칸만 자동으로 채웁니다. 내용은 네이버폼 페이지에서 볼 수 있습니다. 여러 쪽이면 직접 다음 쪽으로 넘어가세요. 답변을 확인하고 직접 제출하세요.
+          - 로그인이나 본인 인증이 필요한 설문, 개인정보 및 동의 항목, 제목이 중복되거나 달라진 문항은 원본에서 직접 입력합니다. 답변 복사와 기존 구글폼 미리 입력도 그대로 사용할 수 있습니다.
+
+          **개인 설치용 테스트 서명 APK입니다.** 0.4.0과 서명이 다릅니다. 기존 앱에서 편집 중인 답변은 저장하고 웹에서 같은 계정으로 로그인해 확인하세요. 이전 앱을 삭제한 후 새 APK를 설치하면 됩니다.
+
+          [PR #15](https://github.com/mw48795472/Lucky-Desk/pull/15) · [PC 설치 안내](https://github.com/mw48795472/Lucky-Desk/blob/e018e11eb988bb1220f037af38c81ef58471ebe2/naver_assist/README.md) · [통합 PR #16](https://github.com/mw48795472/Lucky-Desk/pull/16) · [빌드 기록](https://github.com/mw48795472/Lucky-Desk/actions/runs/50187899012)
+          END_NOTES
+          printf '\n\nAPK SHA-256  `%s`\n\nZIP SHA-256  `%s`\n' "$digest" "$helper_digest" >> release.md
+          gh release create android-v0.4.1 "$apk" "$helper" --repo "$repo" --target "$commit" --prerelease --title 'Luck Bunny Android v0.4.1' --notes-file release.md
+          test "$(gh api repos/$repo/releases/tags/android-v0.4.1 --jq '.assets[] | select(.name == "Luck-Bunny-0.4.1.apk") | .digest')" = "sha256:$digest"
+          test "$(gh api repos/$repo/releases/tags/android-v0.4.1 --jq '.assets[] | select(.name == "luck-bunny-naver.zip") | .digest')" = "sha256:$helper_digest"
