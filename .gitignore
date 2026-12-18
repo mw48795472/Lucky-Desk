@@ -22,3 +22,5 @@ LuckBunny-*.json
 *.apk
 *.idsig
 key.properties
+
+node_modules/

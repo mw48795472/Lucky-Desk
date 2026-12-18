@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/naver_assist/**/*.ts"
+  ],
+  "compilerOptions": {
+    "types": [
+      "chrome"
+    ]
+  }
+}

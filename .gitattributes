@@ -1,0 +1,7 @@
+# JavaScript files are packaged builds of the reviewed sources in src/.
+/static/*.js linguist-generated=true
+/web/*.js linguist-generated=true
+/extension/*.js linguist-generated=true
+/naver_assist/*.js linguist-generated=true
+/cloud_survey/survey-release/**/*.js linguist-generated=true
+/test_*.js linguist-generated=true

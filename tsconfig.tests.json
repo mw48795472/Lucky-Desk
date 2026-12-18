@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/test_*.ts",
+    "tools/*.mts",
+    "src/static/insights.ts"
+  ],
+  "compilerOptions": {
+    "types": [
+      "node"
+    ],
+    "rootDir": ".",
+    "esModuleInterop": true,
+    "module": "CommonJS",
+    "moduleResolution": "node"
+  }
+}

@@ -30,6 +30,10 @@ document.querySelector('.sd-naver-fill').onclick = () => {
 document.querySelector('#another').onclick = ask;
 </script>"""
 MOCK = """
+function importScripts(path) {
+  if (path !== 'fill.js') throw Error('Unexpected worker script');
+  // fill.js is injected by the fixture before the service worker.
+}
 const handlers = {};
 const listener = key => ({addListener: fn => {handlers[key] = fn;}});
 const created = [], injected = [];
@@ -91,7 +95,8 @@ def run(context):
     context.route("**/*", mock)
     context.set_default_timeout(5000)
     page = context.new_page()
-    app = isolate(page, MOCK + (ROOT / "background.js").read_text() + (ROOT / "bridge.js").read_text())
+    scripts = ("fill.js", "background.js", "bridge.js")
+    app = isolate(page, MOCK + "\n".join((ROOT / name).read_text() for name in scripts))
     page.goto("https://other.test/")
     assert not page.evaluate("document.documentElement.dataset.luckBunnyNaver")
     page.goto(SITE)
@@ -113,6 +118,9 @@ def run(context):
         {"url": FORM, "rows": [dict(ROW, type="CHOICE")]},
         {"url": FORM, "rows": [dict(ROW, answer="x" * 1001)]},
         {"url": FORM, "rows": [dict(ROW, extra=True)]},
+        {"url": FORM, "rows": [dict(ROW, answer="010-1234-5678")]},
+        {"url": FORM, "rows": [dict(ROW, question="주소")]},
+        {"url": FORM, "rows": [ROW, dict(ROW, qid="101")]},
     ]
     for number, payload in enumerate(malformed, 1):
         page.evaluate("value => { window.current = value; }", payload)

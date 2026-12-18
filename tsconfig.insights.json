@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/static/insights.ts",
+    "src/static/insights-commonjs.d.ts",
+    "src/web/**/*.ts"
+  ]
+}
