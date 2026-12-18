@@ -5,10 +5,20 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Package only the shared, reviewed helper, never fixtures or test scripts.
+val assistAssets = layout.buildDirectory.dir("generated/naverAssets")
+val copyNaverAssist = tasks.register<Sync>("copyNaverAssist") {
+    val source = rootProject.file("../../naver_assist/fill.js")
+    require(source.isFile) { "Missing naver_assist/fill.js. Build from a full checkout." }
+    from(source) { into("assist") }
+    into(assistAssets)
+}
+
 android {
     namespace = "app.luckbunny.luck_bunny"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
+    sourceSets.getByName("main").assets.srcDir(assistAssets)
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -38,6 +48,8 @@ android {
         }
     }
 }
+
+tasks.named("preBuild").configure { dependsOn(copyNaverAssist) }
 
 flutter {
     source = "../.."

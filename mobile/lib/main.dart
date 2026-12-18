@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'account.dart';
+import 'survey_page.dart';
 import 'cloud.dart';
 
 const pine = Color(0xff00694e);
@@ -223,7 +224,33 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => Editor(event: e),
+      builder: (context) => Editor(
+        event: e,
+        onSurvey: () async {
+          final expired = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => SurveyPage(
+                key: ValueKey((base.key, e['id'])),
+                event: e,
+                request: (action, body) =>
+                    cloud.survey(base, e['id'], action, body),
+                open: browse,
+              ),
+            ),
+          );
+          if (expired == true &&
+              context.mounted &&
+              mounted &&
+              snapshot == base) {
+            Navigator.pop(context);
+            setState(() {
+              reset();
+              error = '세션이 만료됐습니다. 다시 로그인하세요.';
+            });
+          }
+        },
+      ),
     );
     if (!mounted || changes == null) return;
     await run(() async {
@@ -612,7 +639,8 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
 
 class Editor extends StatefulWidget {
   final Json event;
-  const Editor({super.key, required this.event});
+  final VoidCallback onSurvey;
+  const Editor({super.key, required this.event, required this.onSurvey});
   @override
   State<Editor> createState() => _EditorState();
 }
@@ -663,6 +691,11 @@ class _EditorState extends State<Editor> {
                   ),
                 ),
               ],
+            ),
+            FilledButton.tonalIcon(
+              onPressed: widget.onSurvey,
+              icon: const Icon(Icons.edit_note),
+              label: const Text('설문 답변 · AI 초안'),
             ),
             for (final k in ['host', 'prize', 'steps', 'details'])
               if ((e[k] ?? '').toString().isNotEmpty)
