@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'cloud.dart';
+import 'proof_links.dart';
+import 'proof_page.dart';
 import 'survey.dart';
 import 'survey_workspace.dart';
 
@@ -12,6 +14,8 @@ enum _Open { original, google, naver }
 class SurveyPage extends StatefulWidget {
   final Json event;
   final SurveyRequest request;
+  // Opening an independent account page never passes values into the draft.
+  final Future<bool> Function(BuildContext)? profile;
   final bool importSingleLink;
   final Future<void> Function(BuildContext, String) open;
   const SurveyPage({
@@ -19,6 +23,7 @@ class SurveyPage extends StatefulWidget {
     required this.event,
     required this.request,
     this.importSingleLink = false,
+    this.profile,
     required this.open,
   });
 
@@ -573,6 +578,17 @@ class _SurveyPageState extends State<SurveyPage> {
             ],
           ),
           actions: [
+            if (widget.profile != null)
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        final expired = await widget.profile!(context);
+                        if (expired && context.mounted)
+                          Navigator.pop(context, true);
+                      },
+                child: const Text('내 정보'),
+              ),
             IconButton(
               onPressed: busy ? null : load,
               icon: const Icon(Icons.refresh),
@@ -674,6 +690,22 @@ class _SurveyPageState extends State<SurveyPage> {
                             ),
                           ],
                         ),
+                        if (isProofEvent(widget.event) ||
+                            questions.any(
+                              (q) => isProofEvent(q) || q['type'] == 'file',
+                            ))
+                          OutlinedButton.icon(
+                            onPressed: busy
+                                ? null
+                                : () => ProofPage.show(context, {
+                                    ...widget.event,
+                                    if (formAddress(url.text)
+                                        case final String link)
+                                      'directUrl': link,
+                                  }, widget.open),
+                            icon: const Icon(Icons.screenshot_outlined),
+                            label: const Text('구독 인증 캡처'),
+                          ),
                         if (questions.isNotEmpty)
                           ExpansionTile(
                             tilePadding: EdgeInsets.zero,

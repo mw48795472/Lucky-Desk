@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'account.dart';
+import 'comment_links.dart';
+import 'comment_page.dart';
 import 'survey.dart';
 import 'survey_page.dart';
+import 'profile.dart';
+import 'proof_links.dart';
+import 'proof_page.dart';
 import 'cloud.dart';
 
 const pine = Color(0xff00694e);
@@ -64,8 +69,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   final user = TextEditingController(),
       password = TextEditingController(),
       confirm = TextEditingController(),
+      signupName = TextEditingController(),
+      signupPhone = TextEditingController(),
       query = TextEditingController();
   Snapshot? snapshot;
+  MemberProfile? pendingProfile;
   bool busy = false, stale = false;
   bool joining = false, showPassword = false;
   String error = '', filter = '전체';
@@ -83,7 +91,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    for (final c in [user, password, confirm, query]) {
+    for (final c in [user, password, confirm, query, signupName, signupPhone]) {
       c.dispose();
     }
     session.clear();
@@ -102,6 +110,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   void reset() {
     session.clear();
     snapshot = null;
+    pendingProfile = null;
     query.clear();
     user.clear();
     clearPasswords();
@@ -143,10 +152,12 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     channels.clear();
     for (final e in value.events) {
       channels[e] = eventPlatforms(e);
+      if (isCommentEvent(e)) channels[e]!.add('댓글형');
+      if (isProofEvent(e)) channels[e]!.add('구독 인증');
     }
     final available = channels.values.expand((values) => values).toSet();
     platforms = [
-      for (final name in ['네이버폼', '구글폼'])
+      for (final name in ['구독 인증', '댓글형', '네이버폼', '구글폼'])
         if (available.remove(name)) name,
       ...(available.toList()..sort()),
     ];
@@ -161,6 +172,8 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   void clearPasswords() {
     password.clear();
     confirm.clear();
+    signupName.clear();
+    signupPhone.clear();
     showPassword = false;
   }
 
@@ -179,6 +192,9 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     session.clear();
     showPassword = false;
     try {
+      final info = joining
+          ? MemberProfile.input(signupName.text, signupPhone.text)
+          : null;
       final value = joining
           ? await cloud.register(user.text, password.text, confirm.text)
           : await cloud.login(user.text, password.text);
@@ -186,6 +202,27 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       clearPasswords();
       joining = false;
       accept(value);
+      if (info != null && !info.isEmpty) {
+        try {
+          await cloud.saveProfile(value, info);
+        } catch (e) {
+          if (!mounted || snapshot != value) return;
+          if (e is CloudError && e.status == 401) {
+            reset();
+            error = '가입이 완료됐습니다. 다시 로그인한 뒤 내 정보를 입력하세요.';
+            return;
+          }
+          // Keep the retry only in memory for this authenticated account.
+          pendingProfile = info;
+        }
+      }
+    } on RegisteredWithoutSession {
+      if (mounted) {
+        session.clear();
+        clearPasswords();
+        joining = false;
+      }
+      rethrow;
     } on CloudError catch (e) {
       session.clear();
       if (!joining && e.status == 401) {
@@ -236,6 +273,37 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<bool> showProfile(BuildContext from, Snapshot base) async {
+    if (busy || snapshot != base) return false;
+    FocusScope.of(from).unfocus();
+    final expired = await Navigator.push<bool>(
+      from,
+      MaterialPageRoute(
+        builder: (_) => ProfilePage(
+          key: ValueKey(base.key),
+          account: base,
+          cloud: cloud,
+          retry: pendingProfile,
+          onSaved: () {
+            if (mounted && snapshot == base && pendingProfile != null) {
+              setState(() => pendingProfile = null);
+            }
+          },
+        ),
+      ),
+    );
+    return mounted && snapshot == base && expired == true;
+  }
+
+  Future<void> openProfile() async {
+    if (await showProfile(context, snapshot!) && mounted) {
+      setState(() {
+        reset();
+        error = '세션이 만료됐습니다. 다시 로그인하세요.';
+      });
+    }
+  }
+
   Future<void> openSurvey(Json event, {BuildContext? sheet}) async {
     final base = snapshot!;
     final expired = await Navigator.push<bool>(
@@ -248,6 +316,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               cloud.survey(base, event['id'], action, body),
           open: browse,
           importSingleLink: sheet == null,
+          profile: (from) => showProfile(from, base),
         ),
       ),
     );
@@ -259,6 +328,32 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     });
   }
 
+  Future<void> openComments(Json event, {BuildContext? sheet}) async {
+    final base = snapshot!;
+    final outcome = await Navigator.push<CommentOutcome>(
+      sheet ?? context,
+      MaterialPageRoute(
+        builder: (_) => CommentPage(
+          key: ValueKey((base.key, event['id'])),
+          event: event,
+          cloud: cloud,
+          account: base,
+          open: browse,
+        ),
+      ),
+    );
+    if (!mounted || snapshot != base) return;
+    if (outcome == CommentOutcome.expired) {
+      if (sheet != null && sheet.mounted) Navigator.pop(sheet);
+      setState(() {
+        reset();
+        error = '세션이 만료됐습니다. 다시 로그인하세요.';
+      });
+    } else if (outcome == CommentOutcome.mark && sheet == null) {
+      await edit(event);
+    }
+  }
+
   Future<void> edit(Json e) async {
     final base = snapshot!;
     final changes = await showModalBottomSheet<Json>(
@@ -268,6 +363,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       builder: (context) => Editor(
         event: e,
         onSurvey: () => openSurvey(e, sheet: context),
+        onComment: () => openComments(e, sheet: context),
       ),
     );
     if (!mounted || changes == null) return;
@@ -366,12 +462,26 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   enableSuggestions: false,
                   autocorrect: false,
                   enableIMEPersonalizedLearning: false,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => authenticate(),
+                  textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
                     labelText: '비밀번호 확인',
                     prefixIcon: Icon(Icons.lock_outline),
                   ),
+                ),
+                const SizedBox(height: 20),
+                const Text(
+                  '내 정보 (선택)',
+                  style: TextStyle(fontWeight: FontWeight.bold, color: ink),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  '입력하면 내 계정에 저장하고 웹과 앱에서 함께 씁니다. AI나 설문으로 자동 전송하지 않습니다. 나중에 바꾸거나 지울 수 있어요.',
+                ),
+                const SizedBox(height: 12),
+                ProfileFields(
+                  name: signupName,
+                  phone: signupPhone,
+                  enabled: !busy,
                 ),
               ],
               if (error.isNotEmpty)
@@ -558,17 +668,39 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                         '${data.displayName}   ·   ${TimeOfDay.fromDateTime(synced!).format(context)} 동기화',
                         style: const TextStyle(color: mint),
                       ),
-                      TextButton.icon(
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          padding: EdgeInsets.zero,
-                        ),
-                        icon: const Icon(Icons.manage_accounts_outlined),
-                        onPressed: busy ? null : accountSettings,
-                        label: Text(
-                          data.account.isEmpty ? '웹에서 비밀번호 설정' : '계정 설정',
-                        ),
+                      Wrap(
+                        spacing: 18,
+                        children: [
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              padding: EdgeInsets.zero,
+                            ),
+                            icon: const Icon(Icons.person_outline),
+                            onPressed: busy ? null : openProfile,
+                            label: const Text('내 정보'),
+                          ),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              padding: EdgeInsets.zero,
+                            ),
+                            icon: const Icon(Icons.manage_accounts_outlined),
+                            onPressed: busy ? null : accountSettings,
+                            label: Text(
+                              data.account.isEmpty ? '웹에서 비밀번호 설정' : '계정 설정',
+                            ),
+                          ),
+                        ],
                       ),
+                      if (pendingProfile != null)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            '가입은 완료됐지만 기본 정보를 저장하지 못했습니다. 내 정보에서 다시 저장하세요.',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ),
                       Text(
                         '응모 $played건    당첨 $won건',
                         style: const TextStyle(
@@ -656,6 +788,8 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
             );
           final e = items[i - 1];
           final hasSurvey = formLinks(e).isNotEmpty;
+          final hasComments = channels[e]!.contains('댓글형');
+          final hasProof = channels[e]!.contains('구독 인증');
           return Card(
             color: Colors.white,
             elevation: 0,
@@ -669,18 +803,47 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                 e['title'] ?? '',
                 style: const TextStyle(fontWeight: FontWeight.bold, color: ink),
               ),
-              subtitle: Text(
-                [
-                  e['host'],
-                  e['end'],
-                  states[e['state']],
-                ].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    [e['host'], e['end'], states[e['state']]]
+                        .whereType<String>()
+                        .where((s) => s.isNotEmpty)
+                        .join(' · '),
+                  ),
+                  if (hasProof)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      onPressed: busy || stale
+                          ? null
+                          : () => ProofPage.show(context, e, browse),
+                      icon: const Icon(Icons.screenshot_outlined, size: 18),
+                      label: const Text('인증 캡처'),
+                    ),
+                ],
               ),
-              trailing: hasSurvey
-                  ? IconButton.filledTonal(
-                      tooltip: '설문 초안 열기',
-                      onPressed: busy || stale ? null : () => openSurvey(e),
-                      icon: const Icon(Icons.edit_note_rounded),
+              trailing: hasSurvey || hasComments
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (hasComments)
+                          IconButton.filledTonal(
+                            tooltip: '댓글 초안 열기',
+                            onPressed: busy || stale
+                                ? null
+                                : () => openComments(e),
+                            icon: const Icon(Icons.chat_bubble_outline_rounded),
+                          ),
+                        if (hasSurvey)
+                          IconButton.filledTonal(
+                            tooltip: '설문 초안 열기',
+                            onPressed: busy || stale
+                                ? null
+                                : () => openSurvey(e),
+                            icon: const Icon(Icons.edit_note_rounded),
+                          ),
+                      ],
                     )
                   : Icon(
                       e['saved'] == true ? Icons.bookmark : Icons.chevron_right,
@@ -697,8 +860,13 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
 
 class Editor extends StatefulWidget {
   final Json event;
-  final VoidCallback onSurvey;
-  const Editor({super.key, required this.event, required this.onSurvey});
+  final VoidCallback onSurvey, onComment;
+  const Editor({
+    super.key,
+    required this.event,
+    required this.onSurvey,
+    required this.onComment,
+  });
   @override
   State<Editor> createState() => _EditorState();
 }
@@ -755,6 +923,23 @@ class _EditorState extends State<Editor> {
               icon: const Icon(Icons.edit_note),
               label: const Text('설문 답변 · AI 초안'),
             ),
+            OutlinedButton.icon(
+              onPressed: widget.onComment,
+              icon: const Icon(Icons.chat_bubble_outline_rounded),
+              label: const Text('댓글 응모 · AI 초안'),
+            ),
+            if (isProofEvent(e))
+              FilledButton.icon(
+                onPressed: () => ProofPage.show(context, e, browse),
+                icon: const Icon(Icons.screenshot_outlined),
+                label: const Text('구독 인증 캡처'),
+              )
+            else
+              OutlinedButton.icon(
+                onPressed: () => ProofPage.show(context, e, browse),
+                icon: const Icon(Icons.screenshot_outlined),
+                label: const Text('구독 인증 캡처'),
+              ),
             for (final k in ['host', 'prize', 'steps', 'details'])
               if ((e[k] ?? '').toString().isNotEmpty)
                 Padding(

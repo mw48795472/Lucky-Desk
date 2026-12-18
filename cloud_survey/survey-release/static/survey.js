@@ -81,6 +81,7 @@ const SurveyDraft=(()=>{
           <h3>${icon('sparkles',19)} AI 초안</h3>
           <div class="sd-actions">
             <span class="sd-count"></span>
+            <button type="button" data-profile-open aria-haspopup="dialog" aria-controls="profileDialog">내 정보</button>
             <button type="button" class="sd-reload" aria-label="저장본 다시 불러오기" title="저장본 다시 불러오기">${icon('refresh',16)}</button>
           </div>
         </div>
@@ -92,6 +93,7 @@ const SurveyDraft=(()=>{
                 <input class="sd-link" aria-label="설문 링크" type="url" placeholder="구글폼 또는 네이버폼 링크" autocomplete="off" spellcheck="false">
                 <button type="button" class="outline sd-read">문항 불러오기</button>
               </div>
+              <button class="sd-proof" type="button">${icon('camera',16)}구독 인증 캡처</button>
               <p class="sd-notice" role="status"></p>
             </div>
             <div class="sd-box">
@@ -190,6 +192,7 @@ const SurveyDraft=(()=>{
     const link=get('link'),source=get('source'),picker=get('picker'),list=get('list');
     const question=get('question'),context=get('context'),notes=get('notes'),answer=get('answer');
     const agree=get('agree').querySelector('input'),review=get('review');
+    get('proof').onclick=()=>ProofEvents.open(e,link.value);
     const urls=links(e);
     if(urls.length>1){
       source.hidden=false;
@@ -630,5 +633,5 @@ const SurveyDraft=(()=>{
     select();
     task(load,notice);
   }
-  return {panel,bind,mayLeave,links};
+  return {panel,bind,mayLeave,links,cleanLink};
 })();
