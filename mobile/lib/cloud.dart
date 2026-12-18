@@ -22,15 +22,31 @@ class RegisteredWithoutSession extends CloudError {
 
 class Snapshot {
   final String account;
-  final bool hasPcAgent;
+  final Json? pcAgent;
+  final Json? pcLinks;
+  bool get hasPcAgent => pcAgent != null;
   final Object version;
   final List<Json> events;
   Snapshot(Json data)
     : account = data['account'] as String? ?? '',
-      hasPcAgent = data['member'] == false && data['agent'] is Map,
+      pcAgent = data['member'] == false && data['agent'] is Map
+          ? Json.from(data['agent'] as Map)
+          : null,
+      pcLinks = data['pcLinks'] is Map
+          ? Json.from(data['pcLinks'] as Map)
+          : null,
       version = data['status']['version'] as Object,
       events = (data['events'] as List).cast<Json>();
   String get key => account.isEmpty ? '@email' : account;
+
+  bool get pcConnected => pcLinks?['connected'] == true;
+  Iterable<Json> get pcJobs {
+    final jobs = pcLinks?['jobs'];
+    return jobs is List ? jobs.whereType<Json>() : const [];
+  }
+
+  Json? eventById(String id) => events.where((e) => e['id'] == id).singleOrNull;
+  Json? jobFor(String id) => pcJobs.where((job) => job['id'] == id).firstOrNull;
 
   String get displayName =>
       account.isEmpty || RegExp(r'^em[a-f0-9]{30}$').hasMatch(account)

@@ -1,7 +1,7 @@
 """Bounded, read-only analysis for Luck Bunny. No submission tools or navigation."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from hashlib import sha256
 from http.client import HTTPException
@@ -10,13 +10,14 @@ import os
 import re
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 import uuid
 
 import agent_tools as ai
 import destinations
 from collect import HOUSE, SOURCES, TICKET, TicketDetails, now
 import entry_directory
+import entry_forms
 import discovery
 import mcp_agent
 import rag
@@ -61,6 +62,12 @@ def fingerprint(event):
     return sha256(json.dumps([1, ai.MODEL, fields]).encode()).hexdigest()
 
 
+def link_fingerprint(event):
+    """Public controls may rotate without a title, deadline or event id change."""
+    fields = [event.get(k) for k in ("url", "entryUrl", "entryUrls")]
+    return sha256(json.dumps(fields).encode()).hexdigest()
+
+
 def eligible(event):
     return (event["source"] in SOURCES and not event["closed"] and event["state"] == "open"
             and bool(event.get("end")))
@@ -71,7 +78,11 @@ def candidate_url(event, value):
         url = destinations.normalize(value)
     except ValueError:
         return ""
-    return url if destinations.compatible(event, url) else ""
+    # Manual overrides may contain a user's own prefilled answers. Automated
+    # discovery must never persist or sync those query parameters.
+    if urlsplit(url).hostname in destinations.FORM_DOMAINS:
+        url = entry_forms.canonical_form(url)
+    return url if url and destinations.compatible(event, url) else ""
 
 
 def check_saved_candidates(event, result):
@@ -99,6 +110,10 @@ def attach(event, row):
     result = {}
     if event.get("end") and row["analysis"] and row["fingerprint"] == fingerprint(event):
         result = json.loads(row["analysis"])
+        # Older records have no control digest. Preserve those until refreshed.
+        source_key = result.pop("sourceKey", None)
+        if source_key and source_key != link_fingerprint(event):
+            result = {}
     if eligible(event):
         event["cues"] = ai.source_steps(event["steps"])
         if result:
@@ -225,15 +240,91 @@ def search(event, creds, trusted, batch=None):
     return sorted(hits.values(), key=rank, reverse=True)[:5]
 
 
+def discover_cloud(event, config, model_ready, *, timeout=50):
+    """Explicit owner request only. No SQLite, saved URLs, user notes or cached results."""
+    import mcp_server
+    import mcp_web
+
+    if not isinstance(event, dict):
+        raise ValueError("event")
+    notice = {key: event[key] if event.get(key) is not None else ""
+              for key in (*PUBLIC, "id", "url", "details", "announcement")}
+    if (event.get("state") != "open" or event.get("closed") is not False
+            or event.get("directKind") == "saved" or notice["source"] not in LINK_SOURCES
+            or any(not isinstance(v, str) or len(v) > 12000 for k, v in notice.items() if k != "winners")
+            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", notice["id"])
+            or not notice["host"].strip() or not notice["title"].strip()):
+        raise ValueError("ineligible public event")
+    notice["winners"] = 0 if event.get("winners") is None else event["winners"]
+    if type(notice["winners"]) is not int or notice["winners"] < 0:
+        raise ValueError("winners")
+    at = now()
+    if date.fromisoformat(notice["end"]) < at.date():
+        raise ValueError("expired")
+    if notice["until"]:
+        until = datetime.fromisoformat(notice["until"])
+        if until.tzinfo is None or until <= at:
+            raise ValueError("expired")
+    start = notice["url"]
+    if notice["source"] == HOUSE:
+        if mcp_web.checked(start).hostname != mcp_web.HOUSE or urlsplit(start).fragment:
+            raise ValueError("public event control")
+    elif not re.fullmatch(r"https://freeticket\.co\.kr/deal/(?!ad-)[\w-]{1,400}/", unquote(start)):
+        raise ValueError("public source")
+
+    # Fresh, event-bound evidence takes priority over model selection. Never
+    # reuse a directory object or a claimed match from the queued notice.
+    hops, original, verified, provider = 0, "skip", "", "source"
+    if notice["source"] == TICKET:
+        try:
+            original, verified = discovery.original(notice, TicketDetails())
+        except mcp_web.NETWORK_ERRORS:
+            original = "unavailable"
+        if verified:
+            verified = candidate_url(notice, verified)
+            if not verified:
+                original = "invalid"
+    if not verified and original not in CONFLICTS:
+        try:
+            match = entry_directory.Directory().find(notice)
+            if match:
+                verified = candidate_url(notice, match["url"])
+                if verified:
+                    original = provider = "directory"
+        except ERRORS:
+            # A missing public index does not authorize any new navigation.
+            pass
+    if model_ready and not verified and original not in CONFLICTS:
+        client = mcp_server.BoundClient(notice, config)
+        result = analyze(notice, config, True, timeout=timeout, web_client=client)
+        result.pop("model_seconds", None)
+        return result
+
+    # Do not send a keyword search or follow an arbitrary landing page when
+    # Ollama is unavailable. Stop on a login or any non-form destination.
+    if not verified and notice["source"] == HOUSE:
+        try:
+            verified, hops, _ = mcp_web.walk(notice, start, mcp_web.Reader(), source_only=True)
+            original = "web" if verified else "intermediate"
+        except mcp_web.NETWORK_ERRORS:
+            original = "unavailable"
+    status = "links_only" if model_ready else "offline"
+    return dict(checked=now().isoformat(timespec="seconds"), status=status, labels=[],
+                original=original, verified=verified, search="skip", links=[], selected=0,
+                directory=None, keywords=[], candidateKey="",
+                web=dict(state="verified" if verified else "review" if model_ready else "offline",
+                         hops=hops, provider=provider, calls=0, blocked=False))
+
+
 def analyze(event, config, model_ready, timeout=50, *, details=None, directory=None, fast=False, batch=None,
-            web_path=None):
+            web_path=None, web_client=None):
     creds, trusted, config_state = config
     candidates, search_state, selected = [], "skip", 0
     source_state, verified, terms, keywords = "skip", "", [], []
     match = None
     previous = event.get("analysis", {})
     web, tool_seconds, calls = None, 0, 0
-    if web_path:
+    if web_path or web_client is not None:
         def timed(fn, *args):
             nonlocal tool_seconds, calls
             started = time.monotonic()
@@ -244,7 +335,7 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
                 tool_seconds += time.monotonic() - started
 
         try:
-            with mcp_agent.Client(web_path) as client:
+            with (nullcontext(web_client) if web_client is not None else mcp_agent.Client(web_path)) as client:
                 web, candidates, verified = mcp_agent.discover(
                     client, dict(event, title=subject(event)), {**OFFICIAL, **trusted}, trusted_match, timed)
         except ERRORS:
@@ -253,14 +344,17 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
         source_state = "found" if verified else web.get("original", "web")
         if source_state not in CONFLICTS and not verified:
             source_state = "web"
-        search_state = "found" if candidates else "empty"
+        search_state = ("skip" if verified else "found" if candidates else
+                        "error" if web.get("blocked") or web["state"] in ("error", "restricted") else "empty")
         if not candidates:
-            # A failed web attempt must not erase an existing review list.
-            return dict(previous, checked=now().isoformat(timespec="seconds"), web=web,
+            # Preserve review links on a transient failure only. An old selection
+            # or candidate digest must never attach to newly checked evidence.
+            retained = previous.get("links", []) if search_state == "error" else []
+            return dict(checked=now().isoformat(timespec="seconds"), web=web,
                         original=source_state, verified=verified, directory=None,
                         status=previous.get("status", "links_only"), labels=previous.get("labels", []),
-                        links=previous.get("links", []), selected=previous.get("selected", 0),
-                        search=previous.get("search", search_state), model_seconds=tool_seconds)
+                        links=retained, selected=0, keywords=[], candidateKey="",
+                        search=search_state, model_seconds=tool_seconds)
     elif event.get("directKind") in ("directory", "saved", "web"):
         # Only the conditions are being reanalyzed. Keep the matching public evidence
         # for the default link, never the user's override.
@@ -273,6 +367,8 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
                                               or event.get("directKind") in ("agent", "detail")):
         if event["source"] == TICKET:
             source_state, verified = discovery.original(event, details or TicketDetails())
+            if verified and not candidate_url(event, verified):
+                source_state, verified = "invalid", ""
         if (not verified and source_state not in CONFLICTS and directory
                 and (event["source"] == HOUSE or event.get("until"))):
             try:
@@ -323,7 +419,7 @@ def analyze(event, config, model_ready, timeout=50, *, details=None, directory=N
         verified = candidates[selected-1]["url"]
     # Save the digest, never the candidate descriptions, credentials or model text.
     links = [dict(title=c["title"], url=c["url"]) for c in candidates]
-    if web_path:
+    if web is not None and (web_path or web_client is not None):
         model_seconds = (model_seconds or 0) + tool_seconds
         web.update(calls=calls+1, state="verified" if verified else "review")
     return dict(checked=now().isoformat(timespec="seconds"), status=status, labels=labels,
@@ -376,6 +472,7 @@ def needs_analysis(event):
 def still_eligible(rows, event, mode):
     """Recheck immediately before lookup and again when committing the result."""
     return (bool(rows) and eligible(rows[0]) and fingerprint(rows[0]) == fingerprint(event)
+            and link_fingerprint(rows[0]) == link_fingerprint(event)
             and (mode not in LINK_MODES or bool(rows[0].get("lookup"))))
 
 
@@ -495,6 +592,8 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
                         conn.execute("""UPDATE agent_state SET total=total-1,current='',item_started='',
                             revision=revision+1 WHERE token=?""", (token,))
                         continue
+                    if event["source"] in LINK_SOURCES:
+                        result["sourceKey"] = link_fingerprint(event)
                     conn.execute("INSERT OR REPLACE INTO agent_results VALUES(?,?,?)",
                                  (event["id"], fingerprint(event), json.dumps(result, ensure_ascii=False)))
                     conn.execute("""UPDATE agent_state SET done=done+1,current='',item_started='',

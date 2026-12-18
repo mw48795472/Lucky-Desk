@@ -1,0 +1,227 @@
+"""Interactive, account-scoped PC worker for Luck Bunny link requests."""
+import argparse
+import getpass
+from http.client import HTTPException
+from http.cookiejar import CookieJar
+import json
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+from urllib.error import HTTPError
+from urllib.request import build_opener, HTTPRedirectHandler, HTTPCookieProcessor, Request
+import warnings
+
+from pc_link_rules import allowed_destination
+
+
+ORIGIN = 'https://lucky-desk.vercel.app'
+POLL_SECONDS = 20
+DEADLINE = 145  # Stay below the 3 minute heartbeat and 5 minute claim lease.
+
+
+class WorkerError(Exception):
+    """Only fixed messages and HTTP codes may be printed by this CLI."""
+
+    def __init__(self, message, code=0):
+        super().__init__(message)
+        self.code = code
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _summary(analysis):
+    web = analysis.get('web') or {}
+    hops = web.get('hops', 0)
+    provider = web.get('provider', 'source')
+    result = dict(provider=provider if provider in ('duck', 'ollama', 'naver', 'source', 'directory') else 'source',
+                  hops=hops if type(hops) is int and 0 <= hops <= 10 else 0)
+    verified = analysis.get('verified')
+    if allowed_destination(verified):
+        return dict(result, state='verified', url=verified)
+    if verified or analysis.get('links'):
+        state = 'review'
+    elif web.get('blocked') or web.get('state') == 'error' or analysis.get('search') == 'error':
+        state = 'error'
+    elif analysis.get('status') == 'offline':
+        state = 'offline'
+    elif analysis.get('search') in ('missing', 'invalid'):
+        state = 'missing'
+    else:
+        state = 'review'
+    return dict(result, state=state)
+
+
+def _discover(event, source_only):
+    import event_agent
+    import rag
+    config = event_agent.settings(SimpleNamespace(path=Path(__file__).resolve().parent / 'runtime' / 'desk.sqlite3'))
+    return _summary(event_agent.discover_cloud(event, config, not source_only and rag.ready()))
+
+
+def _bounded(event, source_only):
+    # A fresh interpreter gets only the public notice, never account cookies,
+    # credentials, or a database connection. Network/model time is bounded.
+    command = [sys.executable, '-B', '-X', 'utf8', '-c',
+               'import json, sys, pc_worker; print(json.dumps(pc_worker._discover(*json.load(sys.stdin))))']
+    try:
+        out = subprocess.run(command, cwd=Path(__file__).resolve().parent, timeout=DEADLINE, check=True,
+                             input=json.dumps([event, source_only]).encode(), stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL)
+        return json.loads(out.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return dict(state='error', provider='source', hops=0)
+
+
+class Worker:
+    def __init__(self, username, password, *, source_only=False):
+        self._cookies = CookieJar()
+        self._client = build_opener(NoRedirect(), HTTPCookieProcessor(self._cookies))
+        self._key = secrets.token_hex(32)
+        self._connected = False
+        self.source_only = source_only
+        self.account = None
+        user = username.strip().lower()
+        if not user or len(user) > 254 or not password:
+            raise WorkerError('아이디 또는 이메일과 비밀번호를 확인하세요.')
+        if '@' in user:
+            self.request('password-login', dict(email=user, password=password))
+        else:
+            self.request('sign-in', dict(username=user, password=password))
+        try:
+            current = self.request('data').get('account')
+            if not isinstance(current, str) or not (
+                (not current and '@' in user) or
+                (re.fullmatch(r'[a-z0-9][a-z0-9_.-]{3,31}', current) and ('@' in user or current == user))
+            ):
+                raise WorkerError('로그인 계정을 확인할 수 없습니다.')
+            self.account = current or '@email'
+        except BaseException:
+            self.close()
+            raise
+
+    def request(self, op, fields=None):
+        if self._client is None or op not in ('sign-in', 'password-login', 'logout', 'data', 'pc'):
+            raise WorkerError('사용할 수 없는 요청입니다.')
+        headers = {'Origin': ORIGIN, 'Content-Type': 'application/json'}
+        if self.account:
+            headers['X-Lucky-Account'] = self.account
+        request = Request(ORIGIN + '/api/cloud?op=' + op,
+                          data=json.dumps(fields or {}, ensure_ascii=False).encode(), headers=headers)
+        limit = 16_000_000 if op == 'data' else 256_000
+        try:
+            with self._client.open(request, timeout=30) as response:
+                raw = response.read(limit + 1)
+                if response.status != 200 or len(raw) > limit:
+                    raise WorkerError('서버 응답을 확인할 수 없습니다.')
+                data = json.loads(raw)
+        except HTTPError as err:
+            err.close()
+            raise WorkerError({
+                401: '로그인 정보 또는 세션을 확인하세요.',
+                403: '이 계정에 작업 권한이 없습니다.',
+                409: '계정, PC 또는 이벤트 상태가 바뀌었습니다. 다시 연결해 주세요.',
+                429: '요청 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.',
+            }.get(err.code, '서버 요청에 실패했습니다.'), err.code) from None
+        except (HTTPException, OSError, ValueError):
+            raise WorkerError('네트워크와 서버 연결을 확인하세요.') from None
+        if not isinstance(data, dict) or data.get('error'):
+            raise WorkerError('서버 응답을 확인할 수 없습니다.')
+        if op == 'data' and self.account and (data.get('account') or '@email') != self.account:
+            raise WorkerError('로그인 계정이 바뀌었습니다.')
+        return data
+
+    def _pc(self, action, **fields):
+        answer = self.request('pc', dict(action=action, worker=self._key, **fields))
+        if answer.get('ok') is not True:
+            raise WorkerError('PC 작업을 확인하지 못했습니다.')
+        return answer
+
+    def connect(self):
+        answer = self._pc('connect')
+        self._connected = True
+        return answer
+
+    def process_one(self):
+        if not self._connected:
+            raise WorkerError('PC를 먼저 연결하세요.')
+        job = self._pc('claim')
+        if set(job) == {'ok'}:
+            return None
+        event, job_id = job.get('event'), job.get('jobId')
+        if (not isinstance(event, dict) or not isinstance(job_id, str)
+                or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', job_id)
+                or not event.get('id') or event['id'] != job.get('id')):
+            raise WorkerError('작업의 이벤트 정보를 확인하지 못했습니다.')
+        result = _bounded(event, self.source_only)
+        self._pc('complete', jobId=job_id, result=result)
+        return {'id': event['id'], 'jobId': job_id, 'result': result}
+
+    def close(self):
+        if self._client is None:
+            return
+        try:
+            if self._connected:
+                try:
+                    self._pc('disconnect')
+                except WorkerError:
+                    pass
+            try:
+                self.request('logout')
+            except WorkerError:
+                pass
+        finally:
+            self._cookies.clear()
+            self._client = self._key = self.account = None
+            self._connected = False
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Luck Bunny+ PC 응모 링크 작업')
+    parser.add_argument('--once', action='store_true', help='대기 중인 작업을 최대 한 건 처리하고 종료')
+    parser.add_argument('--source-only', action='store_true', help='외부 검색과 모델 없이 공지의 직접 연결만 확인')
+    args = parser.parse_args()
+    print('같은 계정에서 요청한 공개 행사만 처리합니다. Ctrl+C로 연결을 종료하세요.')
+    if not args.source_only:
+        print('Ollama가 준비되면 공지의 공개 검색어를 검색 서비스에 전송할 수 있습니다.')
+    worker = None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', getpass.GetPassWarning)
+            worker = Worker(input('아이디 또는 이메일 > '), getpass.getpass('비밀번호 > '), source_only=args.source_only)
+        worker.connect()
+        print('PC가 연결되었습니다. 웹이나 앱에서 목록을 새로고침하고 최종 링크 탐색을 요청하세요.')
+        while True:
+            job = worker.process_one()
+            if job:
+                print({'verified': '응모 주소를 확인하고 동기화했습니다.', 'error': '공식 경로나 검색 서비스에 연결하지 못했습니다.',
+                       'offline': '직접 주소를 확인하지 못했습니다. 전체 탐색에는 Ollama가 필요합니다.',
+                       'review': '확인 가능한 최종 주소가 없습니다. 원문을 검토하세요.',
+                       'missing': 'PC 검색 설정을 확인하세요.'}[job['result']['state']])
+            if args.once:
+                if not job:
+                    print('대기 중인 작업이 없습니다.')
+                return 0
+            if not job:
+                time.sleep(POLL_SECONDS)
+    except (getpass.GetPassWarning, EOFError):
+        print('비밀번호가 표시되지 않는 대화형 터미널에서 실행하세요.')
+        return 1
+    except WorkerError as err:
+        print(str(err))
+        return 1
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        if worker:
+            worker.close()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

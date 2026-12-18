@@ -108,10 +108,14 @@ class Session:
         self.reader = web.Reader()
 
     def start(self, event_id, focus):
+        event = load_event(self.path, event_id)
+        return self.search_event(event, focus, event_agent.settings(SimpleNamespace(path=self.path)))
+
+    def search_event(self, event, focus, config):
         self.refs.clear()
-        self.event = event = load_event(self.path, event_id)
+        self.event = event
         self.reader = web.Reader()
-        creds, _, state = event_agent.settings(SimpleNamespace(path=self.path))
+        creds, _, state = config
         provider = event_agent.web_provider(state)
         # The original control is bound to the listing. Never synthesize a /go/ URL.
         original = "skip"
@@ -122,7 +126,7 @@ class Session:
             original, detail = collect.TicketDetails().lookup(event)
             if original == "found":
                 original, direct = destinations.choose_entry(event, detail)
-                if direct:
+                if direct and event_agent.candidate_url(event, direct):
                     return dict(provider=provider, status="official", direct=direct, hits=[], source=False)
                 links = list(detail)
             if len(links) == 1 and original not in event_agent.CONFLICTS:
@@ -165,6 +169,27 @@ class Session:
                 return dict(status="restricted")
             return dict(status="found" if url else "unresolved", url=url, hops=hops, redirectsOnly=redirects)
         raise ValueError("arguments")
+
+
+class BoundClient:
+    """In-memory tools for exactly one already-authorized public queue item.
+
+    No list_events, database path, private snapshot, or model-supplied URL.
+    The session's integer references remain scoped to this event.
+    """
+    tools = {tool["name"]: tool for tool in TOOLS if tool["name"] != "list_events"}
+
+    def __init__(self, event, config):
+        self.event, self.config = event, config
+        self.session = Session(None)
+
+    def call(self, name, **args):
+        if (name == "web_search" and set(args) == {"event_id", "focus"}
+                and args["event_id"] == self.event["id"] and args["focus"] in FOCUS):
+            return self.session.search_event(self.event, args["focus"], self.config)
+        if name == "follow_link":
+            return self.session.call(name, args)
+        raise ValueError("unavailable tool")
 
 
 def serve(session, src, out):

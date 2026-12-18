@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
 
 import 'cloud.dart';
+import 'entry_links.dart';
 import 'event_analysis.dart';
+import 'comment_links.dart';
+import 'comment_page.dart';
+import 'pc_monitor.dart';
+import 'proof_page.dart';
+import 'survey.dart';
+import 'survey_page.dart';
 import 'pc_agent.dart';
 import 'proof_links.dart';
 
@@ -9,6 +16,7 @@ class EventAnalysisPage extends StatefulWidget {
   final Json event;
   final Snapshot account;
   final Cloud cloud;
+  final SnapshotUpdate? onSnapshot;
   final Future<void> Function(BuildContext, String) open;
 
   const EventAnalysisPage({
@@ -17,6 +25,7 @@ class EventAnalysisPage extends StatefulWidget {
     required this.account,
     required this.cloud,
     required this.open,
+    this.onSnapshot,
   });
 
   @override
@@ -27,10 +36,24 @@ class _EventAnalysisPageState extends State<EventAnalysisPage> {
   late final source = TextEditingController(
     text: noticeForAnalysis(widget.event),
   );
-  late final links = <String>{
-    ...proofForms(widget.event),
-    ...proofChannels(widget.event),
-  };
+  late Snapshot account = widget.account;
+  late Json event = widget.event;
+  late List<EntryLink> links = eventEntryLinks(event);
+
+  bool receive(Snapshot previous, Snapshot next) {
+    if (!mounted || previous != account || previous.key != next.key)
+      return false;
+    final updated = next.eventById(event['id']);
+    if (updated == null || widget.onSnapshot?.call(previous, next) == false)
+      return false;
+    setState(() {
+      account = next;
+      event = updated;
+      links = eventEntryLinks(updated);
+    });
+    return true;
+  }
+
   final scroll = ScrollController();
   List<ParticipationStep>? steps;
   String? error;
@@ -68,8 +91,8 @@ class _EventAnalysisPageState extends State<EventAnalysisPage> {
     });
     try {
       final response = await widget.cloud.survey(
-        widget.account,
-        widget.event['id'],
+        account,
+        event['id'],
         'analyzeEvent',
         {'source': approved, 'consent': true},
       );
@@ -202,40 +225,110 @@ class _EventAnalysisPageState extends State<EventAnalysisPage> {
     ],
   );
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('AI 에이전트 분석')),
-    body: SafeArea(
-      child: SingleChildScrollView(
-        controller: scroll,
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (steps case final items?) results(items) else review(),
-            if (links.isNotEmpty) ...[
-              const Divider(height: 32),
-              Text(
-                '이벤트에 포함된 링크',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              for (final link in links)
-                OutlinedButton.icon(
-                  onPressed: busy ? null : () => widget.open(context, link),
-                  icon: const Icon(Icons.open_in_new),
-                  label: Text(Uri.parse(link).host),
-                ),
-            ],
-            if (widget.account.hasPcAgent)
-              PcAgentPanel(
-                event: widget.event,
-                account: widget.account,
-                cloud: widget.cloud,
-                onExpired: expired,
-              ),
-          ],
+  Future<void> survey() async {
+    final item = event, base = account;
+    final end = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SurveyPage(
+          event: item,
+          open: widget.open,
+          importSingleLink: true,
+          request: (action, body) =>
+              widget.cloud.survey(base, item['id'], action, body),
         ),
       ),
+    );
+    if (end == true) expired();
+  }
+
+  Future<void> comment() async {
+    final item = event, base = account;
+    final end = await Navigator.push<CommentOutcome>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CommentPage(
+          event: item,
+          cloud: widget.cloud,
+          account: base,
+          open: widget.open,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (end == CommentOutcome.expired) expired();
+    if (end == CommentOutcome.mark) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('응모를 마치셨다면 이벤트 상세에서 기록을 저장하세요.')),
+      );
+    }
+  }
+
+  Widget linkTile(EntryLink link) => Card(
+    child: ListTile(
+      title: Text(link.label),
+      subtitle: Text(Uri.parse(link.address).host),
+      trailing: const Icon(Icons.open_in_new),
+      onTap: busy ? null : () => widget.open(context, link.address),
     ),
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final direct = eventDirectLink(event);
+    final other = links.where((item) => item.address != direct);
+    return Scaffold(
+      appBar: AppBar(title: const Text('AI 에이전트 분석')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          controller: scroll,
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (direct != null) linkTile(links.first),
+              if (steps case final items?) results(items) else review(),
+              if (account.hasPcAgent || account.pcLinks != null)
+                PcAgentPanel(
+                  key: ValueKey((account.key, event['id'])),
+                  event: event,
+                  account: account,
+                  cloud: widget.cloud,
+                  onExpired: expired,
+                  onSnapshot: receive,
+                ),
+              if (other.isNotEmpty) ...[
+                const Divider(height: 32),
+                Text(
+                  '이벤트 관련 링크',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                for (final link in other) linkTile(link),
+              ],
+              if (formLinks(event).isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: busy ? null : survey,
+                  icon: const Icon(Icons.edit_note),
+                  label: const Text('설문 답변 · AI 초안'),
+                ),
+              if (isCommentEvent(event))
+                OutlinedButton.icon(
+                  onPressed: busy ? null : comment,
+                  icon: const Icon(Icons.chat_bubble_outline),
+                  label: const Text('댓글 응모 · AI 초안'),
+                ),
+              if (isProofEvent(event))
+                OutlinedButton.icon(
+                  onPressed: busy
+                      ? null
+                      : () => ProofPage.show(context, event, widget.open),
+                  icon: const Icon(Icons.screenshot_outlined),
+                  label: const Text('구독 인증 캡처'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -1,0 +1,8 @@
+.pcLinks{margin:14px 0;padding:14px 16px;border:1px solid #d3e9dc;background:#f4faf6;border-radius:13px;font-size:13px;line-height:1.55;color:#315b47;overflow-wrap:anywhere}
+.pcLinks strong{color:#126846;font-size:13px}
+.pcLinks p{margin:5px 0 10px}
+.pcLinks>div{display:flex;gap:8px;flex-wrap:wrap}
+.pcLinks .outline{font-size:13px;min-height:40px;height:auto;white-space:normal;padding:8px 12px}
+.pcLinks .outline:first-child{background:#08754d;color:white;border-color:#08754d}
+.pcLinks [hidden]{display:none!important}
+@media(max-width:440px){.pcLinks .outline{flex:1 0 auto;min-height:44px}}

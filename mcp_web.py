@@ -1,4 +1,5 @@
 """Read-only HTTPS transport and bounded, non-scripted entry-link navigation."""
+from hashlib import sha256
 from html.parser import HTMLParser
 from http.client import HTTPSConnection, HTTPException
 import ipaddress
@@ -11,6 +12,7 @@ from urllib.robotparser import RobotFileParser
 
 import collect
 import destinations
+import entry_forms
 
 HOUSE = "www.eventhouse.kr"
 SEARCH = "html.duckduckgo.com"
@@ -23,6 +25,9 @@ BLOCKED = re.compile(r"(?i)(?:^|/)(?:login|logout|oauth|auth|signin|signup|accou
 SECRET = re.compile(r"(?i)token|password|secret|session|^auth|^(code|state|key|email|phone|signature|sig|"
                     r"access|confirm|delete|submit|unsubscribe|callback)$")
 HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+# Exact decoded Korean missing-file page, pinned so changes (including a
+# robots policy or challenge page) fail closed until reviewed.
+HOUSE_MISSING_SHA256 = "af318cf5b26357c7d9b6a983dc7978b76800948448411ef08ce4486d99a8c0ab"
 
 
 def checked(url):
@@ -96,7 +101,12 @@ class Reader:
             code, location, rules = request(host, "/robots.txt", 128_000)
             # EventHouse redirects missing robots to a fixed HTTP 404. Verify over TLS.
             if host == HOUSE and code == 302 and location == "http://www.eventhouse.kr/404.html":
-                code, _, rules = request(host, "/404.html", 128_000)
+                code, target, rules = request(host, "/404.html", 4096)
+                if code == 200:
+                    if (target or len(rules) != 595
+                            or sha256(rules.encode("utf-8")).hexdigest() != HOUSE_MISSING_SHA256):
+                        raise ValueError("robots")
+                    code = 404
             if code not in (200, 404, 410) or (code == 200 and "<html" in rules.lower()):
                 raise ValueError("robots")
             policy = RobotFileParser()
@@ -110,6 +120,7 @@ class Reader:
 class Page(HTMLParser):
     def __init__(self, html):
         super().__init__()
+        self.html = html
         self.links, self.refresh, self.text = [], [], []
         self.anchor = None
         self.skip = 0
@@ -144,9 +155,15 @@ class Page(HTMLParser):
             if self.anchor:
                 self.anchor[2] += data
 
-    def next_link(self, base):
+    def next_link(self, base, event=None):
         if self.refresh:
             return urljoin(base, self.refresh[0]) if len(self.refresh) == 1 else ""
+        # Reuse the collector's visible-text, iframe and labelled button rules.
+        # A single response form takes precedence over links to generic notices.
+        if event and destinations.requires_form(event):
+            forms = entry_forms.form_links(self.html, destinations._unwrap)
+            if forms:
+                return forms.pop() if len(forms) == 1 else ""
         targets = set()
         for href, _, label in self.links:
             if href.startswith("#") or EXCLUDE.search(label):
@@ -156,12 +173,20 @@ class Page(HTMLParser):
                 p = checked(link)
             except ValueError:
                 continue
+            if p.hostname in destinations.FORM_DOMAINS:
+                # Never recover a hidden, prefilled or editing link via the
+                # less specific navigation parser.
+                if event and destinations.requires_form(event):
+                    continue
+                link = entry_forms.canonical_form(link)
+                if not link:
+                    continue
             if ACTION.search(label) or p.hostname in destinations.FORM_DOMAINS:
                 targets.add(link)
         return targets.pop() if len(targets) == 1 else ""
 
 
-def walk(event, start, reader):
+def walk(event, start, reader, *, source_only=False):
     """Stop at an individual form/post before fetching it. Return no hubs or arbitrary articles."""
     seen = set()
     url = start
@@ -178,8 +203,15 @@ def walk(event, start, reader):
             final = destinations.normalize(url)
         except ValueError:
             final = ""
-        if p.hostname in destinations.FORM_DOMAINS and not final:
-            break
+        if p.hostname in destinations.FORM_DOMAINS:
+            final = entry_forms.canonical_form(url)
+            if not final:
+                break
+        if source_only and p.hostname not in destinations.FORM_DOMAINS:
+            # Deterministic cloud fallback: no search results or arbitrary
+            # links. Only a checked EventHouse control and known short forms.
+            if not ((hop == 0 and p.hostname == HOUSE) or entry_forms.SHORT.fullmatch(url)):
+                break
         if final and (p.hostname in destinations.FORM_DOMAINS or destinations.post_channel(final)):
             if destinations.compatible(event, final):
                 return final, hop, redirects_only
@@ -191,11 +223,11 @@ def walk(event, start, reader):
         if status in (301, 302, 303, 307, 308) and location:
             url = urljoin(url, location)
             continue
-        if status != 200:
+        if status != 200 or source_only:
             break
         page = Page(html)
         redirects_only = False
-        link = page.next_link(url)
+        link = page.next_link(url, event)
         if link:
             url = link
             continue
