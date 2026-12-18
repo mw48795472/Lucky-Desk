@@ -20,7 +20,7 @@ from pc_link_rules import allowed_destination
 
 ORIGIN = 'https://lucky-desk.vercel.app'
 POLL_SECONDS = 20
-DEADLINE = 145  # Stay below the 3 minute heartbeat and 5 minute claim lease.
+DEADLINE = 165  # Stay below the 3 minute heartbeat and 5 minute claim lease.
 
 
 class WorkerError(Exception):
@@ -45,9 +45,13 @@ def _summary(analysis):
     verified = analysis.get('verified')
     if allowed_destination(verified):
         return dict(result, state='verified', url=verified)
+    if web.get('reason') in ('model_timeout', 'model_error'):
+        return dict(state='error', provider=web['reason'], hops=0)
+    if web.get('blocked'):
+        return dict(state='error', provider='search_blocked', hops=0)
     if verified or analysis.get('links'):
         state = 'review'
-    elif web.get('blocked') or web.get('state') == 'error' or analysis.get('search') == 'error':
+    elif web.get('state') == 'error' or analysis.get('search') == 'error':
         state = 'error'
     elif analysis.get('status') == 'offline':
         state = 'offline'
@@ -75,6 +79,8 @@ def _bounded(event, source_only):
                              input=json.dumps([event, source_only]).encode(), stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL)
         return json.loads(out.stdout)
+    except subprocess.TimeoutExpired:
+        return dict(state='error', provider='source' if source_only else 'model_timeout', hops=0)
     except (subprocess.SubprocessError, OSError, ValueError):
         return dict(state='error', provider='source', hops=0)
 
@@ -200,7 +206,10 @@ def main():
         while True:
             job = worker.process_one()
             if job:
-                print({'verified': '응모 주소를 확인하고 동기화했습니다.', 'error': '공식 경로나 검색 서비스에 연결하지 못했습니다.',
+                problem = {'model_timeout': '탐색 시간이 초과됐습니다. Ollama에서 qwen3:4b를 먼저 실행하고 다시 요청하세요.',
+                           'search_blocked': '웹 검색이 제한되었거나 검색 서비스가 응답하지 않습니다.',
+                           'model_error': 'Ollama 응답을 확인하지 못했습니다. 모델과 실행 상태를 확인하세요.'}
+                print(problem.get(job['result']['provider']) or {'verified': '응모 주소를 확인하고 동기화했습니다.', 'error': '공식 경로나 검색 서비스에 연결하지 못했습니다.',
                        'offline': '직접 주소를 확인하지 못했습니다. 전체 탐색에는 Ollama가 필요합니다.',
                        'review': '확인 가능한 최종 주소가 없습니다. 원문을 검토하세요.',
                        'missing': 'PC 검색 설정을 확인하세요.'}[job['result']['state']])

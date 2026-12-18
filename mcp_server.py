@@ -18,6 +18,7 @@ import destinations
 import discovery
 import event_agent
 import mcp_web as web
+import official_forms
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 FOCUS = ("campaign", "form", "post")
@@ -113,6 +114,7 @@ class Session:
 
     def search_event(self, event, focus, config):
         self.refs.clear()
+        self.scoped = False
         self.event = event
         self.reader = web.Reader()
         creds, _, state = config
@@ -131,18 +133,30 @@ class Session:
                 links = list(detail)
             if len(links) == 1 and original not in event_agent.CONFLICTS:
                 self.refs[0] = links[0]
+        self.scoped = bool(official_forms.scope(event)) and original not in event_agent.CONFLICTS
         phrase = discovery.lookup(event)["phrase"]
         extra = {"campaign": "", "form": " 응모 폼", "post": " " + ai.clean(event["platform"], 24)}[focus]
         hits, status = [], "ok"
         try:
-            items = search(provider, creds, phrase + extra)
+            query = official_forms.search_query(event, focus) if self.scoped else phrase + extra
+            items = search(provider, creds, query)
         except (web.NETWORK_ERRORS + (KeyError, TypeError, AttributeError)):
             items, status = [], "blocked"
+        if self.scoped and not any(official_forms.allowed_page(event, item.get("link")) for item in items):
+            # Do not retry the blocked provider. Check only the issuer's fixed public board.
+            try:
+                board = official_forms.board_search(event)
+            except web.NETWORK_ERRORS:
+                board = []
+            if board:
+                items, provider, status = board, "source", "ok"
         for item in items:
             link = item.get("link")
             try:
                 host = web.checked(link).hostname
             except ValueError:
+                continue
+            if self.scoped and not official_forms.allowed_page(event, link):
                 continue
             if link in self.refs.values():
                 continue
@@ -152,7 +166,8 @@ class Session:
                              description=ai.clean(item.get("description", ""), 140)))
             if len(hits) == 5:
                 break
-        return dict(provider=provider, status=status, original=original, source=0 in self.refs, hits=hits)
+        return dict(provider=provider, status=status, original=original, scoped=self.scoped,
+                    source=0 in self.refs and not (self.scoped and hits), hits=hits)
 
     def call(self, name, args):
         if (name == "list_events" and set(args) == {"keyword"} and isinstance(args["keyword"], str)
@@ -164,6 +179,11 @@ class Session:
         if name == "follow_link" and set(args) == {"ref"} and type(args["ref"]) is int and args["ref"] in self.refs:
             start = self.refs.pop(args["ref"])
             try:
+                if args["ref"] and self.scoped:
+                    url = official_forms.verify(self.event, start)
+                    if not url:
+                        return dict(status="unresolved")
+                    return dict(status="corroborated", url=url, hops=2, redirectsOnly=False)
                 url, hops, redirects = web.walk(self.event, start, self.reader)
             except web.NETWORK_ERRORS:
                 return dict(status="restricted")

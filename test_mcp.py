@@ -19,6 +19,16 @@ from test_entry_directory import EVENT, FORM, PAGE, POST, ROW
 
 
 class NavigationTests(TestCase):
+    def test_reader_charges_network_work_without_inference_delays(self):
+        reader = web.Reader()
+        with patch.object(reader, "_get", return_value=None) as get, \
+                patch("mcp_web.time.monotonic", side_effect=[0, 5, 150, 210]):
+            reader.get(EVENT["url"])
+            reader.get(EVENT["url"])
+            with self.assertRaises(TimeoutError):
+                reader.get(EVENT["url"])
+            self.assertEqual(get.call_count, 2)
+
     def test_redirect_refresh_and_explicit_form_stop_before_submission(self):
         reader = Mock()
         reader.get.side_effect = [(302, "https://bit.ly/city", ""),
@@ -151,16 +161,28 @@ class IntegrationTests(TestCase):
         for fn in [dict(name="follow_link", arguments=args) for args in
                    ({"url":FORM}, {"ref":0}, {"ref":True}, {"ref":1,"url":FORM})] + [dict(name="other",arguments={"ref":1})]:
             with patch("agent_tools.chat", return_value=dict(tool_calls=[dict(function=fn)])), self.assertRaises(ValueError):
-                mcp_agent.choose(tool, EVENT, [1], [dict(ref=1)])
+                mcp_agent.choose(tool, EVENT, [1], [dict(ref=1, title="공지")])
+
+    def test_constrained_output_rejects_invalid_choices(self):
+        tool = next(t for t in mcp_server.TOOLS if t["name"] == "follow_link")
+        for raw in ('{"ref":0}', '{"ref":true}', '{"ref":"1"}', '{"ref":1,"extra":0}',
+                    '{"ref":1,"ref":1}', '[]', 'null', '{}', 'not json'):
+            with self.subTest(raw=raw), patch("agent_tools.chat", return_value=dict(content=raw)), \
+                    self.assertRaises(mcp_agent.ModelError):
+                mcp_agent.choose(tool, EVENT, [1], [dict(ref=1, title="공지")])
 
     def mock_chat(self, body, timeout):
         self.assertNotIn("PRIVATE_MEMO", str(body))
         self.assertNotIn(FORM, str(body))
-        if body.get("tools"):
-            fn = body["tools"][0]["function"]
-            self.assertNotIn("event_id", fn["parameters"]["properties"])
-            args = {"focus":"form"} if fn["name"] == "web_search" else {"ref":1}
-            return dict(tool_calls=[dict(function=dict(name=fn["name"], arguments=args))])
+        self.assertNotIn("tools", body)
+        props = body["format"]["properties"]
+        if "focus" in props or "ref" in props:
+            self.assertNotIn("event_id", props)
+            self.assertFalse(body["format"]["additionalProperties"])
+            self.assertEqual(body["options"]["num_predict"], 32)
+            self.assertLessEqual(timeout, 120)
+            args = {"focus":"form"} if "focus" in props else {"ref":1}
+            return dict(content=json.dumps(args))
         return dict(content=json.dumps(dict(candidate=1,steps=["설문"])))
 
     def run_mock(self, response, key="", blocked=False):
@@ -287,7 +309,7 @@ class CloudDiscoveryTests(TestCase):
     def test_bound_tools_never_load_or_forward_private_snapshot(self):
         self.reader.return_value = (302, FORM, "")
         self.chat.side_effect = [
-            dict(tool_calls=[dict(function=dict(name="web_search",arguments={"focus":"form"}))]),
+            dict(content=json.dumps({"focus":"form"})),
             dict(content=json.dumps(dict(candidate=1,steps=["설문"])))]
         result = agent.discover_cloud(self.event, self.config, True)
         self.assertEqual((result["status"], result["verified"]), ("matched", FORM))
@@ -298,6 +320,47 @@ class CloudDiscoveryTests(TestCase):
             bound.call("list_events", keyword="")
         with self.assertRaises(ValueError):
             bound.call("web_search", event_id="another", focus="form")
+
+    def test_model_and_search_failures_are_distinct(self):
+        from pc_worker import _summary
+        for error, reason in [(TimeoutError(), "model_timeout"), (ValueError(), "model_error")]:
+            self.chat.side_effect = error
+            result = _summary(agent.discover_cloud(self.event, self.config, True))
+            self.assertEqual(result, dict(state="error", provider=reason, hops=0))
+        self.search.assert_not_called()
+        self.chat.side_effect = None
+        self.chat.return_value = dict(content='{"focus":"form"}')
+        self.search.side_effect = ValueError("challenge")
+        self.reader.side_effect = ValueError("restricted")
+        result = _summary(agent.discover_cloud(self.event, self.config, True))
+        self.assertEqual(result, dict(state="error", provider="search_blocked", hops=0))
+
+    def test_model_timeout_during_final_assessment_does_not_suggest_review(self):
+        from pc_worker import _summary
+        self.reader.return_value = (302, FORM, "")
+        self.chat.side_effect = [dict(content='{"focus":"form"}'), TimeoutError()]
+        result = _summary(agent.discover_cloud(self.event, self.config, True))
+        self.assertEqual(result, dict(state="error", provider="model_timeout", hops=0))
+
+    def test_scoped_search_binds_only_selected_official_article(self):
+        from pc_worker import _summary
+        page = "https://incheonport.tistory.com/12345"
+        event = dict(self.event, host="인천항만공사", details="인천항 SNS 만족도 조사",
+                     platform="인스타그램", steps="인스타그램 설문 제출", winners=100)
+        self.search.return_value = [
+            dict(link=page+".bad", title="reject"), dict(link=FORM, title="ignore"),
+            dict(link="https://incheonport.tistory.com.attacker.test/126", title="reject"),
+            dict(link=page, title="공식 설문")]
+        self.chat.side_effect = [dict(content='{"focus":"form"}'), dict(content='{"ref":1}')]
+        with patch("entry_directory.Directory.find", side_effect=AssertionError("skipped official check")), \
+                patch("official_forms.verify", return_value=FORM) as verify:
+            result = _summary(agent.discover_cloud(event, self.config, True))
+        self.assertEqual(result, dict(state="verified", provider="duck", hops=2, url=FORM))
+        self.assertTrue(self.search.call_args.args[-1].startswith("site:incheonport.tistory.com "))
+        self.assertEqual(verify.call_args.args[1], page)
+        self.assertEqual(self.chat.call_count, 2)
+        self.assertNotIn("attacker", str(self.chat.call_args_list))
+        self.reader.assert_not_called()
 
     def test_ticket_source_does_not_follow_saved_or_stale_links(self):
         ticket = dict(self.event, source=collect.TICKET, url="https://freeticket.co.kr/deal/sample/")

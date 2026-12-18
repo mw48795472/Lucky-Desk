@@ -6,6 +6,13 @@ on:
       - 'cloud_survey/**'
       - 'survey_korean.py'
       - 'test_naver_*.py'
+      - 'mcp_*.py'
+      - 'event_agent.py'
+      - 'official_forms.py'
+      - 'pc_worker.py'
+      - 'test_mcp.py'
+      - 'test_official_forms.py'
+      - 'test_pc_worker.py'
       - '.github/workflows/naver-assist.yml'
 permissions:
   contents: read
@@ -20,6 +27,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify bounded Ollama choices, official notices and PC synchronization
+        run: python -B -m unittest -q test_discovery test_entry_directory test_event_agent test_mcp test_pc_worker test_official_forms
       - name: Verify survey matching and saved draft versions
         working-directory: cloud_survey
         run: PYTHONPATH=survey-release:.. python -B -m unittest -q test_survey_v1_forms test_survey_v1_service test_profile_service test_comment_service test_comment_ai test_comment_analysis test_event_analysis test_pc_link_service
