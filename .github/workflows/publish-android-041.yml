@@ -29,11 +29,14 @@ jobs:
           test "$(unzip -Z1 build.zip)" = app-release.apk
           test -s "$apk"
           build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          if [[ -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then build_tools="$ANDROID_HOME/build-tools/35.0.0"; fi
+          echo "Using $build_tools"
           "$build_tools/aapt" dump badging "$apk" > badging.txt
           grep -F "package: name='app.luckbunny.luck_bunny' versionCode='6' versionName='0.4.1'" badging.txt
           grep -F "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'" badging.txt || (grep '^native-code:' badging.txt | grep arm64-v8a | grep armeabi-v7a | grep x86_64)
-          "$build_tools/apksigner" verify --print-certs "$apk" > signature.txt
-          grep -F 'Signer #1 certificate SHA-256 digest:' signature.txt
+          "$build_tools/apksigner" verify --verbose --print-certs "$apk" > signature.txt 2>&1 || { head -30 signature.txt; exit 1; }
+          head -17 signature.txt
+          grep -Ei 'SHA-?256.*[[:xdigit:]]{64}' signature.txt
           if grep -F '2ed0d72d370b1aaf96d4d654ba4ec6dc58ebce89d60d002b9b3aa7eab3e8b68f' signature.txt; then exit 1; fi
           unzip -p "$apk" assets/assist/fill.js > android.js
           echo "5d9032fff24bb7c6fab4b4c9d32712095e243d0566e652efee11ce3a76943d94  android.js" | sha256sum -c -
