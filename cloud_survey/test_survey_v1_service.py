@@ -1,6 +1,7 @@
 """Offline service contracts. Test with PYTHONPATH=survey-release python3 -B test_survey_v1_service.py."""
 import hashlib
 import importlib
+from pathlib import Path
 import json
 import secrets
 import sys
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, Mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 class RemoteError(Exception):
     def __init__(self, status):
         self.code = status

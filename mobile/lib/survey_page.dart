@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'cloud.dart';
 import 'survey.dart';
+import 'survey_workspace.dart';
 
 typedef SurveyRequest = Future<Json> Function(String action, Json fields);
 
@@ -11,11 +12,13 @@ enum _Open { original, google, naver }
 class SurveyPage extends StatefulWidget {
   final Json event;
   final SurveyRequest request;
+  final bool importSingleLink;
   final Future<void> Function(BuildContext, String) open;
   const SurveyPage({
     super.key,
     required this.event,
     required this.request,
+    this.importSingleLink = false,
     required this.open,
   });
 
@@ -41,7 +44,7 @@ class _SurveyPageState extends State<SurveyPage> {
     url.text = links.firstOrNull ?? '';
     entries.add(Answer()..context = excerpt);
     select(entries.first);
-    load();
+    load(importSingleLink: widget.importSingleLink);
   }
 
   @override
@@ -147,20 +150,24 @@ class _SurveyPageState extends State<SurveyPage> {
 
   bool get hasEdits => dirty || entries.any((e) => e.notes.isNotEmpty);
 
-  Future<void> load() async {
+  Future<void> load({bool importSingleLink = false}) async {
     if (hasEdits &&
         !await confirm('저장하지 않은 답변과 내 의견을 지우고 웹 저장본을 불러올까요?', '새로고침'))
       return;
     await run(() async {
       final response = await request('load', {});
-      if (mounted) apply(response);
+      if (!mounted) return;
+      apply(response);
+      if (importSingleLink && links.length == 1 && canonical.isEmpty) {
+        await read();
+      }
     });
   }
 
-  Future<void> read() => run(() async {
+  Future<void> read() async {
     final link = formAddress(url.text);
     if (link == null)
-      throw const CloudError('구글폼·네이버폼 주소를 확인하거나 아래에 직접 문항을 입력하세요.');
+      throw const CloudError('구글폼이나 네이버폼 링크를 확인하세요. 문항을 직접 입력해도 됩니다.');
     final response = await request('read', {'url': link});
     if (!mounted) return;
     final address = response['url'] as String;
@@ -207,9 +214,8 @@ class _SurveyPageState extends State<SurveyPage> {
     url.text = address;
     if ((saved['answers'] as List).isNotEmpty && different) dirty = true;
     select(entries.first);
-    if (imported.isEmpty)
-      error = '초안 대상인 서술형 문항이 없습니다. 선택·동의 문항은 원본에서 직접 답해주세요.';
-  });
+    if (imported.isEmpty) error = '불러올 서술형 문항이 없습니다. 선택과 동의 항목은 원본에서 직접 작성하세요.';
+  }
 
   Future<void> draft() => run(() async {
     final entry = current!;
@@ -221,7 +227,7 @@ class _SurveyPageState extends State<SurveyPage> {
     if (value.trim().isEmpty || value.runes.length > 1000 || sensitive(value))
       throw const CloudError('초안을 확인할 수 없습니다. 직접 답변을 입력하세요.');
     final use = await confirm(
-      'AI 초안\n\n$value\n\n사실과 맞는지 검토하세요. 기존 답변은 적용할 때만 바뀝니다.',
+      'AI 초안\n\n$value\n\n내 의견과 맞는지 확인해 주세요. 적용하면 지금 작성한 답변이 바뀝니다.',
       '답변에 적용',
     );
     if (!mounted || !use) return;
@@ -252,30 +258,34 @@ class _SurveyPageState extends State<SurveyPage> {
         saved = result;
         dirty = false;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            clear
-                ? '설문 답변을 삭제했습니다.'
-                : '답변 ${(saved['answers'] as List).length}개를 웹에 저장했습니다.',
-          ),
-        ),
+      notify(
+        clear
+            ? '설문 답변을 삭제했습니다.'
+            : '답변 ${(saved['answers'] as List).length}개를 웹에 저장했습니다.',
       );
     });
+  }
+
+  void notify(String message) {
+    if (!mounted) return;
+    final room =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).bottom;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        margin: EdgeInsets.fromLTRB(16, 0, 16, room > 260 ? 80 : 8),
+      ),
+    );
   }
 
   Future<void> copy(String value) async {
     try {
       await Clipboard.setData(ClipboardData(text: value));
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('답변을 복사했습니다.')));
+      notify('답변을 복사했습니다.');
     } catch (_) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('텍스트를 길게 눌러 복사하세요.')));
+      notify('텍스트를 길게 눌러 복사하세요.');
     }
   }
 
@@ -407,7 +417,7 @@ class _SurveyPageState extends State<SurveyPage> {
       children: [
         const SizedBox(height: 14),
         Text(
-          '답변 작성  ·  $count/12',
+          '작성한 답변 $count개 / 최대 12개',
           style: Theme.of(context).textTheme.titleMedium,
         ),
         DropdownButton<Answer>(
@@ -454,6 +464,10 @@ class _SurveyPageState extends State<SurveyPage> {
         }),
         ExpansionTile(
           key: ValueKey(entry),
+          initiallyExpanded:
+              MediaQuery.sizeOf(context).width >= 760 &&
+              entry.question.isNotEmpty &&
+              entry.answer.isEmpty,
           tilePadding: EdgeInsets.zero,
           maintainState: true,
           leading: const Icon(Icons.auto_awesome),
@@ -466,6 +480,10 @@ class _SurveyPageState extends State<SurveyPage> {
               (v) => entry.context = v,
             ),
             entryField('내 의견', entry.notes, 500, (v) => entry.notes = v),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text('전하고 싶은 내용을 적으면 자연스러운 한국어로 다듬어 드려요.'),
+            ),
             CheckboxListTile(
               value: consent,
               onChanged: busy
@@ -521,8 +539,13 @@ class _SurveyPageState extends State<SurveyPage> {
 
   @override
   Widget build(BuildContext context) {
+    final changed = canonical.isNotEmpty && formAddress(url.text) != canonical;
     final canReview =
-        rev != null && !busy && !dirty && (saved['answers'] as List).isNotEmpty;
+        rev != null &&
+        !busy &&
+        !dirty &&
+        !changed &&
+        (saved['answers'] as List).isNotEmpty;
     return PopScope(
       canPop: !hasEdits && !busy,
       onPopInvokedWithResult: (didPop, result) async {
@@ -533,7 +556,22 @@ class _SurveyPageState extends State<SurveyPage> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('설문 답변'),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '설문 답변',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              if (widget.event['title'] is String)
+                Text(
+                  widget.event['title'],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
+          ),
           actions: [
             IconButton(
               onPressed: busy ? null : load,
@@ -542,21 +580,143 @@ class _SurveyPageState extends State<SurveyPage> {
             ),
           ],
         ),
-        bottomNavigationBar: rev == null
-            ? null
-            : SafeArea(
-                top: false,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    bottom: MediaQuery.viewInsetsOf(context).bottom,
+        body: SafeArea(
+          child: SurveyWorkspace(
+            address: changed ? '' : canonical,
+            openExternal: (address) => widget.open(context, address),
+            editor: Column(
+              children: [
+                if (loading) const LinearProgressIndicator(),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+                Expanded(
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (MediaQuery.sizeOf(context).width >= 760) ...[
+                          Text(
+                            '초안',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+                        if (rev == null && !busy)
+                          const Text(
+                            '웹 저장본에 연결되지 않았습니다. 직접 작성한 답변은 복사하세요. 웹에 저장하려면 새로고침이 필요합니다.',
+                          ),
+                        TextField(
+                          controller: url,
+                          onChanged: (_) => setState(() {}),
+                          enabled: !busy,
+                          keyboardType: TextInputType.url,
+                          decoration: InputDecoration(
+                            labelText: '구글폼 또는 네이버폼 주소',
+                            suffixIcon: links.length > 1
+                                ? PopupMenuButton<String>(
+                                    tooltip: '공지의 설문 링크',
+                                    onSelected: (value) =>
+                                        setState(() => url.text = value),
+                                    itemBuilder: (_) => [
+                                      for (final link in links)
+                                        PopupMenuItem(
+                                          value: link,
+                                          child: Text(link),
+                                        ),
+                                    ],
+                                  )
+                                : null,
+                          ),
+                        ),
+                        if (changed) const Text('주소를 바꿨습니다. 문항을 다시 불러와 주세요.'),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          children: [
+                            FilledButton.tonalIcon(
+                              onPressed: busy ? null : () => run(read),
+                              icon: const Icon(
+                                Icons.download_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('문항 불러오기'),
+                            ),
+                            TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () {
+                                      final address = formAddress(url.text);
+                                      if (address != null)
+                                        widget.open(context, address);
+                                      else
+                                        setState(
+                                          () => error = '공개 설문 주소를 확인하세요.',
+                                        );
+                                    },
+                              child: const Text('원본 열기'),
+                            ),
+                          ],
+                        ),
+                        if (questions.isNotEmpty)
+                          ExpansionTile(
+                            tilePadding: EdgeInsets.zero,
+                            title: Text('전체 ${questions.length}문항 보기'),
+                            subtitle: Text(title),
+                            children: [
+                              for (final row in questions)
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(row['title']),
+                                  subtitle: Text(
+                                    [
+                                      '${row['page']}쪽',
+                                      if (row['required'] == true) '필수',
+                                      if (row['kind'] == 'text' &&
+                                          !sensitive(row['title']))
+                                        '서술형'
+                                      else
+                                        '직접 응답',
+                                      ...(row['options'] as List)
+                                          .cast<String>(),
+                                    ].join(' · '),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        if (current != null) editor(current!),
+                        const SizedBox(height: 8),
+                        const Text('원본에서 직접 제출한 뒤 응모 완료를 기록하세요.'),
+                      ],
+                    ),
+                  ),
+                ),
+                if (rev != null && MediaQuery.viewInsetsOf(context).bottom == 0)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
                     child: Row(
                       children: [
                         Expanded(
                           child: FilledButton(
-                            onPressed: !busy && dirty ? () => save() : null,
+                            onPressed: !busy && dirty && !changed
+                                ? () => save()
+                                : null,
                             child: const Text('웹에 답변 저장'),
                           ),
                         ),
@@ -570,122 +730,8 @@ class _SurveyPageState extends State<SurveyPage> {
                       ],
                     ),
                   ),
-                ),
-              ),
-        body: SafeArea(
-          child: Column(
-            children: [
-              if (loading) const LinearProgressIndicator(),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                ),
-              Expanded(
-                child: SingleChildScrollView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        widget.event['title'] ?? '',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 12),
-                      if (rev == null && !busy)
-                        const Text(
-                          '웹 저장본에 연결되지 않았습니다. 직접 작성한 답변은 복사하세요. 웹에 저장하려면 새로고침이 필요합니다.',
-                        ),
-                      TextField(
-                        controller: url,
-                        enabled: !busy,
-                        keyboardType: TextInputType.url,
-                        decoration: InputDecoration(
-                          labelText: '구글폼 또는 네이버폼 주소',
-                          suffixIcon: links.length > 1
-                              ? PopupMenuButton<String>(
-                                  tooltip: '공지의 설문 링크',
-                                  onSelected: (value) => url.text = value,
-                                  itemBuilder: (_) => [
-                                    for (final link in links)
-                                      PopupMenuItem(
-                                        value: link,
-                                        child: Text(link),
-                                      ),
-                                  ],
-                                )
-                              : null,
-                        ),
-                      ),
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        children: [
-                          OutlinedButton(
-                            onPressed: busy ? null : read,
-                            child: const Text('문항 불러오기'),
-                          ),
-                          TextButton(
-                            onPressed: busy
-                                ? null
-                                : () {
-                                    final address = formAddress(url.text);
-                                    if (address != null)
-                                      widget.open(context, address);
-                                    else
-                                      setState(
-                                        () => error = '공개 설문 주소를 확인하세요.',
-                                      );
-                                  },
-                            child: const Text('원본 열기'),
-                          ),
-                        ],
-                      ),
-                      if (questions.isNotEmpty)
-                        ExpansionTile(
-                          tilePadding: EdgeInsets.zero,
-                          title: Text('전체 ${questions.length}문항 보기'),
-                          subtitle: Text(title),
-                          children: [
-                            for (final row in questions)
-                              ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(row['title']),
-                                subtitle: Text(
-                                  [
-                                    '${row['page']}쪽',
-                                    if (row['required'] == true) '필수',
-                                    if (row['kind'] == 'text' &&
-                                        !sensitive(row['title']))
-                                      '서술형'
-                                    else
-                                      '직접 응답',
-                                    ...(row['options'] as List).cast<String>(),
-                                  ].join(' · '),
-                                ),
-                              ),
-                          ],
-                        ),
-                      if (current != null) editor(current!),
-                      const SizedBox(height: 8),
-                      const Text('원본에서 직접 제출한 뒤 응모 완료를 기록하세요.'),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

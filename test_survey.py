@@ -46,6 +46,18 @@ class SurveyTests(unittest.TestCase):
             read.assert_called_once()
         self.assertEqual(s.canonical(url + "?entry.1=secret"), url)
 
+    def test_local_korean_drafting(self):
+        body = dict(question="개선할 점", notes="야간 안내", consent=True)
+        mixed = {"message": {"content": "야간 안내가 key입니다."}}
+        normal = {"message": {"content": "밤에도 안내를 받을 수 있으면 좋겠습니다."}}
+        with patch.object(s.rag, "ollama", side_effect=[mixed, normal]) as model:
+            self.assertEqual(s.draft(body)["draft"], normal["message"]["content"])
+            self.assertEqual(model.call_count, 2)
+        with patch.object(s.rag, "ollama", return_value=mixed) as model:
+            with self.assertRaisesRegex(s.Problem, "한국어"):
+                s.draft(body)
+            self.assertEqual(model.call_count, 2)
+
     def test_privacy(self):
         with patch.object(s.rag, "ollama") as read:
             for extra in [

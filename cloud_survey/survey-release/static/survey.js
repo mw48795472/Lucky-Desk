@@ -37,12 +37,32 @@ const SurveyDraft=(()=>{
   });
   function bind(event){
     const root=modal.querySelector('.surveyDraft');
+    const heading=modal.querySelector('#dialogTitle');
+    const initial=heading?.textContent;
+    const back=document.createElement('button');
+    back.type='button';
+    back.className='sd-back';
+    back.innerHTML=icon('left',17)+'이벤트 상세';
+    back.onclick=()=>{root.open=false;};
     let started=false;
     root.addEventListener('toggle',()=>{
-      if(root.open&&!started&&modal.open&&root.isConnected){
+      if(!modal.open||!root.isConnected)return;
+      if(!root.open){
+        back.remove();
+        if(heading)heading.textContent=initial;
+        root.querySelector('summary').focus();
+        return;
+      }
+      if(heading){
+        heading.textContent=event.title||'설문 답변';
+        heading.before(back);
+      }
+      if(!started){
         started=true;
         setup(root,event);
       }
+      modal.scrollTop=0;
+      back.focus({preventScroll:true});
     });
   }
 
@@ -52,77 +72,119 @@ const SurveyDraft=(()=>{
       modal.querySelector('#record')?.dataset.id===String(e.id);
     const get=name=>root.querySelector('.sd-'+name);
     get('body').innerHTML=`
-      <fieldset aria-label="설문 응모 준비">
-        <div class="sd-actions sd-tools">
-          <strong class="sd-count"></strong>
-          <button type="button" class="sd-reload">저장본 다시 불러오기</button>
-        </div>
-        <label>설문 링크<input class="sd-link" type="url" placeholder="구글폼 또는 네이버폼 응답 주소" autocomplete="off" spellcheck="false"></label>
-        <select aria-label="공지에서 찾은 설문 링크" class="sd-source" hidden></select>
-        <div class="sd-actions">
-          <button type="button" class="outline sd-read">문항 불러오기</button>
-          <a class="sd-open" target="_blank" rel="noopener noreferrer" hidden>원본 열기 ↗</a>
-        </div>
-        <p class="sd-notice" role="status"></p>
-        <details class="sd-list" hidden><summary></summary><ol></ol></details>
-        <div class="sd-box">
-          <label>답변할 문항<select class="sd-picker"></select></label>
-          <label>질문<textarea class="sd-question" rows="2" maxlength="600" placeholder="문항을 직접 입력해도 됩니다."></textarea></label>
+      <div class="sd-switch" role="group" aria-label="설문 화면 전환">
+        <button type="button" class="sd-to-editor" aria-pressed="true">${icon('sparkles',16)} AI 초안</button>
+        <button type="button" class="sd-to-page" aria-pressed="false">설문 원본</button>
+      </div>
+      <section class="sd-editor" aria-label="설문 답변 작성">
+        <div class="sd-bar">
+          <h3>${icon('sparkles',19)} AI 초안</h3>
           <div class="sd-actions">
-            <button type="button" class="outline sd-add">직접 입력 추가</button>
-            <button type="button" class="sd-danger sd-remove">이 답변 삭제</button>
-          </div>
-          <label>참고할 공지 내용<textarea class="sd-context" rows="2" maxlength="350"></textarea></label>
-          <label>내 의견<textarea class="sd-notes" maxlength="500" rows="2" placeholder="예) 달력에 휴관일을 표시해 주세요."></textarea></label>
-          <label class="sd-agree"><input type="checkbox"><span>개인정보를 제외한 질문, 참고 내용, 내 의견을 Vercel AI Gateway를 통해 NVIDIA 모델에 보내는 데 동의합니다. 제공업체가 내용을 보관할 수 있어요.</span></label>
-          <button class="outline sd-write" type="button">AI 초안 작성</button>
-          <p class="sd-ai" role="status"></p>
-          <label>답변<textarea class="sd-answer" rows="4" maxlength="1000" placeholder="직접 작성하거나 AI 초안을 검토하고 수정하세요."></textarea></label>
-          <div class="sd-actions">
-            <span class="sd-length"></span>
-            <button type="button" class="outline sd-copy">답변 복사</button>
+            <span class="sd-count"></span>
+            <button type="button" class="sd-reload" aria-label="저장본 다시 불러오기" title="저장본 다시 불러오기">${icon('refresh',16)}</button>
           </div>
         </div>
-        <p>내 계정에 설문 링크와 작성한 질문·답변만 저장합니다. 이름, 연락처, 동의 항목은 원본에서 직접 입력하세요.</p>
-        <div class="sd-actions">
-          <span class="sd-state"></span>
-          <button type="button" class="sd-danger sd-clear">전체 삭제</button>
+        <div class="sd-scroll">
+          <fieldset aria-label="설문 응모 준비">
+            <div class="sd-lookup">
+              <select aria-label="공지에서 찾은 설문 링크" class="sd-source" hidden></select>
+              <div class="sd-link-row">
+                <input class="sd-link" aria-label="설문 링크" type="url" placeholder="구글폼 또는 네이버폼 링크" autocomplete="off" spellcheck="false">
+                <button type="button" class="outline sd-read">문항 불러오기</button>
+              </div>
+              <p class="sd-notice" role="status"></p>
+            </div>
+            <div class="sd-box">
+              <div class="sd-actions">
+                <label for="sd-picker">답변할 문항</label>
+                <div class="sd-actions">
+                  <button type="button" class="sd-add">${icon('plus',15)}문항 추가</button>
+                  <button type="button" class="sd-danger sd-remove">답변 삭제</button>
+                </div>
+              </div>
+              <select id="sd-picker" class="sd-picker"></select>
+              <textarea class="sd-question" aria-label="질문" rows="2" maxlength="600" placeholder="답변할 질문을 적어 주세요."></textarea>
+              <label>참고 내용<textarea class="sd-context" rows="1" maxlength="350" placeholder="관련 공지나 참고할 내용을 적어 주세요."></textarea></label>
+              <label>내 의견<textarea class="sd-notes" maxlength="500" rows="2" placeholder="예) 달력에 휴관일도 함께 표시해 주세요."></textarea></label>
+              <label class="sd-agree"><input type="checkbox"><span>질문과 참고 내용, 내 의견을 Vercel AI Gateway를 통해 NVIDIA 모델에 보내는 데 동의합니다. 개인정보는 빼 주세요. 제공업체가 내용을 보관할 수 있어요.</span></label>
+              <button class="sd-write" type="button">AI 초안 작성</button>
+              <p class="sd-ai" role="status"></p>
+              <div class="sd-actions sd-answer-tools">
+                <label for="sd-answer">내 답변 <span class="sd-length"></span></label>
+                <button type="button" class="sd-copy">답변 복사</button>
+              </div>
+              <textarea id="sd-answer" class="sd-answer" rows="4" maxlength="1000" placeholder="직접 답변을 쓰거나 AI가 작성한 초안을 다듬어 주세요."></textarea>
+            </div>
+            <div class="sd-actions sd-options">
+              <small>설문 주소와 질문, 작성한 답변만 저장합니다.</small>
+              <button type="button" class="sd-danger sd-clear">전체 삭제</button>
+            </div>
+          </fieldset>
+          <section class="sd-review sd-box" hidden>
+            <div class="sd-actions">
+              <strong>제출 전 답변 확인</strong>
+              <button type="button" class="sd-edit">편집으로 돌아가기</button>
+            </div>
+            <p class="sd-summary"></p><ol></ol>
+            <p class="sd-warning">입력된 구글폼을 열면 URL을 통해 Google에 답변이 전달되고 브라우저 방문 기록에 남을 수 있어요. 원본만 열어 직접 입력할 수도 있습니다.</p>
+            <div class="sd-naver" hidden>
+              <p>자동 입력을 선택하면 새 탭에서 네이버폼이 열립니다. 일치하는 빈 서술형 칸에만 검토한 답변이 입력됩니다. 입력한 내용은 네이버폼에서 볼 수 있습니다.</p>
+              <p>여러 쪽이면 직접 다음 쪽으로 이동해 주세요. 개인정보와 동의 항목은 직접 작성하고, 제출 전에 답변을 확인하세요.</p>
+              <div class="sd-install" hidden>
+                <strong>자동 입력 도우미 설치</strong>
+                <p>Android에서는 Luck Bunny 앱 0.4.1 이상을 사용하세요. PC에서는 Chrome 또는 Edge에 도우미를 한 번 설치하면 됩니다.</p>
+                <ol>
+                  <li><a href="/luck-bunny-naver.zip" download>PC용 도우미 다운로드</a> 후 압축을 풉니다.</li>
+                  <li>브라우저의 확장 프로그램 관리에서 개발자 모드를 켭니다.</li>
+                  <li>‘압축해제된 확장 프로그램을 로드합니다’를 눌러 압축을 푼 폴더를 선택합니다.</li>
+                  <li>이 페이지를 새로고침하고 저장한 답변을 다시 열어 주세요.</li>
+                </ol>
+              </div>
+              <button type="button" class="primary sd-naver-fill" hidden>네이버폼 자동 입력으로 열기 ↗</button>
+              <p class="sd-naver-status" role="status"></p>
+            </div>
+            <div class="sd-actions">
+              <a class="primary sd-prefill" target="_blank" rel="noopener noreferrer" hidden>답변이 입력된 구글폼 열기 ↗</a>
+              <a class="outline sd-original" target="_blank" rel="noopener noreferrer" hidden>원본만 열기 ↗</a>
+            </div>
+          </section>
+          <small class="sd-guidance">원본에서 답변을 확인하고 직접 제출하세요. 응모 결과는 이벤트 상세에서 기록할 수 있어요.</small>
         </div>
-        <div class="sd-actions sd-persist">
-          <button type="button" class="outline sd-save">답변 저장</button>
-          <button type="button" class="primary sd-prepare">응모 준비하기</button>
-        </div>
-      </fieldset>
-      <p class="sd-status" role="status"></p>
-      <section class="sd-review sd-box" hidden>
-        <div class="sd-actions">
-          <strong>제출 전 답변 확인</strong>
-          <button type="button" class="sd-edit">편집으로 돌아가기</button>
-        </div>
-        <p class="sd-summary"></p><ol></ol>
-        <p class="sd-warning">입력된 구글폼을 열면 URL을 통해 Google에 답변이 전달되고 브라우저 방문 기록에 남을 수 있어요. 원본만 열어 직접 입력할 수도 있습니다.</p>
-        <div class="sd-naver" hidden>
-          <p>자동 입력을 선택하면 새 탭에서 네이버폼이 열립니다. 일치하는 빈 서술형 칸에만 검토한 답변이 입력됩니다. 입력한 내용은 네이버폼에서 볼 수 있습니다.</p>
-          <p>여러 쪽이면 직접 다음 쪽으로 이동해 주세요. 개인정보와 동의 항목은 직접 작성하고, 제출 전에 답변을 확인하세요.</p>
-          <div class="sd-install" hidden>
-            <strong>자동 입력 도우미 설치</strong>
-            <p>Android에서는 Luck Bunny 앱 0.4.1 이상을 사용하세요. PC에서는 Chrome 또는 Edge에 도우미를 한 번 설치하면 됩니다.</p>
-            <ol>
-              <li><a href="/luck-bunny-naver.zip" download>PC용 도우미 다운로드</a> 후 압축을 풉니다.</li>
-              <li>브라우저의 확장 프로그램 관리에서 개발자 모드를 켭니다.</li>
-              <li>‘압축해제된 확장 프로그램을 로드합니다’를 눌러 압축을 푼 폴더를 선택합니다.</li>
-              <li>이 페이지를 새로고침하고 저장한 답변을 다시 열어 주세요.</li>
-            </ol>
+        <div class="sd-footer">
+          <p class="sd-status" role="status"></p>
+          <div class="sd-actions sd-persist">
+            <span class="sd-state"></span>
+            <button type="button" class="outline sd-save">답변 저장</button>
+            <button type="button" class="primary sd-prepare">응모 준비하기</button>
           </div>
-          <button type="button" class="primary sd-naver-fill" hidden>네이버폼 자동 입력으로 열기 ↗</button>
-          <p class="sd-naver-status" role="status"></p>
-        </div>
-        <div class="sd-actions">
-          <a class="primary sd-prefill" target="_blank" rel="noopener noreferrer" hidden>답변이 입력된 구글폼 열기 ↗</a>
-          <a class="outline sd-original" target="_blank" rel="noopener noreferrer" hidden>원본만 열기 ↗</a>
         </div>
       </section>
-      <small>자동으로 제출되지 않습니다. 원본 설문에서 직접 제출한 뒤 아래 응모 상태를 ‘응모 완료’로 변경해 기록하세요.</small>`;
+      <section class="sd-page" aria-label="설문 원본">
+        <div class="sd-bar">
+          <h3>설문 원본<span class="sd-provider"></span></h3>
+          <a class="sd-open" target="_blank" rel="noopener noreferrer" hidden>새 탭에서 열기 ${icon('external',16)}</a>
+        </div>
+        <div class="sd-canvas">
+          <div class="sd-overview" hidden>
+            <div class="sd-views" role="group" aria-label="원본과 문항 목록 전환">
+              <button type="button" class="sd-show-page" aria-pressed="true">원본 페이지</button>
+              <button type="button" class="sd-show-list" aria-pressed="false">문항 목록</button>
+            </div>
+            <span class="sd-form-title"></span>
+            <strong class="sd-total"></strong>
+          </div>
+          <div class="sd-empty">
+            <span>${icon('external',24)}</span>
+            <strong>설문 원본을 함께 볼 수 있어요</strong>
+            <p>설문 링크에서 문항을 불러오면 이곳에 원본 페이지가 표시됩니다.</p>
+          </div>
+          <div class="sd-frame" hidden></div>
+          <section class="sd-list" hidden><h4></h4><ol></ol></section>
+        </div>
+        <div class="sd-alt" hidden>
+          <span>페이지가 보이지 않으면 새 탭에서 열어 주세요.</span>
+        </div>
+      </section>`;
 
     const controls=root.querySelector('fieldset');
     const link=get('link'),source=get('source'),picker=get('picker'),list=get('list');
@@ -137,6 +199,66 @@ const SurveyDraft=(()=>{
     let rev=null, url='', title='', rows=[], active, busy=false;
     let naverPacket=null, handoff=null;
     let saved={url:'',answers:[]};
+
+    const editorButton=get('to-editor'), pageButton=get('to-page');
+    function pane(page){
+      root.classList.toggle('sd-on-page',page);
+      editorButton.setAttribute('aria-pressed',String(!page));
+      pageButton.setAttribute('aria-pressed',String(page));
+    }
+    editorButton.onclick=()=>pane(false);
+    pageButton.onclick=()=>pane(true);
+    get('switch').onkeydown=event=>{
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+      event.preventDefault();
+      const page=event.key==='ArrowRight'||event.key==='End';
+      pane(page);
+      (page?pageButton:editorButton).focus();
+    };
+
+    const frame=get('frame'), overview=get('overview');
+    const pageView=get('show-page'), listView=get('show-list');
+    function showList(open){
+      list.hidden=!open;
+      frame.hidden=open||!frame.dataset.url;
+      pageView.setAttribute('aria-pressed',String(!open));
+      listView.setAttribute('aria-pressed',String(open));
+    }
+    pageView.onclick=()=>showList(false);
+    listView.onclick=()=>showList(true);
+
+    // The right pane only receives the server-confirmed canonical URL.
+    // Never pass a saved answer, draft or pre-filled link to the embedded page.
+    function preview(){
+      const destination=cleanLink(link.value);
+      const previewUrl=url===destination&&canonical(url)?url:'';
+      const pageLink=get('open');
+      // Even a sign-in-only form can be opened explicitly in a new tab.
+      pageLink.hidden=!canonical(destination);
+      if(pageLink.hidden)pageLink.removeAttribute('href');
+      else pageLink.href=destination;
+      if(!url&&frame.firstChild)frame.replaceChildren();
+      if(frame.dataset.url===previewUrl)return;
+      frame.dataset.url=previewUrl;
+      get('alt').hidden=!previewUrl;
+      get('empty').hidden=!!previewUrl;
+      overview.hidden=!previewUrl||!list.querySelector('li');
+      get('provider').textContent=!previewUrl?'':naver.test(url)?'네이버폼':'구글폼';
+      if(!previewUrl){
+        showList(false);
+        return;
+      }
+      const src=google.test(url)?url+'?embedded=true':url;
+      if(frame.firstChild?.src!==src){
+        const iframe=document.createElement('iframe');
+        iframe.title=get('provider').textContent+' 설문 원본';
+        iframe.referrerPolicy='no-referrer';
+        iframe.sandbox='allow-scripts allow-same-origin allow-forms';
+        iframe.src=src;
+        frame.replaceChildren(iframe);
+      }
+      showList(false);
+    }
 
     function row(question='',answer='',field='',imported=false){
       return {question,answer,field,imported,notes:'',context:contextFor(e,title)};
@@ -175,18 +297,17 @@ const SurveyDraft=(()=>{
       const switched=url&&url!==cleanLink(link.value);
       get('count').textContent=rev===null?'저장본 확인 필요':'저장한 답변 '+saved.answers.length+'개';
       get('state').textContent=count+'/12개 작성'+(changed?' · 저장 전':'');
-      get('save').disabled=rev===null||!changed||!!switched;
-      get('prepare').disabled=rev===null||changed||!count||!!switched;
+      get('save').disabled=busy||rev===null||!changed||!!switched;
+      get('prepare').disabled=busy||rev===null||changed||!count||!!switched;
       get('clear').disabled=!count&&!rows.some(r=>r.notes||!r.imported&&r.question);
       get('write').disabled=!agree.checked||!question.value.trim()||!notes.value.trim();
-      get('write').textContent=answer.value?'AI 초안 다시 작성':'AI 초안 작성';
+      get('write').textContent=busy&&get('ai').textContent.includes('작성하고')?'초안 작성 중…':answer.value?'AI 초안 다시 작성':'AI 초안 작성';
       get('length').textContent=Array.from(answer.value).length+' / 1,000자';
       get('copy').disabled=!answer.value.trim();
       get('remove').disabled=!answer.value&&!notes.value&&(active.imported||!question.value);
       get('add').disabled=rows.filter(r=>!r.imported).length>=12;
-      get('open').hidden=!url||!!switched;
-      if(url)get('open').href=url;
-      else get('open').removeAttribute('href');
+      get('reload').disabled=busy;
+      preview();
     }
     function describe(r,i){
       return (i+1)+'. '+(r.answer.trim()?'✓ ':'')+(r.question||'문항 직접 입력');
@@ -198,6 +319,7 @@ const SurveyDraft=(()=>{
       picker.selectedIndex=rows.indexOf(active);
       question.readOnly=active.imported||!!active.field;
       question.value=active.question;
+      question.classList.toggle('sd-brief',active.question.length<=20);
       context.value=active.context;
       notes.value=active.notes;
       answer.value=active.answer;
@@ -237,7 +359,8 @@ const SurveyDraft=(()=>{
     get('clear').onclick=()=>{
       if(!confirm('모든 질문과 답변을 지울까요? 답변 저장을 눌러야 저장본도 삭제됩니다.'))return;
       rows=[];url=link.value=title='';
-      list.hidden=true;get('notice').textContent='';
+      list.querySelector('ol').replaceChildren();
+      get('notice').textContent='';
       select();hideReview();
       notify('저장본까지 지우려면 답변 저장을 누르세요.');
     };
@@ -245,6 +368,7 @@ const SurveyDraft=(()=>{
     async function task(operation,indicator=get('status')){
       if(busy||!current())return;
       busy=controls.disabled=true;
+      update();
       hideReview();
       notify();
       indicator.classList.remove('sd-error');
@@ -253,7 +377,7 @@ const SurveyDraft=(()=>{
         if(!current())return;
         indicator.classList.add('sd-error');
         indicator.textContent=err.message==='Failed to fetch'?'연결을 확인하고 다시 시도하세요.':err.message;
-        if(indicator===get('status'))indicator.scrollIntoView({block:'nearest'});
+        indicator.scrollIntoView({block:'nearest'});
       }finally{
         if(current()){
           busy=controls.disabled=false;
@@ -273,8 +397,9 @@ const SurveyDraft=(()=>{
       url=link.value=doc.url;
       source.value='';
       rows=doc.answers.map(a=>row(a.question,a.answer,a.field));
-      list.hidden=true;
       list.querySelector('ol').replaceChildren();
+      overview.hidden=true;
+      showList(false);
       select();
     }
     function accept(result){
@@ -338,8 +463,12 @@ const SurveyDraft=(()=>{
         if(found)found.imported=true;
         else rows.push(row(item.title,'',field,true));
       }
-      list.hidden=false;
-      list.querySelector('summary').textContent='전체 '+form.questions.length+'문항 보기 · 서술형 '+total+'개';
+      overview.hidden=!form.questions.length;
+      get('form-title').textContent=title;
+      get('form-title').title=title;
+      get('total').textContent='총 '+form.questions.length+'문항';
+      list.querySelector('h4').textContent='전체 '+form.questions.length+'문항 · 서술형 '+total+'개';
+      showList(false);
       notice.textContent=title+(total?'':' · 자동으로 불러올 서술형 문항이 없습니다.');
       select(rows.includes(active)?active:null);
     }
@@ -362,12 +491,14 @@ const SurveyDraft=(()=>{
       if(Object.values(input).some(privateText))throw Error('개인정보·동의 항목이나 링크를 제외하고 다시 작성해 주세요.');
       if(answer.value&&!confirm('현재 답변을 새 초안으로 바꿀까요? 저장한 답변은 다시 저장할 때까지 유지됩니다.'))return;
       get('ai').textContent='내 의견을 바탕으로 초안을 작성하고 있어요…';
+      update();
       agree.checked=false;
       const result=await request('draft',{...input,consent:true});
       if(!result.draft||result.draft.length>1000)throw Error('초안을 완성하지 못했어요. 다시 시도하세요.');
       answer.value=result.draft;
       edit();
       get('ai').textContent='초안을 검토하고 내 경험에 맞게 수정하세요.';
+      answer.scrollIntoView({block:'nearest'});
     },get('ai'));
     get('copy').onclick=async()=>{
       try{
@@ -499,5 +630,5 @@ const SurveyDraft=(()=>{
     select();
     task(load,notice);
   }
-  return {panel,bind,mayLeave};
+  return {panel,bind,mayLeave,links};
 })();
