@@ -1,0 +1,16 @@
+{
+  "name": "luck-bunny",
+  "private": true,
+  "engines": {"node": ">=22.18.0"},
+  "scripts": {
+    "typecheck": "node tools/typescript.mts check",
+    "build": "node tools/typescript.mts build",
+    "check": "node tools/typescript.mts verify",
+    "test": "node test_extension.js && node test_insights.js"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.1.32",
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3"
+  }
+}

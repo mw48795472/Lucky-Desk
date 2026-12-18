@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/cloud_survey/**/*.ts"
+  ]
+}
