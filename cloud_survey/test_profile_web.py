@@ -22,6 +22,8 @@ def checks(page, public, data, first, width, mode):
     csp = json.loads((SOURCE / "vercel.json").read_text())["headers"][0]["headers"][-1]["value"]
     actor = "userid" if width == 320 else "email_user"
     username = "UserId" if width == 320 else "user@example.com"
+    if mode == "wrong_user":
+        username = "DifferentUser"
     data.update(member=True, account=actor)
     record = {"name": "", "phone": "", "rev": 0}
     errors, register, calls, held = [], [], [], []
@@ -115,7 +117,7 @@ def checks(page, public, data, first, width, mode):
     expect(ui("joinPhone")).to_have_value("")
     expect(ui("profileOpen")).to_be_visible()
     assert len(register) == 1 and not errors, errors
-    if mode in {"missing", "mismatch", "empty"}:
+    if mode in {"missing", "mismatch", "wrong_user", "empty"}:
         assert not calls
         assert ui("profileRetry").count() == int(mode != "empty")
         return
@@ -213,7 +215,7 @@ if __name__ == "__main__":
         data["status"]["version"] = 1
         browser = p.chromium.launch(executable_path="/usr/bin/chromium", headless=True)
         for width, mode in [(320, "standard"), (1366, "standard"), (390, "empty"),
-                            (390, "retry"), (390, "missing"), (390, "mismatch")]:
+                            (390, "retry"), (390, "missing"), (390, "mismatch"), (320, "wrong_user")]:
             page = browser.new_page(viewport=dict(width=width, height=830), locale="ko-KR",
                                     service_workers="block", permissions=["clipboard-read", "clipboard-write"])
             checks(page, build / "public", data, first, width, mode)
