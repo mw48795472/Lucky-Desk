@@ -1,4 +1,5 @@
 """Offline end-to-end MCP, desktop, and public-link checks."""
+from hashlib import sha256
 from io import StringIO
 import json
 from pathlib import Path
@@ -14,7 +15,7 @@ import mcp_agent
 import mcp_server
 import mcp_web as web
 import server
-from test_entry_directory import EVENT, FORM, POST
+from test_entry_directory import EVENT, FORM, PAGE, POST, ROW
 
 
 class NavigationTests(TestCase):
@@ -71,6 +72,27 @@ class NavigationTests(TestCase):
             with self.assertRaises(ValueError):
                 web.Reader().get("https://city.kr/notice")
             request.assert_called_once_with("city.kr", "/robots.txt", 128_000)
+
+    def test_only_exact_house_tls_missing_page_can_be_a_soft_404(self):
+        redirect = (302, "http://www.eventhouse.kr/404.html", "")
+        body = "<html><strong>죄송합니다! 원하는 파일을 찾을 수 없습니다.</strong></html>".ljust(595)
+        allowed = (200, "", body)
+        self.enterContext(patch.object(web, "HOUSE_MISSING_SHA256", sha256(body.encode()).hexdigest()))
+        with patch.object(web, "request", side_effect=[redirect, allowed, (302, FORM, "")]) as request:
+            self.assertEqual(web.Reader().get(EVENT["url"]), (302, FORM, ""))
+            self.assertEqual(request.call_args_list[1].args, (web.HOUSE, "/404.html", 4096))
+        for injected in ("User-agent: *", "Disallow: /", "challenge", "X"):
+            altered = body[:-len(injected)] + injected
+            with self.subTest(injected=injected), patch.object(web, "request", side_effect=[
+                    redirect, (200, "", altered)]) as request, self.assertRaises(ValueError):
+                web.Reader().get(EVENT["url"])
+            self.assertEqual(request.call_count, 2)
+        for url, first in (("https://city.kr/notice", redirect),
+                           (EVENT["url"], (302, "http://www.eventhouse.kr/404.html?other", "")),
+                           (EVENT["url"], allowed)):
+            with patch.object(web, "request", return_value=first) as request, self.assertRaises(ValueError):
+                web.Reader().get(url)
+            request.assert_called_once()
 
     def test_search_and_challenge(self):
         html = f'<a href="//duckduckgo.com/l/?uddg={quote(FORM)}" class="result__a">공식 <b>이벤트</b></a>'
@@ -179,6 +201,15 @@ mcp_server.serve(mcp_server.Session(mcp_server.Path(sys.argv[-1])),sys.stdin,sys
         with self.assertRaises(ValueError):
             agent.run(self.db,mode="web",scheduled=True)
 
+    def test_rotated_source_control_invalidates_only_automatic_links(self):
+        event = self.run_mock((302, FORM, ""), self.key)
+        self.assertEqual(event["directUrl"], FORM)
+        self.db.update_feed(collect.HOUSE, [dict(EVENT, url=EVENT["url"].replace("-abc", "-new"))])
+        fresh = self.db.events(self.key)[0]
+        self.assertNotIn("directUrl", fresh)
+        self.assertNotIn("analysis", fresh)
+        self.assertFalse(agent.still_eligible([fresh], event, "web"))
+
     def test_stop_batch_on_challenge_and_no_model(self):
         self.db.update_feed(collect.HOUSE,[EVENT,dict(EVENT,key="b")])
         self.run_mock((302,"/login/index.php",""),blocked=True)
@@ -198,3 +229,139 @@ mcp_server.serve(mcp_server.Session(mcp_server.Path(sys.argv[-1])),sys.stdin,sys
             process.assert_not_called()
             tab.assert_called_once_with("http://127.0.0.1:8765/#agent/web")
             httpd.return_value.serve_forever.assert_called_once()
+
+
+class CloudDiscoveryTests(TestCase):
+    def setUp(self):
+        self.event = dict(EVENT, id="evt-123", state="open", closed=False,
+                          memo="NEVER_SEND", directUrl="https://never.example/path",
+                          analysis={"verified":"https://never.example/old"})
+        self.config = None, {}, "missing"
+        self.reader = self.enterContext(patch.object(web.Reader, "get"))
+        self.search = self.enterContext(patch.object(mcp_server, "search", return_value=[]))
+        self.chat = self.enterContext(patch.object(agent.ai, "chat"))
+        self.enterContext(patch.object(collect, "robots"))
+        self.enterContext(patch("entry_directory.time.sleep"))
+        self.fetch = self.enterContext(patch.object(collect, "fetch", return_value='{"events":[{}]}'))
+        self.enterContext(patch("sqlite3.connect", side_effect=AssertionError("cloud opened SQLite")))
+        self.enterContext(patch("socket.getaddrinfo", side_effect=AssertionError("unexpected network")))
+
+    def test_offline_source_redirect_accepts_public_forms_only(self):
+        google = "https://docs.google.com/forms/d/e/abcdefghijkl/viewform"
+        for form, short in [(google, "https://forms.gle/abcdefg"), (FORM, "https://naver.me/abcdefg")]:
+            self.reader.reset_mock()
+            self.reader.side_effect = [(302, short, ""), (301, form+"?utm_source=track", "")]
+            result = agent.discover_cloud(self.event, self.config, False)
+            self.assertEqual((result["verified"], result["status"]), (form, "offline"))
+            self.assertEqual(result["web"]["hops"], 2)
+            self.assertEqual([call.args[0] for call in self.reader.call_args_list], [EVENT["url"], short])
+            self.assertNotIn("NEVER_SEND", str(result))
+        for url in ("https://other.example/path", google+"?entry.23=hidden", FORM+"?token=hidden",
+                    "https://127.0.0.1/", "https://naver.me/path/to/raw"):
+            self.reader.reset_mock()
+            self.reader.side_effect = [(302, url, "")]
+            self.assertFalse(agent.discover_cloud(self.event, self.config, False)["verified"])
+            self.reader.assert_called_once_with(EVENT["url"])
+        self.search.assert_not_called()
+        self.chat.assert_not_called()
+
+    def test_cloud_network_requires_live_public_bound_event(self):
+        for override in (dict(closed=True), dict(state="entered"), dict(end="2000-02-01"),
+                         dict(source="직접 등록"), dict(directKind="saved"), dict(id=[]),
+                         dict(url="https://other.example/path"), dict(url="https://www.eventhouse.kr/login")):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                agent.discover_cloud(dict(self.event, **override), self.config, True)
+        self.reader.assert_not_called()
+        self.search.assert_not_called()
+        self.chat.assert_not_called()
+
+    def test_nullable_optional_notice_fields(self):
+        self.reader.return_value = (302, FORM, "")
+        event = dict(self.event, details=None, announcement=None, until=None, winners=None, prize=None)
+        self.assertEqual(agent.discover_cloud(event, self.config, False)["verified"], FORM)
+        for key in ("title", "host", "id", "end", "url", "closed", "state"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                agent.discover_cloud(dict(event, **{key: None}), self.config, False)
+        self.reader.assert_called_once_with(EVENT["url"])
+
+    def test_bound_tools_never_load_or_forward_private_snapshot(self):
+        self.reader.return_value = (302, FORM, "")
+        self.chat.side_effect = [
+            dict(tool_calls=[dict(function=dict(name="web_search",arguments={"focus":"form"}))]),
+            dict(content=json.dumps(dict(candidate=1,steps=["설문"])))]
+        result = agent.discover_cloud(self.event, self.config, True)
+        self.assertEqual((result["status"], result["verified"]), ("matched", FORM))
+        for private in ("evt-123", "NEVER_SEND", "never.example"):
+            self.assertNotIn(private, str(self.chat.call_args_list)+str(self.search.call_args_list)+str(result))
+        bound = mcp_server.BoundClient(self.event, self.config)
+        with self.assertRaises(ValueError):
+            bound.call("list_events", keyword="")
+        with self.assertRaises(ValueError):
+            bound.call("web_search", event_id="another", focus="form")
+
+    def test_ticket_source_does_not_follow_saved_or_stale_links(self):
+        ticket = dict(self.event, source=collect.TICKET, url="https://freeticket.co.kr/deal/sample/")
+        with patch.object(collect.TicketDetails, "lookup", return_value=("found", {FORM})):
+            for online in (False, True):
+                result = agent.discover_cloud(ticket, self.config, online)
+                self.assertEqual(result["verified"], FORM)
+                self.assertEqual(result["web"]["provider"], "source")
+        with patch.object(collect.TicketDetails, "lookup", return_value=("found", {FORM, FORM+"other"})):
+            for online in (False, True):
+                result = agent.discover_cloud(ticket, self.config, online)
+                self.assertFalse(result["verified"])
+                self.assertEqual(result["original"], "multiple")
+        self.fetch.assert_not_called()
+        self.chat.assert_not_called()
+        self.search.assert_not_called()
+        self.reader.assert_not_called()
+
+    def test_fresh_directory_precedes_login_and_model_in_both_modes(self):
+        event = dict(self.event, directory=dict(page=ROW["page"], verified=ROW["lastVerifiedAt"],
+                                                url=FORM+"forged"))
+        index = json.dumps({"events": [ROW]})
+        self.fetch.side_effect = [index, PAGE, index, PAGE.replace(FORM, FORM+"fresh")]
+        for online, target in ((False, FORM), (True, FORM+"fresh")):
+            result = agent.discover_cloud(event, self.config, online)
+            self.assertEqual((result["verified"], result["web"]["provider"]), (target, "directory"))
+        self.assertEqual([call.args[0] for call in self.fetch.call_args_list],
+                         [agent.entry_directory.INDEX, ROW["page"]] * 2)
+        self.chat.assert_not_called()
+        self.search.assert_not_called()
+        self.reader.assert_not_called()
+
+    def test_directory_conflict_never_opens_eventhouse_login(self):
+        self.reader.return_value = (302, "/login/index.php", "")
+        self.fetch.side_effect = [json.dumps({"events": [ROW]}), PAGE.replace("~ 5.28", "~ 5.29")]
+        result = agent.discover_cloud(self.event, self.config, False)
+        self.assertFalse(result["verified"])
+        self.reader.assert_called_once_with(EVENT["url"])
+        self.search.assert_not_called()
+        self.chat.assert_not_called()
+
+    def test_embedded_and_labelled_forms_are_extracted_without_fetching_them(self):
+        google = "https://docs.google.com/forms/u/2/d/e/abcdefghijkl/viewform"
+        final = google.replace("u/2/", "")
+        for markup in (f'<iframe src="{google}?embedded=true"></iframe>',
+                       f'<button data-url="{google}">설문 참여</button>',
+                       f'응모 양식 {google}'):
+            self.reader.reset_mock()
+            self.reader.return_value = (200, "", f'<a href="/notice">이벤트</a>{markup}')
+            self.assertEqual(web.walk(EVENT, EVENT["url"], web.Reader()), (final, 1, False))
+            self.reader.assert_called_once_with(EVENT["url"])
+        for bad in (f'<iframe src="{google}"></iframe><a href="{FORM}">응모</a>',
+                    f'<a href="{google}?entry.23=hidden">참여</a>',
+                    f'<a href="{FORM}" hidden>응모</a>'):
+            self.reader.return_value = (200, "", bad)
+            self.assertFalse(web.walk(EVENT, EVENT["url"], web.Reader())[0])
+
+    def test_rerun_cannot_reuse_stale_selection_or_digest(self):
+        old = dict(links=[dict(url=FORM, title='후보')], selected=1, status="review", labels=["설문"],
+                   candidateKey="old", search="found", keywords=["old"])
+        client = mcp_server.BoundClient(self.event, self.config)
+        for state, retained, search in (("error", old["links"], "error"), ("ok", [], "empty")):
+            with patch.object(mcp_agent, "discover", return_value=({"state":state}, [], "")):
+                result = agent.analyze(dict(self.event, analysis=old), self.config, True, web_client=client)
+            self.assertEqual((result["links"], result["selected"], result["search"]), (retained, 0, search))
+            self.assertFalse(result["candidateKey"])
+            self.assertFalse(result["verified"])

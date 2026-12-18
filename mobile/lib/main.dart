@@ -4,6 +4,9 @@ import 'account.dart';
 import 'comment_links.dart';
 import 'comment_page.dart';
 import 'event_analysis_page.dart';
+import 'entry_links.dart';
+import 'pc_monitor.dart';
+import 'pc_status_page.dart';
 import 'survey.dart';
 import 'survey_page.dart';
 import 'profile.dart';
@@ -306,21 +309,43 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> openAnalysis(Json event, {BuildContext? sheet}) =>
-      _openEventPage(
-        sheet,
-        (base) => EventAnalysisPage(
-          key: ValueKey((base.key, event['id'])),
-          event: event,
-          cloud: cloud,
-          account: base,
-          open: browse,
-        ),
+  Widget analysisPage(Snapshot base, Json event, SnapshotUpdate update) =>
+      EventAnalysisPage(
+        key: ValueKey((base.key, event['id'])),
+        event: event,
+        cloud: cloud,
+        account: base,
+        open: browse,
+        onSnapshot: update,
       );
+
+  Future<void> openAnalysis(
+    Json event, {
+    BuildContext? sheet,
+    ValueChanged<Json>? onUpdate,
+  }) => _openEventPage(
+    sheet,
+    (base, update) => analysisPage(base, event, (before, after) {
+      final item = after.eventById(event['id']);
+      if (item == null || !update(before, after)) return false;
+      onUpdate?.call(item);
+      return true;
+    }),
+  );
+
+  Future<void> openPcStatus() => _openEventPage(
+    null,
+    (base, update) => PcStatusPage(
+      account: base,
+      cloud: cloud,
+      onSnapshot: update,
+      analysis: analysisPage,
+    ),
+  );
 
   Future<void> openSurvey(Json event, {BuildContext? sheet}) => _openEventPage(
     sheet,
-    (base) => SurveyPage(
+    (base, _) => SurveyPage(
       key: ValueKey((base.key, event['id'])),
       event: event,
       request: (action, body) => cloud.survey(base, event['id'], action, body),
@@ -332,13 +357,29 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
 
   Future<void> _openEventPage(
     BuildContext? sheet,
-    Widget Function(Snapshot) page,
+    Widget Function(Snapshot, SnapshotUpdate) page,
   ) async {
-    final base = snapshot!;
+    var base = snapshot!;
+    bool update(Snapshot previous, Snapshot next) {
+      if (!mounted ||
+          previous != base ||
+          snapshot != base ||
+          busy ||
+          next.key != previous.key ||
+          (sheet != null && !sheet.mounted))
+        return false;
+      setState(() {
+        base = next;
+        accept(next);
+      });
+      return true;
+    }
+
     FocusScope.of(sheet ?? context).unfocus();
+    final screen = page(base, update);
     final expired = await Navigator.push<bool>(
       sheet ?? context,
-      MaterialPageRoute(builder: (_) => page(base)),
+      MaterialPageRoute(builder: (_) => screen),
     );
     if (expired != true || !mounted || snapshot != base) return;
     if (sheet != null && sheet.mounted) Navigator.pop(sheet);
@@ -376,15 +417,24 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
 
   Future<void> edit(Json e) async {
     final base = snapshot!;
+    var item = e;
     final changes = await showModalBottomSheet<Json>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => Editor(
-        event: e,
-        onAnalysis: () => openAnalysis(e, sheet: context),
-        onSurvey: () => openSurvey(e, sheet: context),
-        onComment: () => openComments(e, sheet: context),
+      builder: (context) => StatefulBuilder(
+        builder: (context, redraw) => Editor(
+          event: item,
+          onAnalysis: () => openAnalysis(
+            item,
+            sheet: context,
+            onUpdate: (fresh) {
+              if (context.mounted) redraw(() => item = fresh);
+            },
+          ),
+          onSurvey: () => openSurvey(item, sheet: context),
+          onComment: () => openComments(item, sheet: context),
+        ),
       ),
     );
     if (!mounted || changes == null) return;
@@ -733,6 +783,15 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                               data.account.isEmpty ? '웹에서 비밀번호 설정' : '계정 설정',
                             ),
                           ),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              padding: EdgeInsets.zero,
+                            ),
+                            icon: const Icon(Icons.computer),
+                            onPressed: busy || stale ? null : openPcStatus,
+                            label: const Text('PC 연결'),
+                          ),
                           updateButton(onDark: true),
                         ],
                       ),
@@ -927,10 +986,12 @@ class Editor extends StatefulWidget {
 }
 
 class _EditorState extends State<Editor> {
-  late final e = widget.event;
-  late final memo = TextEditingController(text: e['memo'] ?? '');
-  late String state = e['state'];
-  late bool saved = e['saved'] == true;
+  // Keep the original optimistic-edit baseline across PC link updates.
+  late final original = widget.event;
+  Json get e => widget.event;
+  late final memo = TextEditingController(text: original['memo'] ?? '');
+  late String state = original['state'];
+  late bool saved = original['saved'] == true;
   @override
   void dispose() {
     memo.dispose();
@@ -939,10 +1000,8 @@ class _EditorState extends State<Editor> {
 
   @override
   Widget build(BuildContext context) {
-    final address = [
-      e['directUrl'],
-      e['url'],
-    ].whereType<String>().where((s) => s.isNotEmpty).firstOrNull;
+    final direct = eventDirectLink(e);
+    final address = direct ?? eventSourceLink(e);
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         20,
@@ -1009,7 +1068,9 @@ class _EditorState extends State<Editor> {
             if (address != null)
               OutlinedButton.icon(
                 onPressed: () => browse(context, address),
-                label: Text('링크 열기 · ${Uri.tryParse(address)?.host ?? ""}'),
+                label: Text(
+                  '${direct == null ? '출처 원문' : '최종 응모 링크'} · ${Uri.parse(address).host}',
+                ),
                 icon: const Icon(Icons.open_in_new),
               ),
             Wrap(
@@ -1032,9 +1093,9 @@ class _EditorState extends State<Editor> {
             FilledButton(
               onPressed: () {
                 final changes = <String, dynamic>{
-                  if (state != e['state']) 'state': state,
-                  if (memo.text != (e['memo'] ?? '')) 'memo': memo.text,
-                  if (saved != (e['saved'] == true)) 'saved': saved,
+                  if (state != original['state']) 'state': state,
+                  if (memo.text != (original['memo'] ?? '')) 'memo': memo.text,
+                  if (saved != (original['saved'] == true)) 'saved': saved,
                 };
                 Navigator.pop(context, changes.isEmpty ? null : changes);
               },

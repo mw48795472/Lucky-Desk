@@ -9,6 +9,7 @@ import subprocess
 MIGRATION = Path(__file__).with_name('survey-release') / 'survey_drafts.sql'
 PROFILE = MIGRATION.with_name('member_profiles.sql')
 COMMENT = MIGRATION.with_name('comment_workspace.sql')
+PC_LINKS = MIGRATION.with_name('pc_links.sql')
 RUNNER = r"""
 import { PGlite } from '@electric-sql/pglite'
 import assert from 'node:assert/strict'
@@ -81,6 +82,117 @@ await db.exec(`
     ('${B}','entries','not-an-event','{}');
 `)
 await db.exec(migration)
+const worker='4'.repeat(64)
+const pc = (op,{user=a,proof=guard, event=null,jobId=null,result=null,
+                w=['list','queue'].includes(op)?null:worker}={}) =>
+  scalar('select public.lucky_pc_links($1,$2,$3,$4,$5,$6,$7::jsonb,$8)',
+         [user.sid,user.actor,proof,op,event,jobId,result===null?null:JSON.stringify(result),w])
+const noneConnected = {connected:false,lastSeen:null,jobs:[]}
+const pcOk = {ok:true}
+const verified = {state:'verified',url:'https://form.naver.com/response/ABCDEF',provider:'duck',hops:2}
+const info={source:'이벤트하우스',host:'시청',title:'공개 이벤트',end:'2099-12-30',until:'',
+            url:'https://www.eventhouse.kr/sites/fgo.php?fnum=12-abc&go=2', memo:'must never leave the database'}
+const event='pc-e'
+const store = async (extra={},id=event) => db.query(
+  'insert into lucky_private.events values ($1,$2::jsonb) on conflict(id) do update set body=excluded.body',
+  [id, JSON.stringify({info:{...info,...extra}})])
+await store()
+await db.exec(`insert into lucky_private.account_sessions values
+   (repeat('7',64),'${A}',now()+interval '1 hour'); set role unrelated`)
+await assert.rejects(pc('list'),e=>e.code==='42501')
+await jwt()
+await assert.rejects(db.query('select * from lucky_private.pc_link_jobs'),e=>e.code==='42501')
+for (const auth of [{proof:'f'.repeat(64)},{user:{...a,actor:b.actor}},{w:null},{user:legacy}])
+  assert.deepEqual(await pc('connect',auth),{status:401})
+assert.deepEqual(await pc('list'),noneConnected)
+assert.deepEqual(await pc('queue',{event}),{status:409})
+assert.deepEqual(await pc('connect'),pcOk)
+assert.deepEqual(await pc('list',{user:b}),noneConnected)
+assert.deepEqual(await pc('list',{user:owner}),noneConnected)
+assert.equal((await pc('list')).connected,true)
+for(const id of ['private','owner-private','not-an-event','public'])
+  assert.deepEqual(await pc('queue',{event:id}),{status:422})
+const queued = await pc('queue',{event})
+assert.equal(queued.state,'queued')
+assert.deepEqual(await pc('queue',{event}),queued)
+const jobId=queued.jobId
+assert.deepEqual(await pc('claim',{w:'8'.repeat(64)}),{status:401})
+assert.deepEqual(await pc('claim',{user:{...a,sid:'7'.repeat(64)}}),{status:401})
+const claim = await pc('claim')
+assert.equal(claim.id,event)
+assert.equal(claim.jobId,jobId)
+assert.equal(claim.event.memo,undefined)
+assert.equal(claim.event.closed,false)
+assert.equal(claim.event.state,'open')
+assert.equal(claim.event.url,info.url)
+assert.deepEqual(await pc('claim'), pcOk)
+assert.equal((await pc('queue',{event})).state,'running')
+const finish = (result=verified,options={}) => pc('complete',{result,jobId,...options})
+assert.deepEqual(await finish(verified,{event:'wrong'}),{status:409})
+assert.deepEqual(await finish(verified,{user:b}),{status:401})
+assert.deepEqual(await finish(verified,{w:'f'.repeat(64)}),{status:401})
+for(const bad of [{url:'http://form.naver.com/response/ABCDEF'}, {url:'https://evil.com/'},
+                  {url:'https://form.naver.com/response/ABCDEF?token=private'}, {state:'review'},
+                  {hops:1.5},{state:1},{extra:'untrusted'},{url:null},{provider:'😈'}])
+  assert.deepEqual(await finish({...verified,...bad}),{status:422})
+assert.deepEqual(await finish(),pcOk)
+assert.deepEqual(await finish(),{status:409})
+assert.equal((await pc('list')).jobs[0].url,verified.url)
+assert.deepEqual(await pc('disconnect'),pcOk)
+assert.deepEqual(await pc('claim'),{status:401})
+const offline=await pc('list')
+assert.equal(offline.connected,false)
+assert.ok(offline.lastSeen)
+assert.equal(offline.jobs[0].url,verified.url)
+assert.deepEqual(await pc('connect'),pcOk)
+await pc('queue',{event})
+const again=await pc('claim')
+assert.notEqual(again.jobId,jobId)
+assert.deepEqual(await finish({state:'error'},{jobId:again.jobId}),pcOk)
+assert.equal((await pc('list')).jobs[0].url,verified.url)
+await pc('queue',{event})
+const stale=await pc('claim')
+await db.exec('reset role')
+await store({title:'changed'})
+await jwt()
+assert.deepEqual(await finish(verified,{jobId:stale.jobId}),{status:409})
+assert.deepEqual((await pc('list')).jobs,[])
+for(const bad of [{source:'비공개'},{url:'https://example.test/fgo'},{end:'2020-01-01'},
+                  {until:'2020-05-28T00:00:00+09:00'},{end:'2099-02-31'}]) {
+  await db.exec('reset role')
+  await store(bad)
+  await jwt()
+  assert.deepEqual(await pc('queue',{event}),{status:422})
+}
+await db.exec('reset role')
+await store({source:'프리티켓',url:'https://freeticket.co.kr/deal/%EA%BD%83-2099/',until:'2099-12-31T00:00:00+09:00'})
+await jwt()
+assert.deepEqual(await pc('connect',{user:owner}),pcOk)
+await pc('queue',{user:owner,event})
+await jwt(O)
+assert.equal((await pc('list',{user:legacy})).jobs[0].state,'queued')
+assert.deepEqual(await pc('claim',{user:legacy}),{status:401})
+await jwt()
+const ownerClaim=await pc('claim',{user:owner})
+await db.exec(`reset role; update lucky_private.pc_link_jobs set deadline=now()-interval '1 minute';
+  update lucky_private.pc_connections set seen=now()-interval '8 minutes';`)
+await jwt()
+assert.deepEqual(await finish(verified,{user:owner,jobId:ownerClaim.jobId}),{status:409})
+assert.equal((await pc('list',{user:owner})).jobs[0].state,'expired')
+assert.equal((await pc('list',{user:owner})).connected,false)
+assert.deepEqual(await pc('connect',{user:b}),pcOk)
+for(let i=0;i<10;i++){
+  await pc('queue',{user:b,event})
+  const c=await pc('claim',{user:b})
+  assert.deepEqual(await finish({...verified,url:doc.url},{user:b,jobId:c.jobId}),pcOk)
+}
+assert.deepEqual(await pc('queue',{user:b,event}),{status:429})
+assert.deepEqual(await pc('connect',{user:b,w:'8'.repeat(64)}),pcOk)
+assert.deepEqual(await pc('disconnect',{user:b}),{status:401})
+assert.equal((await pc('list',{user:b})).jobs[0].url,doc.url)
+await db.exec('reset role')
+console.log('PASS: PC job isolation, signed-in worker lease, stale notices, safe URLs, deduplication and limits')
+
 const comments = async (op, {user=a,event='public',rev=null,payload=null,proof=guard}={}) =>
   scalar('select public.lucky_comment($1,$2,$3,$4,$5,$6,$7::jsonb)',
     [user.sid,user.actor,proof,event,op,rev,payload===null?null:JSON.stringify(payload)])
@@ -258,15 +370,21 @@ for(let i=0;i<30;i++)await save(i,doc,{user:b})
 await reject(429,'save',{user:b,data:doc,rev:30})
 console.log('PASS: sliding quotas shared across events/sessions, isolated per account and action')
 
-await db.exec(`RESET ROLE; DELETE FROM lucky_private.accounts WHERE id='${A}'`)
-for(const table of ['survey_limits','survey_drafts','member_profiles','comment_workspace']) {
+await db.exec('reset role')
+const ownDevice=await scalar('select device from lucky_private.pc_connections where account_id=$1',[A])
+const deviceJobs=()=>scalar('select count(*)::int from lucky_private.pc_link_jobs where device=$1',[ownDevice])
+assert.ok(await deviceJobs()>0)
+await db.exec(`DELETE FROM lucky_private.accounts WHERE id='${A}'`)
+assert.equal(await deviceJobs(),0)
+for(const table of ['survey_limits','survey_drafts','member_profiles','comment_workspace','pc_connections']) {
   assert.equal(await scalar(`select count(*)::int from lucky_private.${table} where account_id='${A}'`),0)
   assert.equal(await scalar(`select count(*)::int from lucky_private.${table} where account_id is null`)>0,true)
 }
 await jwt()
 await reject(401,'load')
 assert.deepEqual(await call('load',{user:b}),{rev:30,document:doc})
-console.log('PASS: member deletion cascades only its own drafts, limits, profiles and comments')
+assert.equal((await pc('list',{user:b})).jobs[0].url,doc.url)
+console.log('PASS: member deletion cascades only its own drafts, limits, profiles, comments and PC jobs')
 } catch (error) {
   console.error(error.message,error.where||'',error.detail||'',error.stack?.split('\n').slice(0,6))
   process.exitCode=1
@@ -278,4 +396,4 @@ console.log('PASS: member deletion cascades only its own drafts, limits, profile
 if __name__ == '__main__':
     subprocess.run(['node','--input-type=module'], check=True,
                    cwd=os.getenv('PGLITE_ROOT') or Path(__file__).parent,
-                   input=RUNNER.replace('__MIGRATION__',json.dumps(MIGRATION.read_text()+'\n'+PROFILE.read_text()+'\n'+COMMENT.read_text())),text=True)
+                   input=RUNNER.replace('__MIGRATION__',json.dumps(MIGRATION.read_text()+'\n'+PROFILE.read_text()+'\n'+COMMENT.read_text()+'\n'+PC_LINKS.read_text())),text=True)
