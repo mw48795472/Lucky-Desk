@@ -13,6 +13,7 @@ const event = <String, dynamic>{
   'memo': '개인 비밀',
   'url': '$post/?utm_source=example',
   'state': 'open',
+  'saved': true,
 };
 
 class Service {
@@ -35,7 +36,7 @@ class Service {
         'status': {'version': 4},
         'events': [
           event,
-          {'id': 'other', 'title': '기타 행사', 'state': 'open'},
+          {'id': 'other', 'title': '기타 행사', 'state': 'open', 'saved': true},
         ],
       };
     requests.add({'op': op, 'key': key, ...body});
@@ -84,6 +85,14 @@ Finder field(String text) => find.byWidgetPredicate(
   (w) => w is TextField && w.decoration?.labelText == text,
 );
 Future<void> tap(WidgetTester t, Finder finder) async {
+  // The home header is tall, so later events may need a scroll first.
+  if (finder.evaluate().isEmpty) {
+    await t.scrollUntilVisible(
+      finder,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
   await t.ensureVisible(finder);
   await t.pumpAndSettle();
   await t.tap(finder);

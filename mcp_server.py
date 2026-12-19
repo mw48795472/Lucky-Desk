@@ -18,6 +18,7 @@ import destinations
 import discovery
 import event_agent
 import mcp_web as web
+import official_forms
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 FOCUS = ("campaign", "form", "post")
@@ -108,10 +109,15 @@ class Session:
         self.reader = web.Reader()
 
     def start(self, event_id, focus):
+        event = load_event(self.path, event_id)
+        return self.search_event(event, focus, event_agent.settings(SimpleNamespace(path=self.path)))
+
+    def search_event(self, event, focus, config):
         self.refs.clear()
-        self.event = event = load_event(self.path, event_id)
+        self.scoped = False
+        self.event = event
         self.reader = web.Reader()
-        creds, _, state = event_agent.settings(SimpleNamespace(path=self.path))
+        creds, _, state = config
         provider = event_agent.web_provider(state)
         # The original control is bound to the listing. Never synthesize a /go/ URL.
         original = "skip"
@@ -122,23 +128,35 @@ class Session:
             original, detail = collect.TicketDetails().lookup(event)
             if original == "found":
                 original, direct = destinations.choose_entry(event, detail)
-                if direct:
+                if direct and event_agent.candidate_url(event, direct):
                     return dict(provider=provider, status="official", direct=direct, hits=[], source=False)
                 links = list(detail)
             if len(links) == 1 and original not in event_agent.CONFLICTS:
                 self.refs[0] = links[0]
+        self.scoped = bool(official_forms.scope(event)) and original not in event_agent.CONFLICTS
         phrase = discovery.lookup(event)["phrase"]
         extra = {"campaign": "", "form": " 응모 폼", "post": " " + ai.clean(event["platform"], 24)}[focus]
         hits, status = [], "ok"
         try:
-            items = search(provider, creds, phrase + extra)
+            query = official_forms.search_query(event, focus) if self.scoped else phrase + extra
+            items = search(provider, creds, query)
         except (web.NETWORK_ERRORS + (KeyError, TypeError, AttributeError)):
             items, status = [], "blocked"
+        if self.scoped and not any(official_forms.allowed_page(event, item.get("link")) for item in items):
+            # Do not retry the blocked provider. Check only the issuer's fixed public board.
+            try:
+                board = official_forms.board_search(event)
+            except web.NETWORK_ERRORS:
+                board = []
+            if board:
+                items, provider, status = board, "source", "ok"
         for item in items:
             link = item.get("link")
             try:
                 host = web.checked(link).hostname
             except ValueError:
+                continue
+            if self.scoped and not official_forms.allowed_page(event, link):
                 continue
             if link in self.refs.values():
                 continue
@@ -148,7 +166,8 @@ class Session:
                              description=ai.clean(item.get("description", ""), 140)))
             if len(hits) == 5:
                 break
-        return dict(provider=provider, status=status, original=original, source=0 in self.refs, hits=hits)
+        return dict(provider=provider, status=status, original=original, scoped=self.scoped,
+                    source=0 in self.refs and not (self.scoped and hits), hits=hits)
 
     def call(self, name, args):
         if (name == "list_events" and set(args) == {"keyword"} and isinstance(args["keyword"], str)
@@ -160,11 +179,37 @@ class Session:
         if name == "follow_link" and set(args) == {"ref"} and type(args["ref"]) is int and args["ref"] in self.refs:
             start = self.refs.pop(args["ref"])
             try:
+                if args["ref"] and self.scoped:
+                    url = official_forms.verify(self.event, start)
+                    if not url:
+                        return dict(status="unresolved")
+                    return dict(status="corroborated", url=url, hops=2, redirectsOnly=False)
                 url, hops, redirects = web.walk(self.event, start, self.reader)
             except web.NETWORK_ERRORS:
                 return dict(status="restricted")
             return dict(status="found" if url else "unresolved", url=url, hops=hops, redirectsOnly=redirects)
         raise ValueError("arguments")
+
+
+class BoundClient:
+    """In-memory tools for exactly one already-authorized public queue item.
+
+    No list_events, database path, private snapshot, or model-supplied URL.
+    The session's integer references remain scoped to this event.
+    """
+    tools = {tool["name"]: tool for tool in TOOLS if tool["name"] != "list_events"}
+
+    def __init__(self, event, config):
+        self.event, self.config = event, config
+        self.session = Session(None)
+
+    def call(self, name, **args):
+        if (name == "web_search" and set(args) == {"event_id", "focus"}
+                and args["event_id"] == self.event["id"] and args["focus"] in FOCUS):
+            return self.session.search_event(self.event, args["focus"], self.config)
+        if name == "follow_link":
+            return self.session.call(name, args)
+        raise ValueError("unavailable tool")
 
 
 def serve(session, src, out):

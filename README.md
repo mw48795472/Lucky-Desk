@@ -219,3 +219,9 @@ npm test
 ### Android 앱
 
 [Flutter 프로젝트와 Android Studio 실행 방법](mobile/README.md)에서 개인용 APK 빌드 및 기존 웹 계정과의 응모 기록 동기화 방법을 확인하세요.
+
+### 개인 PC의 최종 응모 링크 동기화
+
+[개인 PC 연동 프로그램 사용법](PC_LINKS.md) · [Android 앱](mobile/README.md)
+
+로그인한 PC에서 요청한 행사의 공개 참여 경로를 확인합니다. PC 연동 프로그램 0.5.3은 Ollama로 공지를 선택하고 지원 설문에서 공식 공지와 별도 공개 행사 정보가 일치하는지 확인합니다. 웹과 Android에서 같은 계정의 작업 상태와 저장된 링크를 볼 수 있습니다. PC의 기존 로컬 SQLite 기록은 별도로 유지됩니다.

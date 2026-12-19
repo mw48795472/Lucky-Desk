@@ -24,7 +24,7 @@ const cloudRequest=async (op,body)=>(await fetch('/api/cloud?op='+op,{
   method:'POST',body:JSON.stringify(body)
 })).json();
 document.getElementById('record').innerHTML=SurveyDraft.panel();
-SurveyDraft.bind({id:'123',title:'문화 행사'});
+SurveyDraft.bind({id:'123',title:'문화 행사',saved:true});
 modal.showModal();
 </script></html>"""
 

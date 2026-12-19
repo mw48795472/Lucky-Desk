@@ -96,7 +96,7 @@ void main() {
         await t.pumpAndSettle();
         expect(ops, ['signup-info', 'register', 'data']);
         expect(find.textContaining(opaque), findsNothing);
-        expect(find.textContaining('동기화'), findsOneWidget);
+        expect(find.byKey(const Key('account')), findsOneWidget);
       },
     );
   }

@@ -3,6 +3,10 @@ import 'package:flutter/services.dart';
 import 'account.dart';
 import 'comment_links.dart';
 import 'comment_page.dart';
+import 'event_analysis_page.dart';
+import 'entry_links.dart';
+import 'pc_monitor.dart';
+import 'pc_status_page.dart';
 import 'survey.dart';
 import 'survey_page.dart';
 import 'profile.dart';
@@ -83,6 +87,10 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   List<String> platforms = const [];
   int page = 0;
   DateTime? synced;
+  final ask = TextEditingController();
+  String asked = '', answerNote = '';
+  List<Json> answers = const [];
+  bool asking = false;
   @override
   void initState() {
     super.initState();
@@ -92,7 +100,15 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    for (final c in [user, password, confirm, query, signupName, signupPhone]) {
+    for (final c in [
+      user,
+      password,
+      confirm,
+      query,
+      ask,
+      signupName,
+      signupPhone,
+    ]) {
       c.dispose();
     }
     session.clear();
@@ -113,6 +129,10 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     snapshot = null;
     pendingProfile = null;
     query.clear();
+    ask.clear();
+    asked = answerNote = '';
+    answers = const [];
+    asking = false;
     user.clear();
     clearPasswords();
     joining = false;
@@ -305,21 +325,77 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> openSurvey(Json event, {BuildContext? sheet}) async {
-    final base = snapshot!;
+  Widget analysisPage(Snapshot base, Json event, SnapshotUpdate update) =>
+      EventAnalysisPage(
+        key: ValueKey((base.key, event['id'])),
+        event: event,
+        cloud: cloud,
+        account: base,
+        open: browse,
+        onSnapshot: update,
+      );
+
+  Future<void> openAnalysis(
+    Json event, {
+    BuildContext? sheet,
+    ValueChanged<Json>? onUpdate,
+  }) => _openEventPage(
+    sheet,
+    (base, update) => analysisPage(base, event, (before, after) {
+      final item = after.eventById(event['id']);
+      if (item == null || !update(before, after)) return false;
+      onUpdate?.call(item);
+      return true;
+    }),
+  );
+
+  Future<void> openPcStatus() => _openEventPage(
+    null,
+    (base, update) => PcStatusPage(
+      account: base,
+      cloud: cloud,
+      onSnapshot: update,
+      analysis: analysisPage,
+    ),
+  );
+
+  Future<void> openSurvey(Json event, {BuildContext? sheet}) => _openEventPage(
+    sheet,
+    (base, _) => SurveyPage(
+      key: ValueKey((base.key, event['id'])),
+      event: event,
+      request: (action, body) => cloud.survey(base, event['id'], action, body),
+      open: browse,
+      importSingleLink: sheet == null,
+      profile: (from) => showProfile(from, base),
+    ),
+  );
+
+  Future<void> _openEventPage(
+    BuildContext? sheet,
+    Widget Function(Snapshot, SnapshotUpdate) page,
+  ) async {
+    var base = snapshot!;
+    bool update(Snapshot previous, Snapshot next) {
+      if (!mounted ||
+          previous != base ||
+          snapshot != base ||
+          busy ||
+          next.key != previous.key ||
+          (sheet != null && !sheet.mounted))
+        return false;
+      setState(() {
+        base = next;
+        accept(next);
+      });
+      return true;
+    }
+
+    FocusScope.of(sheet ?? context).unfocus();
+    final screen = page(base, update);
     final expired = await Navigator.push<bool>(
       sheet ?? context,
-      MaterialPageRoute(
-        builder: (_) => SurveyPage(
-          key: ValueKey((base.key, event['id'])),
-          event: event,
-          request: (action, body) =>
-              cloud.survey(base, event['id'], action, body),
-          open: browse,
-          importSingleLink: sheet == null,
-          profile: (from) => showProfile(from, base),
-        ),
-      ),
+      MaterialPageRoute(builder: (_) => screen),
     );
     if (expired != true || !mounted || snapshot != base) return;
     if (sheet != null && sheet.mounted) Navigator.pop(sheet);
@@ -357,14 +433,24 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
 
   Future<void> edit(Json e) async {
     final base = snapshot!;
+    var item = e;
     final changes = await showModalBottomSheet<Json>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => Editor(
-        event: e,
-        onSurvey: () => openSurvey(e, sheet: context),
-        onComment: () => openComments(e, sheet: context),
+      builder: (context) => StatefulBuilder(
+        builder: (context, redraw) => Editor(
+          event: item,
+          onAnalysis: () => openAnalysis(
+            item,
+            sheet: context,
+            onUpdate: (fresh) {
+              if (context.mounted) redraw(() => item = fresh);
+            },
+          ),
+          onSurvey: () => openSurvey(item, sheet: context),
+          onComment: () => openComments(item, sheet: context),
+        ),
       ),
     );
     if (!mounted || changes == null) return;
@@ -647,11 +733,245 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     );
   }
 
+  /// Account summary and settings, opened from the "name님" button.
+  void showAccount(Snapshot data) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheet) {
+        // Close the sheet first so each action opens over the home screen.
+        void Function()? close(void Function() action) => busy
+            ? null
+            : () {
+                Navigator.pop(sheet);
+                action();
+              };
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: accountCard(data, close),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget accountCard(
+    Snapshot data,
+    void Function()? Function(void Function()) close,
+  ) {
+    final events = data.events;
+    final played = events.where((e) => e['state'] != 'open').length;
+    final won = events.where((e) => e['state'] == 'won').length;
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: pine,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${data.displayName}   ·   ${TimeOfDay.fromDateTime(synced!).format(context)} 동기화',
+            style: const TextStyle(color: mint),
+          ),
+          Wrap(
+            spacing: 18,
+            children: [
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  padding: EdgeInsets.zero,
+                ),
+                icon: const Icon(Icons.person_outline),
+                onPressed: close(openProfile),
+                label: const Text('내 정보'),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  padding: EdgeInsets.zero,
+                ),
+                icon: const Icon(Icons.manage_accounts_outlined),
+                onPressed: close(accountSettings),
+                label: Text(data.account.isEmpty ? '웹에서 비밀번호 설정' : '계정 설정'),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  padding: EdgeInsets.zero,
+                ),
+                icon: const Icon(Icons.computer),
+                onPressed: stale ? null : close(openPcStatus),
+                label: const Text('PC 연결'),
+              ),
+              updateButton(onDark: true),
+            ],
+          ),
+          if (pendingProfile != null)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text(
+                '가입은 완료됐지만 기본 정보를 저장하지 못했습니다. 내 정보에서 다시 저장하세요.',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+          Text(
+            '응모 $played건    당첨 $won건',
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+              fontSize: 23,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Home hero: the bunny picture and a question box, like the web home.
+  Widget askHero(Snapshot data) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          Image.asset('assets/usagi.png', height: 72, fit: BoxFit.contain),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              '오늘의 행운을 찾아보세요',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+                color: ink,
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      TextField(
+        controller: ask,
+        maxLength: 300,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => askEvents(data),
+        decoration: InputDecoration(
+          counterText: '',
+          prefixIcon: const Icon(Icons.auto_awesome, color: pine),
+          hintText: '이번 주 마감하는 커피 쿠폰 이벤트 찾아줘',
+          suffixIcon: IconButton(
+            tooltip: '질문하기',
+            onPressed: asking ? null : () => askEvents(data),
+            icon: const Icon(Icons.arrow_forward),
+          ),
+        ),
+      ),
+      Wrap(
+        spacing: 6,
+        children: [
+          for (final (label, question) in const [
+            ('오늘 마감', '오늘 마감하는 이벤트'),
+            ('SNS 없이 참여', 'SNS 없이 참여 가능한 이벤트'),
+            ('100명 이상 당첨', '100명 이상 뽑는 이벤트'),
+            ('상품권 이벤트', '상품권 이벤트'),
+          ])
+            ActionChip(
+              label: Text(label),
+              onPressed: asking
+                  ? null
+                  : () {
+                      ask.text = question;
+                      askEvents(data);
+                    },
+            ),
+        ],
+      ),
+      if (asking) const LinearProgressIndicator(),
+      if (asked.isNotEmpty && !asking) answerCard(),
+      const SizedBox(height: 8),
+    ],
+  );
+
+  Widget answerCard() => Card(
+    color: mint,
+    elevation: 0,
+    margin: const EdgeInsets.only(top: 8),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.auto_awesome, size: 18, color: pine),
+              Expanded(
+                child: Text(
+                  ' 공지 검색 · $asked',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+              IconButton(
+                tooltip: '검색 종료',
+                onPressed: () => setState(() {
+                  asked = '';
+                  answers = const [];
+                }),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          Text(answerNote),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final (i, e) in answers.indexed)
+                ActionChip(
+                  label: Text('[${i + 1}] ${e['host'] ?? e['title'] ?? ''}'),
+                  onPressed: busy || stale ? null : () => edit(e),
+                ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> askEvents(Snapshot data) async {
+    final text = ask.text.trim();
+    if (text.isEmpty || asking) return;
+    FocusScope.of(context).unfocus();
+    setState(() => asking = true);
+    List<Json> rows;
+    try {
+      final ids = await cloud.search(data, text);
+      rows = [for (final id in ids) ?data.eventById(id)];
+    } catch (_) {
+      rows = matchEvents(data.events, text);
+    }
+    if (!mounted || snapshot != data) return;
+    final top = rows.take(2).toList();
+    setState(() {
+      asking = false;
+      asked = text;
+      answers = top;
+      answerNote = top.isEmpty
+          ? '일치하는 이벤트가 없습니다. 경품명이나 참여 방식으로 다시 검색해 보세요.'
+          : [
+              for (final (i, e) in top.indexed)
+                '[${i + 1}] ${e['host'] ?? ''} · ${e['title'] ?? ''}'
+                    ' (${text.contains('발표') ? '발표 ${e['announcement'] ?? e['result'] ?? '미정'}' : '마감 ${e['end'] ?? '미정'}'})'
+                    '${snippet(e)}',
+            ].join('\n');
+    });
+  }
+
   Widget dashboard(Snapshot data) {
     final events = data.events;
     final term = query.text.trim().toLowerCase();
-    final played = events.where((e) => e['state'] != 'open').length;
-    final won = events.where((e) => e['state'] == 'won').length;
     final items = events.where((e) {
       if (page == 1 && e['saved'] != true || page == 2 && e['state'] == 'open')
         return false;
@@ -677,64 +997,22 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: pine,
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${data.displayName}   ·   ${TimeOfDay.fromDateTime(synced!).format(context)} 동기화',
-                        style: const TextStyle(color: mint),
-                      ),
-                      Wrap(
-                        spacing: 18,
-                        children: [
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              padding: EdgeInsets.zero,
-                            ),
-                            icon: const Icon(Icons.person_outline),
-                            onPressed: busy ? null : openProfile,
-                            label: const Text('내 정보'),
-                          ),
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              padding: EdgeInsets.zero,
-                            ),
-                            icon: const Icon(Icons.manage_accounts_outlined),
-                            onPressed: busy ? null : accountSettings,
-                            label: Text(
-                              data.account.isEmpty ? '웹에서 비밀번호 설정' : '계정 설정',
-                            ),
-                          ),
-                          updateButton(onDark: true),
-                        ],
-                      ),
-                      if (pendingProfile != null)
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 12),
-                          child: Text(
-                            '가입은 완료됐지만 기본 정보를 저장하지 못했습니다. 내 정보에서 다시 저장하세요.',
-                            style: TextStyle(color: Colors.white),
-                          ),
-                        ),
-                      Text(
-                        '응모 $played건    당첨 $won건',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                          fontSize: 23,
-                        ),
-                      ),
-                    ],
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const Key('account'),
+                    style: TextButton.styleFrom(foregroundColor: ink),
+                    onPressed: () => showAccount(data),
+                    icon: const Icon(Icons.account_circle_outlined),
+                    label: Text(
+                      data.displayName == '내 계정'
+                          ? '내 계정 ›'
+                          : '${data.displayName}님 ›',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ),
                 ),
+                if (page == 0) askHero(data),
                 const SizedBox(height: 16),
                 TextField(
                   controller: query,
@@ -810,9 +1088,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               ],
             );
           final e = items[i - 1];
-          final hasSurvey = formLinks(e).isNotEmpty;
-          final hasComments = channels[e]!.contains('댓글형');
-          final hasProof = channels[e]!.contains('구독 인증');
+          // AI drafts and proof capture appear only for saved events.
+          final saved = e['saved'] == true;
+          final hasSurvey = saved && formLinks(e).isNotEmpty;
+          final hasComments = saved && channels[e]!.contains('댓글형');
+          final hasProof = saved && channels[e]!.contains('구독 인증');
           return Card(
             color: Colors.white,
             elevation: 0,
@@ -835,15 +1115,26 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                         .where((s) => s.isNotEmpty)
                         .join(' · '),
                   ),
-                  if (hasProof)
-                    TextButton.icon(
-                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                      onPressed: busy || stale
-                          ? null
-                          : () => ProofPage.show(context, e, browse),
-                      icon: const Icon(Icons.screenshot_outlined, size: 18),
-                      label: const Text('인증 캡처'),
-                    ),
+                  Wrap(
+                    spacing: 12,
+                    children: [
+                      TextButton.icon(
+                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                        onPressed: busy || stale ? null : () => openAnalysis(e),
+                        icon: const Icon(Icons.auto_awesome, size: 18),
+                        label: const Text('AI 분석'),
+                      ),
+                      if (hasProof)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                          onPressed: busy || stale
+                              ? null
+                              : () => ProofPage.show(context, e, browse),
+                          icon: const Icon(Icons.screenshot_outlined, size: 18),
+                          label: const Text('인증 캡처'),
+                        ),
+                    ],
+                  ),
                 ],
               ),
               trailing: hasSurvey || hasComments
@@ -883,10 +1174,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
 
 class Editor extends StatefulWidget {
   final Json event;
-  final VoidCallback onSurvey, onComment;
+  final VoidCallback onAnalysis, onSurvey, onComment;
   const Editor({
     super.key,
     required this.event,
+    required this.onAnalysis,
     required this.onSurvey,
     required this.onComment,
   });
@@ -895,10 +1187,12 @@ class Editor extends StatefulWidget {
 }
 
 class _EditorState extends State<Editor> {
-  late final e = widget.event;
-  late final memo = TextEditingController(text: e['memo'] ?? '');
-  late String state = e['state'];
-  late bool saved = e['saved'] == true;
+  // Keep the original optimistic-edit baseline across PC link updates.
+  late final original = widget.event;
+  Json get e => widget.event;
+  late final memo = TextEditingController(text: original['memo'] ?? '');
+  late String state = original['state'];
+  late bool saved = original['saved'] == true;
   @override
   void dispose() {
     memo.dispose();
@@ -907,10 +1201,8 @@ class _EditorState extends State<Editor> {
 
   @override
   Widget build(BuildContext context) {
-    final address = [
-      e['directUrl'],
-      e['url'],
-    ].whereType<String>().where((s) => s.isNotEmpty).firstOrNull;
+    final direct = eventDirectLink(e);
+    final address = direct ?? eventSourceLink(e);
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         20,
@@ -941,27 +1233,38 @@ class _EditorState extends State<Editor> {
                 ),
               ],
             ),
-            FilledButton.tonalIcon(
-              onPressed: widget.onSurvey,
-              icon: const Icon(Icons.edit_note),
-              label: const Text('설문 답변 · AI 초안'),
+            FilledButton.icon(
+              onPressed: widget.onAnalysis,
+              icon: const Icon(Icons.auto_awesome),
+              label: const Text('AI 에이전트 분석'),
             ),
-            OutlinedButton.icon(
-              onPressed: widget.onComment,
-              icon: const Icon(Icons.chat_bubble_outline_rounded),
-              label: const Text('댓글 응모 · AI 초안'),
-            ),
-            if (isProofEvent(e))
-              FilledButton.icon(
-                onPressed: () => ProofPage.show(context, e, browse),
-                icon: const Icon(Icons.screenshot_outlined),
-                label: const Text('구독 인증 캡처'),
-              )
-            else
+            if (e['saved'] == true) ...[
+              FilledButton.tonalIcon(
+                onPressed: widget.onSurvey,
+                icon: const Icon(Icons.edit_note),
+                label: const Text('설문 답변 · AI 초안'),
+              ),
               OutlinedButton.icon(
-                onPressed: () => ProofPage.show(context, e, browse),
-                icon: const Icon(Icons.screenshot_outlined),
-                label: const Text('구독 인증 캡처'),
+                onPressed: widget.onComment,
+                icon: const Icon(Icons.chat_bubble_outline_rounded),
+                label: const Text('댓글 응모 · AI 초안'),
+              ),
+              if (isProofEvent(e))
+                FilledButton.icon(
+                  onPressed: () => ProofPage.show(context, e, browse),
+                  icon: const Icon(Icons.screenshot_outlined),
+                  label: const Text('구독 인증 캡처'),
+                )
+              else
+                OutlinedButton.icon(
+                  onPressed: () => ProofPage.show(context, e, browse),
+                  icon: const Icon(Icons.screenshot_outlined),
+                  label: const Text('구독 인증 캡처'),
+                ),
+            ] else
+              const Text(
+                '저장한 이벤트에서 AI 초안과 인증 캡처를 사용할 수 있어요.',
+                style: TextStyle(color: Colors.black54),
               ),
             for (final k in ['host', 'prize', 'steps', 'details'])
               if ((e[k] ?? '').toString().isNotEmpty)
@@ -972,7 +1275,9 @@ class _EditorState extends State<Editor> {
             if (address != null)
               OutlinedButton.icon(
                 onPressed: () => browse(context, address),
-                label: Text('링크 열기 · ${Uri.tryParse(address)?.host ?? ""}'),
+                label: Text(
+                  '${direct == null ? '출처 원문' : '최종 응모 링크'} · ${Uri.parse(address).host}',
+                ),
                 icon: const Icon(Icons.open_in_new),
               ),
             Wrap(
@@ -995,9 +1300,9 @@ class _EditorState extends State<Editor> {
             FilledButton(
               onPressed: () {
                 final changes = <String, dynamic>{
-                  if (state != e['state']) 'state': state,
-                  if (memo.text != (e['memo'] ?? '')) 'memo': memo.text,
-                  if (saved != (e['saved'] == true)) 'saved': saved,
+                  if (state != original['state']) 'state': state,
+                  if (memo.text != (original['memo'] ?? '')) 'memo': memo.text,
+                  if (saved != (original['saved'] == true)) 'saved': saved,
                 };
                 Navigator.pop(context, changes.isEmpty ? null : changes);
               },
@@ -1012,4 +1317,40 @@ class _EditorState extends State<Editor> {
       ),
     );
   }
+}
+
+/// A short line of the steps or method, like the web's answer preview.
+String snippet(Json e) {
+  final text = (e['steps'] ?? e['method'] ?? '').toString().trim();
+  if (text.isEmpty) return '';
+  return ' — ${text.length > 125 ? '${text.substring(0, 125)}…' : text}';
+}
+
+/// Offline fallback for the home question: rank events by matching words.
+List<Json> matchEvents(List<Json> events, String question) {
+  final words = question
+      .toLowerCase()
+      .split(RegExp(r'[\s,.!?]+'))
+      .map(
+        (w) => w.replaceAll(RegExp(r'(이벤트|찾아줘|하는|가능한|에서|으로|은|는|이|가|을|를)$'), ''),
+      )
+      .where((w) => w.length > 1)
+      .toList();
+  final today = question.contains('오늘');
+  final scored = <(int, Json)>[];
+  for (final e in events) {
+    if (e['closed'] == true) continue;
+    final text = [
+      'title',
+      'host',
+      'prize',
+      'steps',
+      'method',
+    ].map((k) => (e[k] ?? '').toString().toLowerCase()).join(' ');
+    var score = words.where(text.contains).length;
+    if (today && e['days'] == 0) score += 2;
+    if (score > 0) scored.add((score, e));
+  }
+  scored.sort((a, b) => b.$1.compareTo(a.$1));
+  return [for (final (_, e) in scored) e];
 }

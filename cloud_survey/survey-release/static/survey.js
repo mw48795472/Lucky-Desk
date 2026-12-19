@@ -65,6 +65,13 @@ const SurveyDraft = (() => {
         const root = modal.querySelector('.surveyDraft');
         if (!root)
             return;
+        if (!event.saved) {
+            const note = document.createElement('p');
+            note.className = 'sd-savedOnly';
+            note.textContent = '보관함에 담은 이벤트에서 AI 초안과 인증 캡처를 사용할 수 있어요.';
+            root.replaceWith(note);
+            return;
+        }
         const heading = modal.querySelector('#dialogTitle');
         const initial = heading?.textContent ?? '';
         const back = document.createElement('button');
@@ -734,5 +741,11 @@ const SurveyDraft = (() => {
         select();
         task(load, notice);
     }
+    // The list's AI draft button is offered only for events in the saved list.
+    function showSavedOnly() {
+        for (const button of document.querySelectorAll('.surveyLaunch[data-id]'))
+            button.style.display = eventById(button.dataset.id || '')?.saved ? '' : 'none';
+    }
+    new MutationObserver(showSavedOnly).observe(document.documentElement, { childList: true, subtree: true });
     return { panel, bind, mayLeave, links, cleanLink, extractLinks };
 })();

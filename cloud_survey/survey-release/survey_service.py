@@ -8,6 +8,7 @@ import re
 
 from member_session import SessionError, session
 from cloud_store import RemoteError
+import event_analysis
 import survey_forms as forms
 
 RPC = '/rest/v1/rpc/lucky_survey'
@@ -17,6 +18,7 @@ KEYS = {
     'prepare': {'rev'},
     'read': {'url'},
     'draft': {'question', 'notes', 'context', 'consent'},
+    'analyzeEvent': {'source', 'consent'},
 }
 MESSAGES = {
     401: '로그인 후 다시 시도하세요.',
@@ -111,19 +113,29 @@ def _run(env, fields, prefix, headers, authenticate, db_client):
         )
         if any(forms.sensitive(prompt[k]) for k in ('question', 'notes', 'context')):
             raise forms.Problem('개인정보나 동의 관련 문항은 원본에서 직접 작성하세요.')
+    if action == 'analyzeEvent':
+        if fields.get('consent') is not True:
+            raise forms.Problem('AI에 보낼 공지 내용을 확인한 뒤 전송에 동의해 주세요.')
+        source = string(fields.get('source'), 1600, '공지 내용')
+        event_analysis.validate(source)
 
     # Authorize the event, compare revisions and reserve any quota atomically
     # BEFORE making a public-form request or sending any prompt to AI Gateway.
-    payload = dict(identity, event_id=event, operation=action,
+    # Event analysis consumes the same per-account AI budget as survey and
+    # comment drafts. The RPC receives no announcement text or AI output.
+    operation = 'draft' if action == 'analyzeEvent' else action
+    payload = dict(identity, event_id=event, operation=operation,
                    expected_rev=rev, document=doc)
     result = remote.post(RPC, payload)
     if not isinstance(result, dict):
         raise Rejected(503)
     if 'status' in result:
         raise Rejected(result['status'])
-    if action in ('draft', 'read'):
+    if operation in ('draft', 'read'):
         if result.get('ok') is not True:
             raise Rejected(503)
+        if action == 'analyzeEvent':
+            return event_analysis.analyze(source, env)
         if action == 'draft':
             return forms.draft(prompt, env)
         return forms.scrape(url)
@@ -144,6 +156,8 @@ def handle(env, fields, prefix, headers, authenticate, db_client):
         return 200, _run(env, fields, prefix, headers, authenticate, db_client)
     except forms.Problem as exc:
         return 422, {'error': str(exc)}
+    except event_analysis.Unavailable as exc:
+        return 503, {'error': str(exc)}
     except (Rejected, SessionError, RemoteError) as exc:
         code = exc.code if isinstance(exc, RemoteError) else exc.status
         if code not in MESSAGES:

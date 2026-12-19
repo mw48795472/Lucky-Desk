@@ -74,7 +74,10 @@ const CommentDraft = (() => {
             return false;
         return /댓글|친구\s*태그|기대평|응원글|comment/i.test(clues);
     }
+    // AI drafts are offered only for events in the user's saved list.
     function launch(e, detail = false) {
+        if (!e.saved)
+            return '';
         return '<button type="button" class="commentLaunch" data-comment-id="' + esc(e.id) + '" aria-haspopup="dialog" aria-label="' +
             esc(e.title) + ' 댓글 도우미">' + icon('sparkles', 16) + (detail ? '댓글 응모 · AI 초안' : '댓글 초안') + '</button>';
     }
