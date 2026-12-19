@@ -65,7 +65,12 @@ void main() {
             'account': 'bunny',
             'status': {'version': 8},
             'events': [
-              <String, dynamic>{'id': 'one', 'title': '여름 행사', 'state': 'open'},
+              <String, dynamic>{
+                'id': 'one',
+                'title': '여름 행사',
+                'state': 'open',
+                'saved': true,
+              },
             ],
           };
         expect(actor, 'bunny');

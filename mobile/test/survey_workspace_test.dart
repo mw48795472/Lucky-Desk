@@ -13,6 +13,7 @@ const event = <String, dynamic>{
   'title': '우리 동네 소식',
   'platform': '인스타그램',
   'state': 'open',
+  'saved': true,
   'directUrl': '$link?prefill=private',
 };
 const response = <String, dynamic>{

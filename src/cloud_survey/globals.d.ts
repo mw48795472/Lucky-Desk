@@ -15,6 +15,7 @@ interface CloudEvent {
   entryUrls?: string[];
   channelPage?: string | string[];
   conditions?: {key: string; kind: string}[];
+  saved?: boolean;
 }
 declare const data: {cloud: boolean; account?: string};
 declare const modal: HTMLDialogElement;

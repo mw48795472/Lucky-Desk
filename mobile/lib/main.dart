@@ -810,9 +810,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               ],
             );
           final e = items[i - 1];
-          final hasSurvey = formLinks(e).isNotEmpty;
-          final hasComments = channels[e]!.contains('댓글형');
-          final hasProof = channels[e]!.contains('구독 인증');
+          // AI drafts and proof capture appear only for saved events.
+          final saved = e['saved'] == true;
+          final hasSurvey = saved && formLinks(e).isNotEmpty;
+          final hasComments = saved && channels[e]!.contains('댓글형');
+          final hasProof = saved && channels[e]!.contains('구독 인증');
           return Card(
             color: Colors.white,
             elevation: 0,
@@ -941,27 +943,33 @@ class _EditorState extends State<Editor> {
                 ),
               ],
             ),
-            FilledButton.tonalIcon(
-              onPressed: widget.onSurvey,
-              icon: const Icon(Icons.edit_note),
-              label: const Text('설문 답변 · AI 초안'),
-            ),
-            OutlinedButton.icon(
-              onPressed: widget.onComment,
-              icon: const Icon(Icons.chat_bubble_outline_rounded),
-              label: const Text('댓글 응모 · AI 초안'),
-            ),
-            if (isProofEvent(e))
-              FilledButton.icon(
-                onPressed: () => ProofPage.show(context, e, browse),
-                icon: const Icon(Icons.screenshot_outlined),
-                label: const Text('구독 인증 캡처'),
-              )
-            else
+            if (e['saved'] == true) ...[
+              FilledButton.tonalIcon(
+                onPressed: widget.onSurvey,
+                icon: const Icon(Icons.edit_note),
+                label: const Text('설문 답변 · AI 초안'),
+              ),
               OutlinedButton.icon(
-                onPressed: () => ProofPage.show(context, e, browse),
-                icon: const Icon(Icons.screenshot_outlined),
-                label: const Text('구독 인증 캡처'),
+                onPressed: widget.onComment,
+                icon: const Icon(Icons.chat_bubble_outline_rounded),
+                label: const Text('댓글 응모 · AI 초안'),
+              ),
+              if (isProofEvent(e))
+                FilledButton.icon(
+                  onPressed: () => ProofPage.show(context, e, browse),
+                  icon: const Icon(Icons.screenshot_outlined),
+                  label: const Text('구독 인증 캡처'),
+                )
+              else
+                OutlinedButton.icon(
+                  onPressed: () => ProofPage.show(context, e, browse),
+                  icon: const Icon(Icons.screenshot_outlined),
+                  label: const Text('구독 인증 캡처'),
+                ),
+            ] else
+              const Text(
+                '저장한 이벤트에서 AI 초안과 인증 캡처를 사용할 수 있어요.',
+                style: TextStyle(color: Colors.black54),
               ),
             for (final k in ['host', 'prize', 'steps', 'details'])
               if ((e[k] ?? '').toString().isNotEmpty)

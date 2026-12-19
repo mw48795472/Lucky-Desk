@@ -24,6 +24,7 @@ void main() {
                 'id': '1',
                 'title': '혼합 행사',
                 'state': 'open',
+                'saved': true,
                 'platform': '인스타그램',
                 'conditions': [
                   {'key': 'capture', 'kind': 'required'},
@@ -32,7 +33,7 @@ void main() {
                 'directUrl':
                     'https://docs.google.com/forms/d/e/123456789abcdef/viewform',
               },
-              {'id': '2', 'title': '기타 행사', 'state': 'open'},
+              {'id': '2', 'title': '기타 행사', 'state': 'open', 'saved': true},
             ],
           };
         throw StateError('unexpected network request');

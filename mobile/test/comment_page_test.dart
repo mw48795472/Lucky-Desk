@@ -13,6 +13,7 @@ const event = <String, dynamic>{
   'memo': '개인 비밀',
   'url': '$post/?utm_source=example',
   'state': 'open',
+  'saved': true,
 };
 
 class Service {

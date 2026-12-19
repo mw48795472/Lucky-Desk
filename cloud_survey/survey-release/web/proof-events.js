@@ -83,7 +83,10 @@ const ProofEvents = (() => {
         // LuckyProof places an explicitly selected form first and removes duplicate URLs.
         window.LuckyProof.open({ title: e.title, form: usableForm(chosen) ? chosen : '', channels, forms });
     }
+    // Capture is offered only for events in the user's saved list.
     function launch(e, full = false) {
+        if (!e.saved)
+            return '';
         return '<button type="button" data-action="proof" class="proofLaunch" data-id="' + esc(e.id) +
             '" aria-haspopup="dialog" aria-label="' + esc(e.title) + ' 구독 인증 캡처">' + icon('camera', full ? 18 : 15) +
             (full ? '구독 인증 캡처' : '인증 캡처') + '</button>';

@@ -12,6 +12,7 @@ const event = {
   'title': '도서관 설문',
   'directUrl': 'https://forms.gle/example',
   'state': 'open',
+  'saved': true,
 };
 Json version(int rev, [List<Json> answers = const []]) => {
   'rev': rev,
