@@ -21,7 +21,7 @@ class Bunny extends StatelessWidget {
   const Bunny({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Luck Bunny+',
+    title: 'Luck Bunny',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(seedColor: pine, primary: pine),
@@ -415,7 +415,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               Image.asset('assets/bunny.png', height: joining ? 62 : 94),
               const SizedBox(height: 8),
               Text(
-                joining ? '회원가입' : 'Luck Bunny+',
+                joining ? '회원가입' : 'Luck Bunny',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: pine,
@@ -577,7 +577,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   Image.asset('assets/bunny.png', height: 34),
                   const Flexible(
                     child: Text(
-                      ' Luck Bunny+',
+                      ' Luck Bunny',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
