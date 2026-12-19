@@ -52,8 +52,18 @@ class _Device {
   }
 }
 
+/// Account actions live in the sheet behind the "name님" button.
+Future<void> openAccountFor(WidgetTester t, Finder target) async {
+  final account = find.byKey(const Key('account'));
+  if (target.evaluate().isEmpty && account.evaluate().isNotEmpty) {
+    await t.tap(account);
+    await t.pumpAndSettle();
+  }
+}
+
 Future<void> _tap(WidgetTester t, String label) async {
   final button = find.text(label);
+  await openAccountFor(t, button);
   await t.ensureVisible(button);
   await t.pumpAndSettle();
   await t.tap(button);

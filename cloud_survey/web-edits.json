@@ -1,13 +1,20 @@
 {
   "static/app.js": {
     "before": "bb84d5750629473392fdb342290fd9901364dd2c76ebe92e143cbb52c425fbc8",
-    "after": "a1f3d1693e87fcb62d59edabeee7731ae6bddadc1251a2768030430badff1940",
+    "after": "9c8e26fff575a262d6deb31d8e12ff4869c4d3580b5171aa7d5d5d6b60373735",
     "edits": [
       [
         3,
         3,
         [
           "  camera:'<path d=\"M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z\"/><circle cx=\"12\" cy=\"13\" r=\"4\"/>',\n"
+        ]
+      ],
+      [
+        126,
+        127,
+        [
+          "  const origin={pc:'연결한 PC에서 확인',saved:'내가 저장한 링크',listing:e.source==='티핑'?'티핑 상세 화면의 응모 링크':'',detail:'공식 참여 버튼에서 확인',agent:'AI가 공식 경로와 대조',directory:'딸깍 공개 목록과 대조한 링크'}[e.directKind];\n"
         ]
       ],
       [
@@ -55,7 +62,8 @@
         645,
         645,
         [
-          "  SurveyDraft.bind(e);\n"
+          "  SurveyDraft.bind(e);\n",
+          "  PcLinks.bind(e);\n"
         ]
       ],
       [
@@ -94,6 +102,13 @@
         ]
       ],
       [
+        849,
+        849,
+        [
+          "    PcLinks.bind(eventById(id));\n"
+        ]
+      ],
+      [
         886,
         886,
         [
@@ -118,7 +133,7 @@
   },
   "static/index.html": {
     "before": "fb7784ab3dd60d4964afc1a8bee1ef3ce85d3db31b1f384adcf6f9417e4414dc",
-    "after": "1ea58c45dd19e2317176a536d9788a424a150f99c3541a5c423300e4b0aa50c9",
+    "after": "ba450d09589c72fb25d6450a5707b7062798d55e64e916932b4beffd39c29371",
     "edits": [
       [
         13,
@@ -128,6 +143,8 @@
           "  <script src=\"/survey.js\" defer></script>\n",
           "  <link rel=\"stylesheet\" href=\"/survey-platforms.css\">\n",
           "  <script src=\"/survey-platforms.js\" defer></script>\n",
+          "  <link rel=\"stylesheet\" href=\"/pc-links.css\">\n",
+          "  <script src=\"/pc-links.js\" defer></script>\n",
           "  <link rel=\"stylesheet\" href=\"/proof.css\">\n",
           "  <script src=\"/proof.js\" defer></script>\n",
           "  <script src=\"/proof-events.js\" defer></script>\n",
@@ -166,19 +183,22 @@
   },
   "prepare_auth.py": {
     "before": "ed0b87b0cb744acfdc302812d17d7b05a3d64fd4ec146ec4a93c0937e50d9ead",
-    "after": "b571d1a551e94cf99bab3657d90db408234e4c1360f8e9194a471d62ed8dc444",
+    "after": "8d324c84fb59185bd8afcd7dcef2a52424cfb24a99960f0c0305f2c7c0108267",
     "edits": [
       [
         46,
         47,
         [
-          "    lines[i] = lines[i].replace('*BASIC', \"'survey', 'profile', 'comment', *account_recovery.OPS, *BASIC\")\n"
+          "    lines[i] = lines[i].replace('*BASIC', \"'pc', 'survey', 'profile', 'comment', *account_recovery.OPS, *BASIC\")\n"
         ]
       ],
       [
         58,
         58,
         [
+          "        space + \"elif op == 'pc':\\n\",\n",
+          "        space + '    from pc_link_service import handle as pc_request\\n',\n",
+          "        space + '    status, value = pc_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
           "        space + \"elif op == 'comment':\\n\",\n",
           "        space + '    from comment_service import handle as comment_request\\n',\n",
           "        space + '    status, value = comment_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
@@ -194,6 +214,9 @@
         60,
         60,
         [
+          "        space + \"    if op == 'data':\\n\",\n",
+          "        space + '        from pc_link_service import attach as pc_attach\\n',\n",
+          "        space + '        pc_attach(value, env, COOKIE, headers, authenticate, db_client)\\n',\n",
           "        # Bind the optional follow-up write to this registration, even when a\n",
           "        # different tab changes the login between register and the first load.\n",
           "        space + \"    if op == 'register' and isinstance(value, dict) and 'error' not in value:\\n\",\n",
@@ -204,7 +227,7 @@
   },
   "build.mjs": {
     "before": "ae5059e0a0ae23f16c642130e4baca99442d062b7b2ba4aa2d109dca13231233",
-    "after": "b9ddfbd67ecc6c72719bf72f9695ace1746cef2d01cc8001b07e72ed5c3ad6de",
+    "after": "39d3c2615f08d1f1b7d3d77a6eccee9d2263f722696c0d6fef9b80f722ccafa5",
     "edits": [
       [
         4,
@@ -218,7 +241,7 @@
         7,
         8,
         [
-          "for(const file of ['inbox.js','profile.js','profile.css','comment.js','comment.css','proof.js','proof.css','proof-events.js','cloud.js','talk.js','cloud.css','manifest.webmanifest','sw.js']){\n"
+          "for(const file of ['inbox.js','pc-links.js','pc-links.css','profile.js','profile.css','comment.js','comment.css','proof.js','proof.css','proof-events.js','cloud.js','talk.js','cloud.css','manifest.webmanifest','sw.js']){\n"
         ]
       ]
     ]

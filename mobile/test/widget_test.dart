@@ -60,10 +60,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('설문 답변 · AI 초안'), findsNothing);
       expect(find.text('구독 인증 캡처'), findsNothing);
-      expect(
-        find.text('저장한 이벤트에서 AI 초안과 인증 캡처를 사용할 수 있어요.'),
-        findsOneWidget,
-      );
+      expect(find.text('저장한 이벤트에서 AI 초안과 인증 캡처를 사용할 수 있어요.'), findsOneWidget);
       await t.tap(find.byTooltip('저장 표시'));
       await t.tap(find.text('응모 완료').last);
       await t.enterText(find.byType(TextField).last, '확인');
@@ -75,6 +72,9 @@ void main() {
         find.textContaining(conflict ? '버전 충돌' : '웹앱에 저장했습니다.'),
         findsOneWidget,
       );
+      await t.tap(find.byKey(const Key('account')));
+      await t.pumpAndSettle();
+      expect(find.text('bunny님 ›'), findsOneWidget);
       expect(find.textContaining(conflict ? '응모 0건' : '응모 1건'), findsOneWidget);
     });
   }

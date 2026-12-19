@@ -58,7 +58,17 @@ Finder _field(String label) => find.byWidgetPredicate(
   (w) => w is TextField && w.decoration?.labelText == label,
 );
 
+/// Account actions live in the sheet behind the "name님" button.
+Future<void> openAccountFor(WidgetTester t, Finder target) async {
+  final account = find.byKey(const Key('account'));
+  if (target.evaluate().isEmpty && account.evaluate().isNotEmpty) {
+    await t.tap(account);
+    await t.pumpAndSettle();
+  }
+}
+
 Future<void> _press(WidgetTester t, Finder target) async {
+  await openAccountFor(t, target);
   await t.ensureVisible(target);
   await t.pumpAndSettle();
   await t.tap(target);
@@ -114,7 +124,7 @@ void main() {
     expect(server.calls, isNot(contains('profile')));
     expect(find.text('로그인'), findsOneWidget);
     expect(find.textContaining('다시 로그인'), findsOneWidget);
-    expect(find.textContaining('동기화'), findsNothing);
+    expect(find.byKey(const Key('account')), findsNothing);
   });
 
   testWidgets(
@@ -167,7 +177,7 @@ void main() {
   ) async {
     final server = _Server()..failSave = const CloudError('저장 실패', 503);
     await _join(t, server);
-    expect(find.textContaining('동기화'), findsOneWidget);
+    expect(find.byKey(const Key('account')), findsOneWidget);
     expect(server.profiles, [_save]);
     server.failSave = null;
     await _tap(t, '내 정보');

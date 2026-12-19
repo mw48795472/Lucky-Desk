@@ -22,13 +22,31 @@ class RegisteredWithoutSession extends CloudError {
 
 class Snapshot {
   final String account;
+  final Json? pcAgent;
+  final Json? pcLinks;
+  bool get hasPcAgent => pcAgent != null;
   final Object version;
   final List<Json> events;
   Snapshot(Json data)
     : account = data['account'] as String? ?? '',
+      pcAgent = data['member'] == false && data['agent'] is Map
+          ? Json.from(data['agent'] as Map)
+          : null,
+      pcLinks = data['pcLinks'] is Map
+          ? Json.from(data['pcLinks'] as Map)
+          : null,
       version = data['status']['version'] as Object,
       events = (data['events'] as List).cast<Json>();
   String get key => account.isEmpty ? '@email' : account;
+
+  bool get pcConnected => pcLinks?['connected'] == true;
+  Iterable<Json> get pcJobs {
+    final jobs = pcLinks?['jobs'];
+    return jobs is List ? jobs.whereType<Json>() : const [];
+  }
+
+  Json? eventById(String id) => events.where((e) => e['id'] == id).singleOrNull;
+  Json? jobFor(String id) => pcJobs.where((job) => job['id'] == id).firstOrNull;
 
   String get displayName =>
       account.isEmpty || RegExp(r'^em[a-f0-9]{30}$').hasMatch(account)
@@ -49,8 +67,9 @@ class Session {
 
   Future<Json> send(String op, Json body, String? account) async {
     final session = _session;
-    final drafting =
-        (op == 'survey' || op == 'comment') && body['action'] == 'draft';
+    final aiRequest =
+        (op == 'survey' || op == 'comment') && body['action'] == 'draft' ||
+        op == 'survey' && body['action'] == 'analyzeEvent';
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
     try {
@@ -94,7 +113,13 @@ class Session {
         return result;
       }
 
-      return await perform().timeout(Duration(seconds: drafting ? 75 : 35));
+      return await perform().timeout(Duration(seconds: aiRequest ? 75 : 35));
+    } on TimeoutException {
+      throw CloudError(
+        aiRequest
+            ? 'AI 응답 시간이 초과됐습니다. 잠시 후 다시 시도하세요.'
+            : '응답 시간이 초과됐습니다. 연결을 확인한 뒤 다시 시도하세요.',
+      );
     } on CloudError {
       rethrow;
     } catch (_) {
@@ -285,6 +310,13 @@ class Cloud {
       'password': password,
       'confirm': confirm,
     }, account.key);
+  }
+
+  /// Asks the account's event search, the same request the web home uses.
+  Future<List<String>> search(Snapshot base, String question) async {
+    final result = await send('search', {'question': question}, base.key);
+    final ids = result['ids'];
+    return ids is List ? [for (final id in ids) id.toString()] : const [];
   }
 
   Future<Snapshot> load([Snapshot? previous]) async {

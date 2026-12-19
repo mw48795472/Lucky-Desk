@@ -40,6 +40,13 @@ void main() {
       }
 
       Future<void> tap(Finder target) async {
+        if (target.evaluate().isEmpty) {
+          await t.scrollUntilVisible(
+            target,
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+        }
         await t.ensureVisible(target);
         await t.pumpAndSettle();
         await t.tap(target);

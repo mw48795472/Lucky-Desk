@@ -11,7 +11,17 @@ final account = {
 
 Finder field(String label) => find.byKey(ValueKey(label));
 
+/// Account actions live in the sheet behind the "name님" button.
+Future<void> openAccountFor(WidgetTester t, Finder target) async {
+  final account = find.byKey(const Key('account'));
+  if (target.evaluate().isEmpty && account.evaluate().isNotEmpty) {
+    await t.tap(account);
+    await t.pumpAndSettle();
+  }
+}
+
 Future<void> tap(WidgetTester t, String label) async {
+  await openAccountFor(t, find.text(label));
   final button = find.text(label).last;
   await t.ensureVisible(button);
   await t.tap(button);

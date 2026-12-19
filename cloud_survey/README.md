@@ -52,7 +52,7 @@
 ```sh
 cd cloud_survey
 python3 apply.py /path/to/unbuilt-web /path/to/new-overlay
-PYTHONPATH=survey-release:.. python3 -B -m unittest -q test_survey_v1_forms test_survey_v1_service test_profile_service test_comment_service test_comment_analysis test_comment_ai
+PYTHONPATH=survey-release:.. python3 -B -m unittest -q test_survey_v1_forms test_survey_v1_service test_profile_service test_comment_service test_comment_analysis test_comment_ai test_event_analysis
 PGLITE_ROOT=/path/to/npm-project python3 -B test_survey_v1_sql.py
 PYTHONPATH=.. LUCK_BUNNY_WEB_SOURCE=/path/to/combined-web python3 -B test_survey_v1_web.py
 PYTHONPATH=.. LUCK_BUNNY_WEB_SOURCE=/path/to/combined-web python3 -B test_profile_web.py
@@ -61,3 +61,15 @@ python3 -B test_proof_web.py
 ```
 
 SQL 테스트는 `@electric-sql/pglite`를 설치한 디렉터리를 사용한다. 웹 테스트에는 Playwright와 Chromium이 필요하다. 비공개 웹 빌드가 끝나면 해당 폴더에서 `PYTHONPATH=. python3 -B /path/to/cloud_survey/check_survey_wsgi.py`로 실제 라우팅과 모의 저장소 조합을 확인한다. 테스트는 외부 설문을 제출하지 않는다.
+
+## Android 이벤트 분석
+
+`survey_service.py`와 `event_analysis.py`를 함께 배포한 뒤 Android 0.5.1 이상을 사용합니다. `POST /api/cloud?op=survey`의 `analyzeEvent` 요청은 이벤트 ID, 검토한 공지와 일회성 동의만 받습니다. 세션·계정·이벤트 권한을 확인하고 기존 `draft` 한도를 예약합니다. 공지 내용과 결과를 DB에 쓰지 않으며 스키마 변경은 필요 없습니다.
+
+서버는 무료 모델의 가격을 확인하고 공지의 실제 문구와 일치하는 항목만 반환합니다. 분석이 실패하거나 원문에서 확인할 수 없는 응답을 받으면 오류를 표시합니다. 외부 링크 열기나 PC 작업 예약은 AI가 실행할 수 없습니다.
+
+## 0.5.2 개인 PC 연동
+
+계정 및 설문 마이그레이션을 적용한 환경에서 `survey-release/pc_links.sql`을 한 번 적용하고 웹 오버레이를 배포합니다. 기존 소유자용 예약과 별개로 본인이 로그인한 PC만 사용합니다. 전용 작업의 서버 경로는 `POST /api/cloud?op=pc`입니다. 작업 결과는 `op=data` 조회에 같은 계정의 `pcLinks`와 검증된 이벤트의 `directUrl`로 합쳐집니다. 서버 점검 중에는 기본 목록을 유지합니다. 비밀키와 로그인 쿠키를 외부로 복사하지 마세요.
+
+테스트는 위 서버 단위 검사 목록에 `test_pc_link_service`를 포함하고, `python3 -B test_pc_links_web.py`로 상태와 새로고침을 검사합니다. SQL 검사에는 계정 격리와 중복 요청, 작업 만료, 공지 변경과 연결 해제가 포함됩니다.
