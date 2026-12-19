@@ -146,7 +146,7 @@ class _UpdatePageState extends State<UpdatePage> {
                     Image.asset('assets/bunny.png', height: 72),
                     const SizedBox(height: 8),
                     Text(
-                      'Luck Bunny+',
+                      'Luck Bunny',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.bold,
