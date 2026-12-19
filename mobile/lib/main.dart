@@ -1013,6 +1013,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   ),
                 ),
                 if (page == 0) askHero(data),
+                if (page == 2) MethodStats(events: data.events),
                 const SizedBox(height: 16),
                 TextField(
                   controller: query,
@@ -1353,4 +1354,88 @@ List<Json> matchEvents(List<Json> events, String question) {
   }
   scored.sort((a, b) => b.$1.compareTo(a.$1));
   return [for (final (_, e) in scored) e];
+}
+
+/// Win rate by entry type: wins over decided results (won + lost).
+class MethodStats extends StatelessWidget {
+  final List<Json> events;
+  const MethodStats({super.key, required this.events});
+
+  static List<(String, int, int, int)> rows(List<Json> events) {
+    final stats = <String, List<int>>{};
+    for (final e in events) {
+      final state = e['state'];
+      if (state == 'open') continue;
+      final method = (e['method'] ?? '').toString().trim();
+      final s = stats.putIfAbsent(
+        method.isEmpty ? '기타' : method,
+        () => [0, 0, 0],
+      );
+      s[0]++;
+      if (state == 'won') s[1]++;
+      if (state == 'lost') s[2]++;
+    }
+    final out = [
+      for (final MapEntry(:key, :value) in stats.entries)
+        (key, value[0], value[1], value[2]),
+    ];
+    out.sort((a, b) => b.$2.compareTo(a.$2));
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = rows(events);
+    if (list.isEmpty) return const SizedBox.shrink();
+    return Card(
+      color: Colors.white,
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '유형별 당첨률',
+              style: TextStyle(fontWeight: FontWeight.bold, color: ink),
+            ),
+            const Text(
+              '당첨 ÷ (당첨 + 미당첨). 결과 대기는 제외해요.',
+              style: TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+            const SizedBox(height: 8),
+            for (final (method, entered, won, lost) in list)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    SizedBox(width: 72, child: Text(method)),
+                    Expanded(
+                      child: LinearProgressIndicator(
+                        value: won + lost == 0 ? 0 : won / (won + lost),
+                        color: pine,
+                        backgroundColor: mint,
+                        minHeight: 8,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 128,
+                      child: Text(
+                        won + lost == 0
+                            ? ' 결과 대기 · 응모 $entered'
+                            : ' ${(won * 100 / (won + lost)).round()}% · $won/${won + lost} · 응모 $entered',
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
