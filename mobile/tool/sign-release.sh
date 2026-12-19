@@ -15,7 +15,7 @@ out=$2
 tools="$ANDROID_HOME/build-tools/35.0.0"
 key="$SIGNING_DIRECTORY/android-release.p12"
 pass="$SIGNING_DIRECTORY/store.pass"
-pin=3fc7a031c9ef9cbe830f55cbf7545b536d9a16adbda71443477e6ab01d24c28a
+pin=3099523cc77e06ce05769d9f11b86ac4d9dd0eace67a43d2c822a1d18fa47bec
 [[ -f "$key" && -s "$pass" ]] || { echo "Release key missing" >&2; exit 1; }
 cert=$(keytool -exportcert -keystore "$key" -alias luck-bunny -storepass:file "$pass" | sha256sum | cut -d' ' -f1)
 [[ "$cert" == "$pin" ]] || { echo "Unexpected release signing certificate" >&2; exit 1; }
