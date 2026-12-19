@@ -21,6 +21,7 @@ from pc_link_rules import allowed_destination
 ORIGIN = 'https://lucky-desk.vercel.app'
 POLL_SECONDS = 20
 DEADLINE = 165  # Stay below the 3 minute heartbeat and 5 minute claim lease.
+SYNC_SECONDS = 300
 
 
 class WorkerError(Exception):
@@ -113,7 +114,7 @@ class Worker:
             raise
 
     def request(self, op, fields=None):
-        if self._client is None or op not in ('sign-in', 'password-login', 'logout', 'data', 'pc'):
+        if self._client is None or op not in ('sign-in', 'password-login', 'logout', 'data', 'pc', 'mark'):
             raise WorkerError('사용할 수 없는 요청입니다.')
         headers = {'Origin': ORIGIN, 'Content-Type': 'application/json'}
         if self.account:
@@ -188,20 +189,51 @@ class Worker:
             self._connected = False
 
 
+def sync_records(worker):
+    """Sync entry records with the local dashboard and print one line."""
+    import account_sync
+    import desk
+    if not desk.DEFAULT_DB.exists():
+        print('PC 대시보드 기록이 없어 응모 기록 동기화를 건너뜁니다.')
+        return
+    try:
+        counts = account_sync.sync(desk.Desk(), worker)
+    except account_sync.SyncError as err:
+        print(str(err))
+        return
+    except ValueError:
+        print('PC 대시보드 기록을 저장하지 못했습니다.')
+        return
+    except WorkerError as err:
+        print('응모 기록 동기화 실패 · ' + str(err))
+        return
+    print(f"응모 기록 동기화 완료 · PC에 반영 {counts['pulled']}건 · 웹·앱에 반영 {counts['pushed']}건")
+
+
 def main():
     parser = argparse.ArgumentParser(description='Luck Bunny PC 응모 링크 작업')
     parser.add_argument('--once', action='store_true', help='대기 중인 작업을 최대 한 건 처리하고 종료')
     parser.add_argument('--source-only', action='store_true', help='외부 검색과 모델 없이 공지의 직접 연결만 확인')
+    parser.add_argument('--sync-only', action='store_true', help='PC 대시보드와 웹·앱의 응모 기록만 한 번 동기화하고 종료')
+    parser.add_argument('--no-sync', action='store_true', help='응모 기록 동기화 없이 링크 작업만 처리')
     args = parser.parse_args()
-    print('같은 계정에서 요청한 공개 행사만 처리합니다. Ctrl+C로 연결을 종료하세요.')
-    if not args.source_only:
+    if args.sync_only:
+        print('같은 계정의 웹·앱과 이 PC 대시보드의 응모 상태, 보관함, 메모를 맞춥니다.')
+    else:
+        print('같은 계정에서 요청한 공개 행사만 처리합니다. Ctrl+C로 연결을 종료하세요.')
+    if not args.source_only and not args.sync_only:
         print('Ollama가 준비되면 공지의 공개 검색어를 검색 서비스에 전송할 수 있습니다.')
     worker = None
     try:
         with warnings.catch_warnings():
             warnings.simplefilter('error', getpass.GetPassWarning)
             worker = Worker(input('아이디 또는 이메일 > '), getpass.getpass('비밀번호 > '), source_only=args.source_only)
+        if not args.no_sync:
+            sync_records(worker)
+        if args.sync_only:
+            return 0
         worker.connect()
+        synced = time.monotonic()
         print('PC가 연결되었습니다. 웹이나 앱에서 목록을 새로고침하고 최종 링크 탐색을 요청하세요.')
         while True:
             job = worker.process_one()
@@ -217,6 +249,9 @@ def main():
                 if not job:
                     print('대기 중인 작업이 없습니다.')
                 return 0
+            if not args.no_sync and time.monotonic() - synced >= SYNC_SECONDS:
+                sync_records(worker)
+                synced = time.monotonic()
             if not job:
                 time.sleep(POLL_SECONDS)
     except (getpass.GetPassWarning, EOFError):
