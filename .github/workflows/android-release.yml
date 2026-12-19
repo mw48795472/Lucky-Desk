@@ -1,0 +1,86 @@
+name: Luck Bunny Android release
+# Builds, signs and publishes android-vX.Y.Z when mobile/pubspec.yaml's version
+# lands on main without a release. The key lives only in repository secrets:
+#   ANDROID_RELEASE_P12_BASE64  base64 of android-release.p12
+#   ANDROID_RELEASE_STORE_PASS  its store password
+on:
+  push:
+    branches: [main]
+    paths: ['mobile/pubspec.yaml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read version and skip if already released
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(awk '/^version: / {print $2}' pubspec.yaml)
+          [[ "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\+[1-9][0-9]*$ ]]
+          name=${BASH_REMATCH[1]}
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          if gh release view "android-v$name" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "android-v$name already exists; nothing to do"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.version.outputs.skip != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - if: steps.version.outputs.skip != 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.8'
+          channel: stable
+      - if: steps.version.outputs.skip != 'true'
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze
+          flutter test
+          flutter build apk --release
+      - name: Sign with the pinned release key
+        if: steps.version.outputs.skip != 'true'
+        env:
+          P12: ${{ secrets.ANDROID_RELEASE_P12_BASE64 }}
+          PASS: ${{ secrets.ANDROID_RELEASE_STORE_PASS }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$P12" || -z "$PASS" ]]; then
+            echo "::error::Add ANDROID_RELEASE_P12_BASE64 and ANDROID_RELEASE_STORE_PASS repository secrets"
+            exit 1
+          fi
+          umask 077
+          export SIGNING_DIRECTORY="$RUNNER_TEMP/signing"
+          mkdir -p "$SIGNING_DIRECTORY"
+          trap 'rm -rf "$SIGNING_DIRECTORY"' EXIT
+          printf '%s' "$P12" | base64 -d > "$SIGNING_DIRECTORY/android-release.p12"
+          printf '%s\n' "$PASS" > "$SIGNING_DIRECTORY/store.pass"
+          bash tool/sign-release.sh "$PWD/build/app/outputs/flutter-apk/app-release.apk" "$RUNNER_TEMP/out"
+      - name: Publish release
+        if: steps.version.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          name=${{ steps.version.outputs.name }}
+          apk="$RUNNER_TEMP/out/Luck-Bunny-$name.apk"
+          sum=$(sha256sum "$apk" | cut -d' ' -f1)
+          gh release create "android-v$name" "$apk" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Luck Bunny $name" \
+            --notes "Android $name. 앱의 **앱 업데이트**에서 설치할 수 있습니다. SHA-256: \`$sum\`"
