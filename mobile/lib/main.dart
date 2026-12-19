@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'account.dart';
@@ -1405,6 +1406,20 @@ class MethodStats extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: Colors.black54),
             ),
             const SizedBox(height: 8),
+            Center(
+              child: SizedBox(
+                width: 260,
+                height: 230,
+                child: CustomPaint(
+                  painter: RadarPainter({
+                    for (final type in radarTypes)
+                      type:
+                          list.where((r) => r.$1 == type).firstOrNull?.$2 ?? 0,
+                  }),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
             for (final (method, entered, won, lost) in list)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
@@ -1438,4 +1453,69 @@ class MethodStats extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The six entry types drawn on the radar. Others stay in the list only.
+const radarTypes = ['설문', '퀴즈', '댓글', '팔로우', '인증', '간편응모'];
+
+/// A hexagon radar of how many entries each type has, scaled to the largest.
+class RadarPainter extends CustomPainter {
+  final Map<String, int> counts;
+  RadarPainter(this.counts);
+
+  static Offset corner(Offset c, double r, int i, int n) {
+    final a = -pi / 2 + 2 * pi * i / n;
+    return c + Offset(cos(a), sin(a)) * r;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final n = radarTypes.length;
+    final c = size.center(Offset.zero);
+    final r = min(size.width, size.height) / 2 - 30;
+    final grid = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = const Color(0xffb8c9c0)
+      ..strokeWidth = 1;
+    for (var ring = 1; ring <= 4; ring++) {
+      canvas.drawPath(
+        Path()..addPolygon([
+          for (var i = 0; i < n; i++) corner(c, r * ring / 4, i, n),
+        ], true),
+        grid,
+      );
+    }
+    for (var i = 0; i < n; i++) {
+      canvas.drawLine(c, corner(c, r, i, n), grid);
+    }
+    final most = counts.values.fold(0, max);
+    final shape = Path()
+      ..addPolygon([
+        for (var i = 0; i < n; i++)
+          corner(c, most == 0 ? 0 : r * counts[radarTypes[i]]! / most, i, n),
+      ], true);
+    canvas.drawPath(shape, Paint()..color = mint.withValues(alpha: 0.9));
+    canvas.drawPath(
+      shape,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = pine
+        ..strokeWidth = 2,
+    );
+    for (var i = 0; i < n; i++) {
+      final label = TextPainter(
+        text: TextSpan(
+          text: '${radarTypes[i]} ${counts[radarTypes[i]]}',
+          style: const TextStyle(fontSize: 12, color: ink),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final at = corner(c, r + 16, i, n);
+      label.paint(canvas, at - Offset(label.width / 2, label.height / 2));
+    }
+  }
+
+  @override
+  bool shouldRepaint(RadarPainter old) =>
+      old.counts.toString() != counts.toString();
 }
