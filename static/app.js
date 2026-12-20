@@ -668,6 +668,7 @@ function details(e) {
         ${e.winners ? `<span>당첨 ${e.winners.toLocaleString()}명</span>` : ''}</div>
     </div>
     ${SurveyDraft.panel(e)}
+    ${AutoEntry.panel(e)}
     ${entryPanel(e)}
     <button type="button" class="drawShortcut" data-action="draw" data-id="${e.id}">${icon('chart')} 당첨 확률 계산${e.applicants ? ' · ' + WinInsights.percent(WinInsights.chance(e)) : ''}</button>
     ${WinInsights.explanation(predictDraw(e))}
@@ -685,6 +686,7 @@ function details(e) {
     <div class="bottom"><button class="outline" type="button" data-action="close">닫기</button><button class="primary">기록 저장</button></div></form>
     ${manual ? `<div class="modify"><button data-action="edit" data-id="${e.id}">이벤트 수정</button><button class="alert" data-id="${e.id}" data-action="delete">삭제</button></div>` : ''}</div>`, 'wide greenDialog');
     SurveyDraft.bind(e);
+    AutoEntry.bind(e);
 }
 function edit(e = {}) {
     function input(key, label, placeholder = '', type = 'text', extra = '') {
@@ -713,6 +715,8 @@ async function settings() {
     <h3>로컬 AI 요약</h3><p id="model">Ollama 연결 확인 중…</p>
     <button class="aiSwitch" data-action="autoAI" role="switch" aria-checked="false">검색할 때 AI 자동 요약<span></span></button>
     <p>검색한 상위 공지 2건과 질문만 이 PC의 Qwen3에 보냅니다. 메모는 포함하지 않습니다. 응모와 발표 확인은 원문에서 직접 진행하세요.</p>
+    <h3>자동 응모</h3><p>선택한 이벤트의 구글폼을 내 정보로 채워 열어요. 기본은 제출 전 확인입니다.</p>
+    <button class="outline" data-action="autoEntry">내 정보와 응모 기록</button>
     <h3>내 데이터</h3><p>등록된 이벤트 ${data.events.length}건과 개인 기록은 이 PC의 SQLite 파일에 저장됩니다.</p>
     <button class="outline" data-action="export">${icon('download')} 전체 기록 내보내기 (.json)</button></div>`, 'greenDialog');
     syncAiSwitches();
@@ -813,6 +817,8 @@ async function click(event) {
     const id = d.id || d.row;
     if (d.nav)
         go(d.nav);
+    else if (d.action === 'autoEntry')
+        await AutoEntry.settings();
     else if (d.action === 'draw') {
         modal.close();
         go('insights');
