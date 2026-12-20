@@ -20,6 +20,7 @@ import social
 import event_agent
 import destinations
 import survey
+import auto_entry
 
 ROOT = Path(__file__).resolve().parent
 TYPES = {"/": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
@@ -28,7 +29,7 @@ TYPES = {"/": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=u
          "/lucky.png": "image/png", "/usagi.png": "image/png",
          "/social.js": "text/javascript; charset=utf-8",
          "/insights.js": "text/javascript; charset=utf-8", "/insights.css": "text/css; charset=utf-8",
-         "/survey.js": "text/javascript; charset=utf-8", "/survey.css": "text/css; charset=utf-8",
+         "/survey.js": "text/javascript; charset=utf-8", "/entry.js": "text/javascript; charset=utf-8", "/survey.css": "text/css; charset=utf-8",
          "/agent.js": "text/javascript; charset=utf-8", "/agent.css": "text/css; charset=utf-8"}
 HTML = "text/html; charset=utf-8"
 
@@ -161,6 +162,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(survey.handle(fields))
                 except survey.Problem as exc:
                     return self.respond({"error": str(exc)}, 422)
+            if self.path == "/api/entry":
+                try:
+                    return self.respond(auto_entry.handle(db, fields))
+                except auto_entry.Hold as exc:
+                    return self.respond({"error": str(exc), "held": True}, 422)
             if self.path == "/api/agent":
                 if fields.get("action") == "run":
                     event_agent.run(db, fields.get("id", ""), background=True, mode=fields.get("mode", ""))
