@@ -4,8 +4,7 @@ name: Luck Bunny cloud AI worker
 # account; the server accepts it by a key. Repository secrets:
 #   LUCKY_CLOUD_WORKER_KEY                   same value as the Vercel variable
 #   LUCKY_CF_ACCOUNT_ID, LUCKY_CF_API_TOKEN  Cloudflare Workers AI
-#   LUCKY_TAVILY_API_KEY                     web search, free monthly allowance (recommended)
-#   LUCKY_OLLAMA_API_KEY                     optional Ollama web search (needs paid credits)
+#   LUCKY_OLLAMA_API_KEY                     optional Ollama web search (recommended)
 #   LUCKY_NAVER_ID, LUCKY_NAVER_SECRET       optional Naver search API (older keys)
 # Jobs of an account whose PC is online are left to that PC.
 on:
@@ -34,7 +33,6 @@ jobs:
           LUCKY_CLOUD_WORKER_KEY: ${{ secrets.LUCKY_CLOUD_WORKER_KEY }}
           LUCKY_CF_ACCOUNT_ID: ${{ secrets.LUCKY_CF_ACCOUNT_ID }}
           LUCKY_CF_API_TOKEN: ${{ secrets.LUCKY_CF_API_TOKEN }}
-          LUCKY_TAVILY_API_KEY: ${{ secrets.LUCKY_TAVILY_API_KEY }}
           LUCKY_OLLAMA_API_KEY: ${{ secrets.LUCKY_OLLAMA_API_KEY }}
           LUCKY_NAVER_ID: ${{ secrets.LUCKY_NAVER_ID }}
           LUCKY_NAVER_SECRET: ${{ secrets.LUCKY_NAVER_SECRET }}

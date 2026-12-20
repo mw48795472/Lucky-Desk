@@ -118,18 +118,6 @@ class NavigationTests(TestCase):
             req = opener.return_value.open.call_args.args[0]
             self.assertEqual(req.full_url, "https://ollama.com/api/web_search")
             self.assertNotIn(b"mock-key", req.data)
-        with patch.dict("os.environ", {"LUCKY_TAVILY_API_KEY": "tvly-mock", "LUCKY_OLLAMA_API_KEY": "mock-key"}), \
-                patch("mcp_server.build_opener") as opener:
-            opener.return_value.open.return_value.__enter__.return_value.read.return_value = json.dumps(
-                dict(query="q", results=[dict(title="공식", url=FORM, content="응모", score=0.9)])).encode()
-            self.assertEqual(agent.web_provider("ready"), "tavily")
-            self.assertEqual(mcp_server.search("tavily", None, "공개 검색어"),
-                             [dict(title="공식", link=FORM, description="응모")])
-            req = opener.return_value.open.call_args.args[0]
-            self.assertEqual(req.full_url, "https://api.tavily.com/search")
-            self.assertEqual(req.get_header("Authorization"), "Bearer tvly-mock")
-            self.assertNotIn(b"tvly-mock", req.data)
-            self.assertEqual(json.loads(req.data)["query"], "공개 검색어")
 
 
 class IntegrationTests(TestCase):

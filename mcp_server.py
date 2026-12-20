@@ -88,14 +88,6 @@ def duck_results(html):
 def search(provider, creds, query):
     if provider == "naver":
         return ai.naver_items(query, *creds, "webkr")
-    if provider == "tavily":
-        req = Request("https://api.tavily.com/search",
-                      data=json.dumps(dict(query=query, max_results=5, search_depth="basic")).encode(),
-                      headers={"Content-Type": "application/json",
-                               "Authorization": "Bearer " + os.environ["LUCKY_TAVILY_API_KEY"]})
-        with build_opener(collect.NoRedirect).open(req, timeout=15) as res:
-            results = json.loads(res.read(500_000))["results"]
-        return [dict(title=r["title"], link=r["url"], description=r.get("content", "")) for r in results[:5]]
     if provider == "ollama":
         req = Request("https://ollama.com/api/web_search",
                       data=json.dumps(dict(query=query, max_results=5)).encode(),
