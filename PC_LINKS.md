@@ -49,5 +49,5 @@ python -X utf8 pc_worker.py --once
 Ollama 대신 Cloudflare Workers AI를 쓸 수 있습니다. 설정이 있으면 PC 작업기, 대시보드 질문, 설문 초안이 모두 Workers AI를 사용하고, 없으면 지금처럼 Ollama를 씁니다. 보내는 내용은 Ollama에 보내던 짧은 공지 요약과 후보 제목뿐입니다.
 
 - PC: `runtime/cloudflare.json`에 `{"account_id": "...", "api_token": "...", "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast"}`를 저장합니다. `model`은 생략할 수 있습니다. 또는 환경 변수 `LUCKY_CF_ACCOUNT_ID`, `LUCKY_CF_API_TOKEN`, `LUCKY_CF_MODEL`을 씁니다.
-- PC가 꺼져 있을 때: GitHub Actions의 **Luck Bunny cloud AI worker**가 10분마다 8분 동안 요청을 처리합니다. 저장소 Secrets에 `LUCKY_ACCOUNT`, `LUCKY_PASSWORD`, `LUCKY_CF_ACCOUNT_ID`, `LUCKY_CF_API_TOKEN`을 등록합니다. 네이버 검색 API를 쓰려면 `LUCKY_NAVER_ID`, `LUCKY_NAVER_SECRET`도 등록합니다. Secrets가 없으면 실행을 건너뜁니다.
-- API 토큰은 Cloudflare **My Profile → API Tokens**에서 Workers AI 권한으로 만듭니다. 토큰과 비밀번호를 Git이나 채팅에 올리지 마세요.
+- PC가 꺼져 있을 때: GitHub Actions의 **Luck Bunny cloud AI worker**가 10분마다 8분 동안 **모든 사용자**의 대기 요청을 처리합니다. 본인 PC가 연결된 계정의 요청은 그 PC에 맡깁니다. 서버에 `pc_cloud.sql`을 적용하고 Vercel 환경 변수 `LUCKY_CLOUD_WORKER_KEY`를 추가한 뒤, 저장소 Secrets에 같은 값의 `LUCKY_CLOUD_WORKER_KEY`와 `LUCKY_CF_ACCOUNT_ID`, `LUCKY_CF_API_TOKEN`을 등록합니다. 네이버 검색 API를 쓰려면 `LUCKY_NAVER_ID`, `LUCKY_NAVER_SECRET`도 등록합니다. Secrets가 없으면 실행을 건너뜁니다. 계정 아이디나 비밀번호는 필요하지 않습니다.
+- API 토큰은 Cloudflare **My Profile → API Tokens**에서 Workers AI 권한으로 만듭니다. 키와 토큰을 Git이나 채팅에 올리지 마세요.

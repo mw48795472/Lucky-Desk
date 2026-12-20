@@ -1,10 +1,11 @@
 name: Luck Bunny cloud AI worker
-# Handles link analysis requests while the PC is off: runs pc_worker.py on a
-# schedule with Cloudflare Workers AI in place of Ollama. Repository secrets:
-#   LUCKY_ACCOUNT, LUCKY_PASSWORD            Luck Bunny sign-in
+# Shared worker for every account whose own PC is off: runs pc_worker.py on a
+# schedule with Cloudflare Workers AI in place of Ollama. It signs in to no
+# account; the server accepts it by a key. Repository secrets:
+#   LUCKY_CLOUD_WORKER_KEY                   same value as the Vercel variable
 #   LUCKY_CF_ACCOUNT_ID, LUCKY_CF_API_TOKEN  Cloudflare Workers AI
 #   LUCKY_NAVER_ID, LUCKY_NAVER_SECRET       optional Naver search API
-# If a PC is already connected, the run exits without doing anything.
+# Jobs of an account whose PC is online are left to that PC.
 on:
   schedule:
     - cron: '*/10 * * * *'
@@ -26,17 +27,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Process queued requests for eight minutes
+      - name: Process queued requests from all accounts for eight minutes
         env:
-          LUCKY_ACCOUNT: ${{ secrets.LUCKY_ACCOUNT }}
-          LUCKY_PASSWORD: ${{ secrets.LUCKY_PASSWORD }}
+          LUCKY_CLOUD_WORKER_KEY: ${{ secrets.LUCKY_CLOUD_WORKER_KEY }}
           LUCKY_CF_ACCOUNT_ID: ${{ secrets.LUCKY_CF_ACCOUNT_ID }}
           LUCKY_CF_API_TOKEN: ${{ secrets.LUCKY_CF_API_TOKEN }}
           LUCKY_NAVER_ID: ${{ secrets.LUCKY_NAVER_ID }}
           LUCKY_NAVER_SECRET: ${{ secrets.LUCKY_NAVER_SECRET }}
         run: |
           set -euo pipefail
-          for name in LUCKY_ACCOUNT LUCKY_PASSWORD LUCKY_CF_ACCOUNT_ID LUCKY_CF_API_TOKEN; do
+          for name in LUCKY_CLOUD_WORKER_KEY LUCKY_CF_ACCOUNT_ID LUCKY_CF_API_TOKEN; do
             if [[ -z "${!name}" ]]; then echo "::notice::Skipped: add the $name repository secret"; exit 0; fi
           done
-          python -X utf8 pc_worker.py --minutes 8
+          python -X utf8 pc_worker.py --cloud-minutes 8

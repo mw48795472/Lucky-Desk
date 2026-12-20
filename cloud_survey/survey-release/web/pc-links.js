@@ -82,9 +82,10 @@ const PcLinks = (() => {
                 return;
             }
             const paired = pc.connected === true;
-            heading.textContent = (paired ? '내 PC 연결됨' : '내 PC 연결 대기') + lastSeen(pc.lastSeen);
+            heading.textContent = pc.cloud === true ? '클라우드 AI 연결됨' : (paired ? '내 PC 연결됨' : '내 PC 연결 대기') + lastSeen(pc.lastSeen);
             note.textContent = message || jobMessage(job) ||
-                (paired ? '공식 참여 버튼과 공개 웹에서 응모 주소를 찾습니다.' : 'PC에서 링크 탐색 프로그램을 실행하세요.');
+                (pc.cloud === true ? 'PC가 꺼져 있어도 클라우드 AI가 응모 주소를 찾습니다. 몇 분 걸릴 수 있습니다.' :
+                    paired ? '공식 참여 버튼과 공개 웹에서 응모 주소를 찾습니다.' : 'PC에서 링크 탐색 프로그램을 실행하세요.');
             request.hidden = !paired || active(job);
             request.disabled = busy;
             refresh.disabled = busy;

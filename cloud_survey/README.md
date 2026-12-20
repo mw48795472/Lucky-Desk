@@ -72,4 +72,6 @@ SQL 테스트는 `@electric-sql/pglite`를 설치한 디렉터리를 사용한�
 
 계정 및 설문 마이그레이션을 적용한 환경에서 `survey-release/pc_links.sql`을 한 번 적용하고 웹 오버레이를 배포합니다. 기존 소유자용 예약과 별개로 본인이 로그인한 PC만 사용합니다. 전용 작업의 서버 경로는 `POST /api/cloud?op=pc`입니다. 작업 결과는 `op=data` 조회에 같은 계정의 `pcLinks`와 검증된 이벤트의 `directUrl`로 합쳐집니다. 서버 점검 중에는 기본 목록을 유지합니다. 비밀키와 로그인 쿠키를 외부로 복사하지 마세요.
 
+**공용 클라우드 작업기**: `survey-release/pc_cloud.sql`을 `pc_links.sql` 다음에 한 번 적용하고, Vercel 환경 변수 `LUCKY_CLOUD_WORKER_KEY`(32자 이상 무작위 값)를 추가한 뒤 오버레이를 다시 배포합니다. GitHub Actions의 **Luck Bunny cloud AI worker**가 같은 값을 `X-Lucky-Cloud-Key` 헤더로 보내 `op=pc`의 `cloud-claim`, `cloud-complete`를 호출합니다. 계정 로그인 없이 동작하고, 본인 PC가 연결된 계정의 작업은 가져가지 않습니다. 작업기가 20분 안에 응답한 적이 있으면 PC가 없는 계정도 `queue`할 수 있으며 목록에 `pcLinks.cloud=true`로 표시됩니다.
+
 테스트는 위 서버 단위 검사 목록에 `test_pc_link_service`를 포함하고, `python3 -B test_pc_links_web.py`로 상태와 새로고침을 검사합니다. SQL 검사에는 계정 격리와 중복 요청, 작업 만료, 공지 변경과 연결 해제가 포함됩니다.

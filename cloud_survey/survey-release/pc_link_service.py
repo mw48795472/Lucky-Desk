@@ -1,6 +1,10 @@
 """Private, separately authenticated PC queue. Never modify shared owner jobs."""
 import hashlib
+import hmac
+import os
 import re
+
+import accounts
 
 from cloud_store import RemoteError
 from member_session import SessionError, session
@@ -8,6 +12,8 @@ from pc_link_rules import allowed_destination
 
 
 RPC = '/rest/v1/rpc/lucky_pc_links'
+CLOUD_RPC = '/rest/v1/rpc/lucky_pc_cloud'
+JOB_ID = r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 MESSAGES = {
     401: '로그인 후 다시 시도해 주세요.',
     403: '이 계정의 PC 작업을 확인할 수 없습니다.',
@@ -54,7 +60,7 @@ def arguments(fields):
     if op == 'complete':
         job = fields.get('jobId')
         if (set(fields) != {'action', 'worker', 'jobId', 'result'} or not isinstance(job, str)
-                or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', job)
+                or not re.fullmatch(JOB_ID, job)
                 or not valid_result(fields.get('result'))):
             return None
         args.update(job_id=job, result=fields['result'])
@@ -63,7 +69,43 @@ def arguments(fields):
     return args
 
 
+def cloud_arguments(fields):
+    op = fields.get('action')
+    if op == 'cloud-claim' and set(fields) == {'action'}:
+        return dict(operation='claim')
+    job = fields.get('jobId')
+    if (op == 'cloud-complete' and set(fields) == {'action', 'jobId', 'result'} and isinstance(job, str)
+            and re.fullmatch(JOB_ID, job) and valid_result(fields.get('result'))):
+        return dict(operation='complete', job_id=job, result=fields['result'])
+    return None
+
+
+def cloud(env, fields, db_client):
+    """The shared cloud worker. It holds no account session, only the server key."""
+    expected = os.environ.get('LUCKY_CLOUD_WORKER_KEY', '')
+    given = env.get('HTTP_X_LUCKY_CLOUD_KEY', '')
+    if (len(expected) < 32 or not isinstance(given, str)
+            or not hmac.compare_digest(given.encode('utf8'), expected.encode('utf8'))):
+        return error(401)
+    args = cloud_arguments(fields)
+    if not args:
+        return error(422)
+    try:
+        response = db_client().post(CLOUD_RPC, dict(
+            args, guard=accounts.mac('lucky.accounts.rpc.v1'),
+            worker_key=hashlib.sha256(expected.encode('utf8')).hexdigest()))
+        if not isinstance(response, dict) or response.get('ok') is not True:
+            return error(response.get('status') if isinstance(response, dict) else 503)
+        return 200, response
+    except RemoteError as exc:
+        return error(exc.code)
+    except Exception:
+        return error(503)
+
+
 def handle(env, fields, prefix, headers, authenticate, db_client):
+    if isinstance(fields, dict) and str(fields.get('action', '')).startswith('cloud-'):
+        return cloud(env, fields, db_client)
     try:
         db, identity = session(env, prefix, headers, authenticate, db_client)
         args = arguments(fields)
@@ -109,7 +151,7 @@ def attach(data, env, prefix, headers, authenticate, db_client):
             jobs.append(item)
             if url:
                 updates.append((event, url))
-        data['pcLinks'] = dict(connected=status.get('connected') is True,
+        data['pcLinks'] = dict(connected=status.get('connected') is True, cloud=status.get('cloud') is True,
                                lastSeen=status.get('lastSeen'), jobs=jobs)
         for event, url in updates:
             event.update(directUrl=url, directKind='pc')

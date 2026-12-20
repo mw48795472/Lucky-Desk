@@ -10,6 +10,7 @@ MIGRATION = Path(__file__).with_name('survey-release') / 'survey_drafts.sql'
 PROFILE = MIGRATION.with_name('member_profiles.sql')
 COMMENT = MIGRATION.with_name('comment_workspace.sql')
 PC_LINKS = MIGRATION.with_name('pc_links.sql')
+PC_CLOUD = MIGRATION.with_name('pc_cloud.sql')
 RUNNER = r"""
 import { PGlite } from '@electric-sql/pglite'
 import assert from 'node:assert/strict'
@@ -87,7 +88,7 @@ const pc = (op,{user=a,proof=guard, event=null,jobId=null,result=null,
                 w=['list','queue'].includes(op)?null:worker}={}) =>
   scalar('select public.lucky_pc_links($1,$2,$3,$4,$5,$6,$7::jsonb,$8)',
          [user.sid,user.actor,proof,op,event,jobId,result===null?null:JSON.stringify(result),w])
-const noneConnected = {connected:false,lastSeen:null,jobs:[]}
+const noneConnected = {connected:false,cloud:false,lastSeen:null,jobs:[]}
 const pcOk = {ok:true}
 const verified = {state:'verified',url:'https://form.naver.com/response/ABCDEF',provider:'duck',hops:2}
 const info={source:'이벤트하우스',host:'시청',title:'공개 이벤트',end:'2099-12-30',until:'',
@@ -192,6 +193,65 @@ assert.deepEqual(await pc('disconnect',{user:b}),{status:401})
 assert.equal((await pc('list',{user:b})).jobs[0].url,doc.url)
 await db.exec('reset role')
 console.log('PASS: PC job isolation, signed-in worker lease, stale notices, safe URLs, deduplication and limits')
+
+const C='44444444-2222-3333-4444-555555555555'
+const c={sid:'5'.repeat(64),actor:'member_c'}
+const cloudKey='9'.repeat(64)
+const cloud=(op,{proof=guard,key=cloudKey,jobId=null,result=null}={})=>
+  scalar('select public.lucky_pc_cloud($1,$2,$3,$4,$5::jsonb)',
+         [proof,key,op,jobId,result===null?null:JSON.stringify(result)])
+await db.exec(`reset role; insert into lucky_private.accounts values ('${C}','member_c',false);
+  insert into lucky_private.account_sessions values ('${c.sid}','${C}',now()+interval '1 hour');`)
+await store({},'cloud-e')
+await jwt()
+assert.deepEqual(await pc('disconnect'),pcOk)
+assert.deepEqual(await pc('queue',{event:'cloud-e'}),{status:409})
+assert.deepEqual(await pc('queue',{user:c,event:'cloud-e'}),{status:409})
+assert.deepEqual(await cloud('claim',{proof:'f'.repeat(64)}),{status:401})
+assert.deepEqual(await cloud('claim',{key:'x'}),{status:401})
+assert.deepEqual(await cloud('poll'),{status:422})
+assert.deepEqual(await cloud('claim'),pcOk)
+const viaCloud=await pc('list')
+assert.equal(viaCloud.connected,true)
+assert.equal(viaCloud.cloud,true)
+assert.equal((await pc('queue',{event:'cloud-e'})).state,'queued')
+const newcomer=await pc('list',{user:c})
+assert.deepEqual([newcomer.connected,newcomer.cloud,newcomer.jobs],[true,true,[]])
+const cq=await pc('queue',{user:c,event:'cloud-e'})
+assert.equal(cq.state,'queued')
+await db.exec('reset role')
+assert.ok(await scalar(`select deadline-checked>interval '30 minutes' from lucky_private.pc_link_jobs
+  where request_id='${cq.jobId}'`))
+assert.equal(await scalar(`select active from lucky_private.pc_connections where account_id='${C}'`),false)
+await jwt()
+const first=await cloud('claim')
+assert.equal(first.id,'cloud-e')
+assert.equal(first.event.memo,undefined)
+assert.equal(first.event.state,'open')
+const second=await cloud('claim')
+assert.notEqual(second.jobId,first.jobId)
+assert.deepEqual(await cloud('claim'),pcOk)
+assert.deepEqual(await pc('connect'),pcOk)
+assert.deepEqual(await pc('claim'),pcOk)
+const forA=[first,second].find(j=>j.jobId!==cq.jobId), forC=[first,second].find(j=>j.jobId===cq.jobId)
+assert.deepEqual(await finish(verified,{jobId:forA.jobId}),{status:409})
+assert.deepEqual(await cloud('complete',{jobId:forA.jobId,result:verified,key:'8'.repeat(64)}),{status:409})
+assert.deepEqual(await cloud('complete',{jobId:forA.jobId,result:{...verified,url:'https://evil.com/'}}),{status:422})
+assert.deepEqual(await cloud('complete',{jobId:forA.jobId,result:verified}),pcOk)
+assert.deepEqual(await cloud('complete',{jobId:forA.jobId,result:verified}),{status:409})
+assert.deepEqual(await cloud('complete',{jobId:forC.jobId,result:{state:'review',provider:'ollama',hops:1}}),pcOk)
+assert.equal((await pc('list')).jobs.find(j=>j.id==='cloud-e').url,verified.url)
+assert.equal((await pc('list',{user:c})).jobs[0].state,'review')
+await pc('queue',{event:'cloud-e'})
+assert.deepEqual(await cloud('claim'),pcOk)
+const own=await pc('claim')
+assert.equal(own.id,'cloud-e')
+assert.deepEqual(await finish({state:'review'},{jobId:own.jobId}),pcOk)
+assert.equal((await pc('list')).cloud,false)
+assert.deepEqual(await pc('connect',{user:c}),pcOk)
+assert.equal((await pc('list',{user:c})).jobs[0].state,'review')
+await db.exec('reset role')
+console.log('PASS: shared cloud worker serves accounts with no online PC, never an online PC, server proof only')
 
 const comments = async (op, {user=a,event='public',rev=null,payload=null,proof=guard}={}) =>
   scalar('select public.lucky_comment($1,$2,$3,$4,$5,$6,$7::jsonb)',
@@ -396,4 +456,4 @@ console.log('PASS: member deletion cascades only its own drafts, limits, profile
 if __name__ == '__main__':
     subprocess.run(['node','--input-type=module'], check=True,
                    cwd=os.getenv('PGLITE_ROOT') or Path(__file__).parent,
-                   input=RUNNER.replace('__MIGRATION__',json.dumps(MIGRATION.read_text()+'\n'+PROFILE.read_text()+'\n'+COMMENT.read_text()+'\n'+PC_LINKS.read_text())),text=True)
+                   input=RUNNER.replace('__MIGRATION__',json.dumps(MIGRATION.read_text()+'\n'+PROFILE.read_text()+'\n'+COMMENT.read_text()+'\n'+PC_LINKS.read_text()+'\n'+PC_CLOUD.read_text())),text=True)
