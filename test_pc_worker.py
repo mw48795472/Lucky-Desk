@@ -129,3 +129,46 @@ class PcWorkerTests(TestCase):
                     'https://www.facebook.com/../posts/12', 'http://example.org'):
             sql_accept = bool(re.fullmatch(regex, url) and not re.search(r'/[.][.]?/', url))
             self.assertEqual(allowed_destination(url), sql_accept, url)
+
+
+class CloudWorkerTests(TestCase):
+    def setUp(self):
+        self.client = self.enterContext(patch('pc_worker.build_opener')).return_value
+        self.sent = []
+
+    def answer(self, *replies):
+        queue = iter(replies)
+
+        def send(req, timeout):
+            self.assertEqual(req.full_url, pc.ORIGIN + '/api/cloud?op=pc')
+            self.assertIsNone(req.get_header('Cookie'))
+            self.sent.append((json.loads(req.data), req.get_header('X-lucky-cloud-key')))
+            return Response(next(queue))
+
+        self.client.open.side_effect = send
+
+    def test_needs_a_long_key(self):
+        with self.assertRaises(pc.WorkerError):
+            pc.CloudWorker('short')
+
+    def test_claims_any_account_job_and_completes_with_the_key(self):
+        self.answer(CLAIM, OK, OK)
+        worker = pc.CloudWorker('k' * 40)
+        with patch('pc_worker._bounded', return_value=dict(state='review', provider='ollama', hops=0)) as run:
+            self.assertEqual(worker.process_one()['state'], 'review')
+            self.assertIsNone(worker.process_one())
+        run.assert_called_once_with(NOTICE, False)
+        self.assertEqual([s[0]['action'] for s in self.sent], ['cloud-claim', 'cloud-complete', 'cloud-claim'])
+        self.assertEqual(self.sent[1][0]['jobId'], JOB)
+        self.assertEqual({s[1] for s in self.sent}, {'k' * 40})
+
+    def test_lost_lease_is_not_fatal_but_wrong_key_is(self):
+        worker = pc.CloudWorker('k' * 40)
+        conflict = HTTPError(pc.ORIGIN, 409, 'conflict', {}, BytesIO())
+        self.client.open.side_effect = [Response(CLAIM), conflict]
+        with patch('pc_worker._bounded', return_value=dict(state='error', provider='source', hops=0)):
+            self.assertEqual(worker.process_one()['state'], 'error')
+        self.client.open.side_effect = [HTTPError(pc.ORIGIN, 401, 'denied', {}, BytesIO())]
+        with self.assertRaises(pc.WorkerError) as err:
+            worker.process_one()
+        self.assertEqual(err.exception.code, 401)

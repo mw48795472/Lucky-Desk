@@ -46,6 +46,31 @@ class PcLinks(unittest.TestCase):
         self.env.clear()
         self.assertEqual(self.call(dict(action='queue', id='ev1')), 401)
 
+    def test_cloud_worker_needs_the_server_key_and_no_session(self):
+        key = 'k' * 40
+        env = {'HTTP_X_LUCKY_CLOUD_KEY': key}
+        run = lambda fields, e=env: pc.handle(e, fields, 'lb_', [], self.auth, lambda: self.db)[0]
+        with patch.dict(pc.os.environ, {}, clear=True):
+            self.assertEqual(run({'action': 'cloud-claim'}), 401)  # not configured on the server
+        with patch.dict(pc.os.environ, {'LUCKY_CLOUD_WORKER_KEY': key}):
+            for wrong in ({}, {'HTTP_X_LUCKY_CLOUD_KEY': 'x' * 40}, {'HTTP_X_LUCKY_CLOUD_KEY': key + 'x'}):
+                self.assertEqual(run({'action': 'cloud-claim'}, wrong), 401)
+            for bad in ({'action': 'cloud-claim', 'worker': 'a' * 64}, {'action': 'cloud-x'},
+                        {'action': 'cloud-complete', 'jobId': JOB, 'result': dict(url='https://evil.com/', state='verified')},
+                        {'action': 'cloud-complete', 'jobId': 'nope', 'result': dict(state='review')}):
+                self.assertEqual(run(bad), 422)
+            self.db.post.assert_not_called()
+            self.assertEqual(run({'action': 'cloud-claim'}), 200)
+            path, payload = self.db.post.call_args.args
+            self.assertEqual(path, pc.CLOUD_RPC)
+            self.assertEqual(payload['operation'], 'claim')
+            self.assertNotIn(key, str(payload))
+            self.assertEqual(run({'action': 'cloud-complete', 'jobId': JOB, 'result': dict(url=FORM, state='verified')}), 200)
+            self.assertEqual(self.db.post.call_args.args[1]['job_id'], JOB)
+            self.db.post.return_value = {'status': 409}
+            self.assertEqual(run({'action': 'cloud-claim'}), 409)
+        self.auth.assert_not_called()
+
     def test_attach_only_to_matching_visible_events(self):
         rows = [dict(id=k, source='프리티켓', state='open') for k in 'abcd']
         rows[1].update(directKind='saved',directUrl='private')

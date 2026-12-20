@@ -32,6 +32,7 @@ interface PcJob {
 }
 interface PcState {
   connected?: boolean;
+  cloud?: boolean;
   lastSeen?: string;
   jobs?: PcJob[];
 }

@@ -211,18 +211,84 @@ def sync_records(worker):
     print(f"응모 기록 동기화 완료 · PC에 반영 {counts['pulled']}건 · 웹·앱에 반영 {counts['pushed']}건")
 
 
+class CloudWorker:
+    """Shared worker for every account whose own PC is off. No account session."""
+
+    def __init__(self, key):
+        if not isinstance(key, str) or len(key) < 32:
+            raise WorkerError('LUCKY_CLOUD_WORKER_KEY를 확인하세요.')
+        self._key = key
+        self._client = build_opener(NoRedirect())
+
+    def request(self, fields):
+        request = Request(ORIGIN + '/api/cloud?op=pc', data=json.dumps(fields, ensure_ascii=False).encode(),
+                          headers={'Origin': ORIGIN, 'Content-Type': 'application/json',
+                                   'X-Lucky-Cloud-Key': self._key})
+        try:
+            with self._client.open(request, timeout=30) as response:
+                raw = response.read(256_001)
+                if response.status != 200 or len(raw) > 256_000:
+                    raise WorkerError('서버 응답을 확인할 수 없습니다.')
+                data = json.loads(raw)
+        except HTTPError as err:
+            err.close()
+            raise WorkerError({401: '클라우드 작업 키가 서버와 다릅니다.',
+                               409: '작업 상태가 바뀌었습니다.'}.get(err.code, '서버 요청에 실패했습니다.'),
+                              err.code) from None
+        except (HTTPException, OSError, ValueError):
+            raise WorkerError('네트워크와 서버 연결을 확인하세요.') from None
+        if not isinstance(data, dict) or data.get('ok') is not True:
+            raise WorkerError('서버 응답을 확인할 수 없습니다.')
+        return data
+
+    def process_one(self):
+        job = self.request({'action': 'cloud-claim'})
+        if set(job) == {'ok'}:
+            return None
+        event, job_id = job.get('event'), job.get('jobId')
+        if (not isinstance(event, dict) or not isinstance(job_id, str)
+                or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', job_id)
+                or not event.get('id') or event['id'] != job.get('id')):
+            raise WorkerError('작업의 이벤트 정보를 확인하지 못했습니다.')
+        result = _bounded(event, False)
+        try:
+            self.request({'action': 'cloud-complete', 'jobId': job_id, 'result': result})
+        except WorkerError as err:
+            if err.code != 409:  # The notice changed or the lease ran out: nothing to save.
+                raise
+        return result
+
+
+def run_cloud(minutes):
+    """Process queued requests from all accounts until the time is up. Prints no event data."""
+    started, done = time.monotonic(), 0
+    try:
+        worker = CloudWorker(os.environ.get('LUCKY_CLOUD_WORKER_KEY', ''))
+        while time.monotonic() - started < minutes * 60:
+            result = worker.process_one()
+            if result:
+                done += 1
+                print('처리:', result['state'])
+            else:
+                time.sleep(POLL_SECONDS)
+    except WorkerError as err:
+        print(str(err))
+        return 1
+    print(f'완료: {done}건')
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description='Luck Bunny PC 응모 링크 작업')
     parser.add_argument('--once', action='store_true', help='대기 중인 작업을 최대 한 건 처리하고 종료')
     parser.add_argument('--source-only', action='store_true', help='외부 검색과 모델 없이 공지의 직접 연결만 확인')
     parser.add_argument('--sync-only', action='store_true', help='PC 대시보드와 웹·앱의 응모 기록만 한 번 동기화하고 종료')
     parser.add_argument('--no-sync', action='store_true', help='응모 기록 동기화 없이 링크 작업만 처리')
-    parser.add_argument('--minutes', type=float, default=0,
-                        help='예약 실행용: LUCKY_ACCOUNT·LUCKY_PASSWORD로 로그인해 지정한 시간만 처리하고 종료')
+    parser.add_argument('--cloud-minutes', type=float, default=0,
+                        help='공용 클라우드 작업기: LUCKY_CLOUD_WORKER_KEY로 지정한 시간 동안 모든 계정의 대기 요청 처리')
     args = parser.parse_args()
-    unattended = args.minutes > 0
-    if unattended:
-        args.no_sync = True  # The scheduled runner has no PC dashboard records.
+    if args.cloud_minutes > 0:
+        return run_cloud(args.cloud_minutes)
     if args.sync_only:
         print('같은 계정의 웹·앱과 이 PC 대시보드의 응모 상태, 보관함, 메모를 맞춥니다.')
     else:
@@ -233,23 +299,13 @@ def main():
     try:
         with warnings.catch_warnings():
             warnings.simplefilter('error', getpass.GetPassWarning)
-            if unattended:
-                worker = Worker(os.environ.get('LUCKY_ACCOUNT', ''), os.environ.get('LUCKY_PASSWORD', ''),
-                                source_only=args.source_only)
-            else:
-                worker = Worker(input('아이디 또는 이메일 > '), getpass.getpass('비밀번호 > '), source_only=args.source_only)
+            worker = Worker(input('아이디 또는 이메일 > '), getpass.getpass('비밀번호 > '), source_only=args.source_only)
         if not args.no_sync:
             sync_records(worker)
         if args.sync_only:
             return 0
-        try:
-            worker.connect()
-        except WorkerError as err:
-            if unattended and err.code == 409:
-                print('다른 PC가 연결되어 있어 이번 예약 실행을 건너뜁니다.')
-                return 0
-            raise
-        synced = started = time.monotonic()
+        worker.connect()
+        synced = time.monotonic()
         print('PC가 연결되었습니다. 웹이나 앱에서 목록을 새로고침하고 최종 링크 탐색을 요청하세요.')
         while True:
             job = worker.process_one()
@@ -261,8 +317,6 @@ def main():
                        'offline': '직접 주소를 확인하지 못했습니다. 전체 탐색에는 Ollama가 필요합니다.',
                        'review': '확인 가능한 최종 주소가 없습니다. 원문을 검토하세요.',
                        'missing': 'PC 검색 설정을 확인하세요.'}[job['result']['state']])
-            if unattended and time.monotonic() - started >= args.minutes * 60:
-                return 0
             if args.once:
                 if not job:
                     print('대기 중인 작업이 없습니다.')
