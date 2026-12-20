@@ -9,6 +9,7 @@ import threading
 from http.client import HTTPConnection, HTTPException
 
 from collect import now
+import cloud_ai
 
 MODEL = "qwen3:4b"
 GROUPS = (
@@ -167,6 +168,8 @@ def passage(e, question):
 
 
 def ollama(path, data=None):
+    if path == "/api/chat" and data and cloud_ai.configured():
+        return {"message": cloud_ai.chat(data, 120), "done": True}
     connection = HTTPConnection("127.0.0.1", 11434, timeout=300 if data else 2)
     try:
         connection.request("POST" if data else "GET", path,
@@ -181,6 +184,8 @@ def ollama(path, data=None):
 
 
 def ready():
+    if cloud_ai.configured():
+        return True
     try:
         return any(m.get("name") == MODEL for m in ollama("/api/tags")["models"])
     except (OSError, ValueError, KeyError, HTTPException, TypeError, AttributeError):

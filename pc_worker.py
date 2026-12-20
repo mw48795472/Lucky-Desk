@@ -1,6 +1,7 @@
 """Interactive, account-scoped PC worker for Luck Bunny link requests."""
 import argparse
 import getpass
+import os
 from http.client import HTTPException
 from http.cookiejar import CookieJar
 import json
@@ -216,7 +217,12 @@ def main():
     parser.add_argument('--source-only', action='store_true', help='외부 검색과 모델 없이 공지의 직접 연결만 확인')
     parser.add_argument('--sync-only', action='store_true', help='PC 대시보드와 웹·앱의 응모 기록만 한 번 동기화하고 종료')
     parser.add_argument('--no-sync', action='store_true', help='응모 기록 동기화 없이 링크 작업만 처리')
+    parser.add_argument('--minutes', type=float, default=0,
+                        help='예약 실행용: LUCKY_ACCOUNT·LUCKY_PASSWORD로 로그인해 지정한 시간만 처리하고 종료')
     args = parser.parse_args()
+    unattended = args.minutes > 0
+    if unattended:
+        args.no_sync = True  # The scheduled runner has no PC dashboard records.
     if args.sync_only:
         print('같은 계정의 웹·앱과 이 PC 대시보드의 응모 상태, 보관함, 메모를 맞춥니다.')
     else:
@@ -227,13 +233,23 @@ def main():
     try:
         with warnings.catch_warnings():
             warnings.simplefilter('error', getpass.GetPassWarning)
-            worker = Worker(input('아이디 또는 이메일 > '), getpass.getpass('비밀번호 > '), source_only=args.source_only)
+            if unattended:
+                worker = Worker(os.environ.get('LUCKY_ACCOUNT', ''), os.environ.get('LUCKY_PASSWORD', ''),
+                                source_only=args.source_only)
+            else:
+                worker = Worker(input('아이디 또는 이메일 > '), getpass.getpass('비밀번호 > '), source_only=args.source_only)
         if not args.no_sync:
             sync_records(worker)
         if args.sync_only:
             return 0
-        worker.connect()
-        synced = time.monotonic()
+        try:
+            worker.connect()
+        except WorkerError as err:
+            if unattended and err.code == 409:
+                print('다른 PC가 연결되어 있어 이번 예약 실행을 건너뜁니다.')
+                return 0
+            raise
+        synced = started = time.monotonic()
         print('PC가 연결되었습니다. 웹이나 앱에서 목록을 새로고침하고 최종 링크 탐색을 요청하세요.')
         while True:
             job = worker.process_one()
@@ -245,6 +261,8 @@ def main():
                        'offline': '직접 주소를 확인하지 못했습니다. 전체 탐색에는 Ollama가 필요합니다.',
                        'review': '확인 가능한 최종 주소가 없습니다. 원문을 검토하세요.',
                        'missing': 'PC 검색 설정을 확인하세요.'}[job['result']['state']])
+            if unattended and time.monotonic() - started >= args.minutes * 60:
+                return 0
             if args.once:
                 if not job:
                     print('대기 중인 작업이 없습니다.')

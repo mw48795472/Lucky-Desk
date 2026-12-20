@@ -91,6 +91,9 @@ def assess(event, candidates, model=MODEL, *, timeout=120, terms=()):
 
 
 def chat(body, timeout):
+    import cloud_ai
+    if cloud_ai.configured():
+        return cloud_ai.chat(body, timeout)
     conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=timeout)
     try:
         conn.request("POST", "/api/chat", json.dumps(body, ensure_ascii=False).encode(),
