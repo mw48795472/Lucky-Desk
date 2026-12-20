@@ -138,6 +138,9 @@ def attach(event, row):
 
 
 def web_provider(naver_state):
+    # Tavily has a free monthly allowance; Ollama web search needs paid credits.
+    if os.getenv("LUCKY_TAVILY_API_KEY"):
+        return "tavily"
     if os.getenv("LUCKY_OLLAMA_API_KEY"):
         return "ollama"
     return "naver" if naver_state == "ready" else "duck"

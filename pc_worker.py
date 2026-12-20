@@ -42,7 +42,7 @@ def _summary(analysis):
     web = analysis.get('web') or {}
     hops = web.get('hops', 0)
     provider = web.get('provider', 'source')
-    result = dict(provider=provider if provider in ('duck', 'ollama', 'naver', 'source', 'directory') else 'source',
+    result = dict(provider=provider if provider in ('duck', 'ollama', 'tavily', 'naver', 'source', 'directory') else 'source',
                   hops=hops if type(hops) is int and 0 <= hops <= 10 else 0)
     verified = analysis.get('verified')
     if allowed_destination(verified):
