@@ -154,10 +154,13 @@ class CloudWorkerTests(TestCase):
     def test_claims_any_account_job_and_completes_with_the_key(self):
         self.answer(CLAIM, OK, OK)
         worker = pc.CloudWorker('k' * 40)
-        with patch('pc_worker._bounded', return_value=dict(state='review', provider='ollama', hops=0)) as run:
-            self.assertEqual(worker.process_one()['state'], 'review')
+        with patch('pc_worker._bounded', return_value=dict(state='review', provider='ollama', hops=0,
+                                                         why='original=skip search=ok')) as run:
+            done = worker.process_one()
+            self.assertEqual((done['state'], done['why']), ('review', 'original=skip search=ok'))
             self.assertIsNone(worker.process_one())
-        run.assert_called_once_with(NOTICE, False)
+        run.assert_called_once_with(NOTICE, False, explain=True)
+        self.assertNotIn('why', self.sent[1][0]['result'])
         self.assertEqual([s[0]['action'] for s in self.sent], ['cloud-claim', 'cloud-complete', 'cloud-claim'])
         self.assertEqual(self.sent[1][0]['jobId'], JOB)
         self.assertEqual({s[1] for s in self.sent}, {'k' * 40})
@@ -172,3 +175,11 @@ class CloudWorkerTests(TestCase):
         with self.assertRaises(pc.WorkerError) as err:
             worker.process_one()
         self.assertEqual(err.exception.code, 401)
+
+
+class ExplainTests(TestCase):
+    def test_reason_codes_carry_no_notice_text_or_links(self):
+        why = pc._explain(dict(original='unavailable', search='ok', status='done', links=['https://a.example/x'],
+                               web=dict(state='error', reason='Model Error!', blocked=True), title='비밀 제목'))
+        self.assertEqual(why, 'original=unavailable search=ok status=done web=error reason=modelerror links=1 blocked')
+        self.assertNotIn('example', why)

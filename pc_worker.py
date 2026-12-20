@@ -64,27 +64,45 @@ def _summary(analysis):
     return dict(result, state=state)
 
 
-def _discover(event, source_only):
+def _explain(analysis):
+    """Short reason codes for the shared worker's public log. No event text or links."""
+    web = analysis.get('web') or {}
+    code = lambda v: re.sub(r'[^a-z0-9_]', '', str(v).lower())[:24] if v not in (None, '') else '-'
+    return ' '.join((f"original={code(analysis.get('original'))}", f"search={code(analysis.get('search'))}",
+                     f"status={code(analysis.get('status'))}", f"web={code(web.get('state'))}",
+                     f"reason={code(web.get('reason'))}", f"links={len(analysis.get('links') or [])}",
+                     'blocked' if web.get('blocked') else ''))
+
+
+def _discover(event, source_only, explain=False):
     import event_agent
     import rag
     config = event_agent.settings(SimpleNamespace(path=Path(__file__).resolve().parent / 'runtime' / 'desk.sqlite3'))
-    return _summary(event_agent.discover_cloud(event, config, not source_only and rag.ready()))
+    if not explain:
+        return _summary(event_agent.discover_cloud(event, config, not source_only and rag.ready()))
+    try:
+        analysis = event_agent.discover_cloud(event, config, not source_only and rag.ready())
+    except Exception as exc:  # Report the kind of failure, never the notice.
+        return dict(state='error', provider='source', hops=0, why='exception=' + type(exc).__name__)
+    return dict(_summary(analysis), why=_explain(analysis).strip())
 
 
-def _bounded(event, source_only):
+def _bounded(event, source_only, explain=False):
     # A fresh interpreter gets only the public notice, never account cookies,
     # credentials, or a database connection. Network/model time is bounded.
     command = [sys.executable, '-B', '-X', 'utf8', '-c',
                'import json, sys, pc_worker; print(json.dumps(pc_worker._discover(*json.load(sys.stdin))))']
+    why = {'why': 'timeout'} if explain else {}
     try:
         out = subprocess.run(command, cwd=Path(__file__).resolve().parent, timeout=DEADLINE, check=True,
-                             input=json.dumps([event, source_only]).encode(), stdout=subprocess.PIPE,
+                             input=json.dumps([event, source_only, explain] if explain else [event, source_only]).encode(),
+                             stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL)
         return json.loads(out.stdout)
     except subprocess.TimeoutExpired:
-        return dict(state='error', provider='source' if source_only else 'model_timeout', hops=0)
+        return dict(state='error', provider='source' if source_only else 'model_timeout', hops=0, **why)
     except (subprocess.SubprocessError, OSError, ValueError):
-        return dict(state='error', provider='source', hops=0)
+        return dict(state='error', provider='source', hops=0, **({'why': 'worker_crash'} if explain else {}))
 
 
 class Worker:
@@ -250,13 +268,14 @@ class CloudWorker:
                 or not re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', job_id)
                 or not event.get('id') or event['id'] != job.get('id')):
             raise WorkerError('작업의 이벤트 정보를 확인하지 못했습니다.')
-        result = _bounded(event, False)
+        result = _bounded(event, False, explain=True)
+        why = result.pop('why', '')
         try:
             self.request({'action': 'cloud-complete', 'jobId': job_id, 'result': result})
         except WorkerError as err:
             if err.code != 409:  # The notice changed or the lease ran out: nothing to save.
                 raise
-        return result
+        return dict(result, why=why, source=event.get('source', ''))
 
 
 def run_cloud(minutes):
@@ -268,7 +287,7 @@ def run_cloud(minutes):
             result = worker.process_one()
             if result:
                 done += 1
-                print('처리:', result['state'])
+                print('처리:', result['state'], result.get('provider', ''), result['source'], result['why'])
             else:
                 time.sleep(POLL_SECONDS)
     except WorkerError as err:
