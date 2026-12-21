@@ -121,6 +121,9 @@ def run(context):
         {"url": FORM, "rows": [dict(ROW, answer="010-1234-5678")]},
         {"url": FORM, "rows": [dict(ROW, question="주소")]},
         {"url": FORM, "rows": [ROW, dict(ROW, qid="101")]},
+        # Personal rows come only from the dashboard on this PC, never the web app.
+        {"url": FORM, "rows": [dict(ROW, question="이름", answer="홍길동")], "personal": True},
+        {"url": FORM, "rows": [ROW], "personal": True},
     ]
     for number, payload in enumerate(malformed, 1):
         page.evaluate("value => { window.current = value; }", payload)
@@ -131,6 +134,13 @@ def run(context):
     assert not app("validSender({...sender,frameId:1})")
     assert not app("validSender({...sender,origin:'https://other.test'})")
     assert not app("validSender({...sender,id:'unrelated'})")
+    local = "{...sender,origin:'http://127.0.0.1:8765',url:'http://127.0.0.1:8765/'}"
+    assert app(f"validSender({local})")
+    assert not app("validSender({...sender,origin:'http://127.0.0.1:9999',url:'http://127.0.0.1:9999/'})")
+    personal = json.dumps(json.dumps({"url": FORM, "personal": True,
+                                      "rows": [dict(ROW, question="이름", answer="홍길동")]}))
+    assert app(f"!!parsePayload({personal}, true)")
+    assert not app(f"!!parsePayload({personal}, false)")
 
     page.evaluate("value => { window.results = []; window.current = value; }", valid)
     for i in range(1, 5):

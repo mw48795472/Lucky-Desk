@@ -74,7 +74,7 @@ class AutoEntryTests(unittest.TestCase):
         for event, reason in [(dict(EVENT, closed=True), "마감"), (dict(EVENT, state="entered"), "이미"),
                               (dict(EVENT, directUrl="https://www.suto.co.kr/x"), "이용규칙"),
                               (dict(EVENT, directUrl="", steps=URL + " " + URL.replace("abc", "xyz")), "여러"),
-                              (dict(EVENT, directUrl="https://form.naver.com/response/abcdef"), "구글폼만")]:
+                              (dict(EVENT, directUrl="https://form.naver.com/response/abcdef"), "읽지 못")]:
             with self.assertRaisesRegex(a.Hold, reason):
                 a.plan(event, fetch=lambda url, data=None: (url, page(ROWS)))
         with self.assertRaisesRegex(a.Hold, "로그인"):
@@ -127,6 +127,42 @@ class AutoEntryTests(unittest.TestCase):
         self.assertNotIn("홍길동", text)
         self.assertNotIn("010", text)
         self.assertEqual([r["result"] for r in a.history()], ["submitted", "opened"])
+
+    def test_naver_plan_and_payload(self):
+        url = "https://form.naver.com/response/AbCdEf123"
+        data = dict(status="IN_PROGRESS", title="네이버 응모", pages=[
+            dict(questions=[dict(id=30, title="이름", type="SHORT_TEXT", options=dict(required=True)),
+                            dict(id=31, title="메뉴", type="CHOICE")]),
+            dict(questions=[dict(id=32, title="기대평", type="LONG_TEXT")])])
+        seen = []
+        def fetch(target, data_=None):
+            seen.append(target)
+            return target, json.dumps(data)
+        p = a.plan(dict(EVENT, directUrl=url), fetch=fetch)
+        self.assertEqual(seen, ["https://survey-api.naver.com/api/form/surveys/AbCdEf123/access"])
+        self.assertTrue(p["naver"])
+        self.assertFalse(p["autoSubmit"])
+        self.assertEqual([(q["kind"], q["value"]) for q in p["questions"]],
+                         [("text", "홍길동"), ("unsupported", ""), ("text", "")])
+        payload = a.naver_payload(p, {"30": "홍길동", "32": "기대돼요", "": "x"})
+        self.assertEqual(payload["personal"], True)
+        self.assertEqual([(r["qid"], r["page"], r["type"]) for r in payload["rows"]],
+                         [("30", 1, "SHORT_TEXT"), ("32", 2, "LONG_TEXT")])
+        with self.assertRaises(a.Hold):
+            a.naver_payload(p, {})
+        with self.assertRaisesRegex(a.Hold, "로그인"):
+            a.parse_naver(dict(status="IN_PROGRESS", restricted=True))
+        a.save_profile(dict(name="홍길동", autoSubmit=True))
+        with patch.object(a, "_fetch", fetch):
+            class DB:
+                def events(self):
+                    return [dict(EVENT, directUrl=url)]
+            for action in ("prefill", "submit"):
+                with self.assertRaisesRegex(a.Hold, "직접 제출"):
+                    a.handle(DB(), dict(action=action, id="e1", answers={}))
+            r = a.handle(DB(), dict(action="naver", id="e1", answers={"30": "홍길동"}))
+        self.assertEqual(r["rows"][0]["answer"], "홍길동")
+        self.assertNotIn("홍길동", a.LOG.read_text(encoding="utf-8"))
 
     def test_profile_validation(self):
         with self.assertRaises(ValueError):
