@@ -29,6 +29,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(engine)
         updates = AppUpdates(this, engine.dartExecutor.binaryMessenger)
         proof = ProofDocuments(this, engine.dartExecutor.binaryMessenger)
+        PhoneStore(this, engine.dartExecutor.binaryMessenger)
         engine.platformViewsController.registry.registerViewFactory(
             "app.luckbunny/form-preview", FormPreviewFactory()
         )

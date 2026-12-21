@@ -27,6 +27,9 @@ class Snapshot {
   bool get hasPcAgent => pcAgent != null;
   final Object version;
   final List<Json> events;
+
+  /// The server's date (YYYY-MM-DD), used for deadlines and win estimates.
+  final String today;
   Snapshot(Json data)
     : account = data['account'] as String? ?? '',
       pcAgent = data['member'] == false && data['agent'] is Map
@@ -36,7 +39,10 @@ class Snapshot {
           ? Json.from(data['pcLinks'] as Map)
           : null,
       version = data['status']['version'] as Object,
-      events = (data['events'] as List).cast<Json>();
+      events = (data['events'] as List).cast<Json>(),
+      today = data['today'] is String && (data['today'] as String).length == 10
+          ? data['today'] as String
+          : DateTime.now().toIso8601String().substring(0, 10);
   String get key => account.isEmpty ? '@email' : account;
 
   bool get pcConnected => pcLinks?['connected'] == true;
@@ -60,9 +66,19 @@ typedef Transport =
 class Session {
   final _cookies = <String, String>{};
   int _session = 0;
+
+  /// Called with the new cookies whenever the server changes them.
+  void Function(Map<String, String> cookies)? onCookies;
+  Map<String, String> get cookies => Map.of(_cookies);
   void clear() {
     _session++;
     _cookies.clear();
+  }
+
+  /// Starts a new session from a kept login.
+  void restore(Map<String, String> saved) {
+    clear();
+    _cookies.addAll(saved);
   }
 
   Future<Json> send(String op, Json body, String? account) async {
@@ -110,6 +126,7 @@ class Session {
             _cookies[c.name] = c.value;
           }
         }
+        if (response.cookies.isNotEmpty) onCookies?.call(Map.of(_cookies));
         return result;
       }
 

@@ -16,11 +16,12 @@ import 'profile.dart';
 import 'proof_links.dart';
 import 'proof_page.dart';
 import 'cloud.dart';
+import 'design.dart';
+import 'insights.dart';
+import 'phone_store.dart';
 import 'update_page.dart';
 
-const pine = Color(0xff00694e);
-const mint = Color(0xffd9f6e8);
-const ink = Color(0xff17392e);
+export 'design.dart' show pine, mint, ink;
 
 void main() => runApp(const Bunny());
 
@@ -66,7 +67,8 @@ Future<void> browse(BuildContext context, String address) async {
 
 class Desk extends StatefulWidget {
   final Transport? transport;
-  const Desk({super.key, this.transport});
+  final PhoneStore store;
+  const Desk({super.key, this.transport, this.store = const PhoneStore()});
   @override
   State<Desk> createState() => _DeskState();
 }
@@ -94,10 +96,121 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   String asked = '', answerNote = '';
   List<Json> answers = const [];
   bool asking = false;
+
+  /// "로그인 상태 유지": the session (never the password) stays on this phone.
+  bool keepLogin = false, canKeep = false, restoring = false;
+
+  /// Applicant counts typed on this phone, keyed by event id.
+  Map<String, Json> counts = {};
+  String countsFor = '';
+  Predict predict = (_) => null;
+  int period = 0;
+  String sort = '확률순';
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    session.onCookies = (cookies) {
+      if (keepLogin && snapshot != null && cookies.isNotEmpty) {
+        widget.store.saveLogin(cookies);
+      }
+    };
+    restoreLogin();
+  }
+
+  Future<void> restoreLogin() async {
+    final store = widget.store;
+    final can = await store.canKeepLogin();
+    final keep = can && await store.keepLogin();
+    final saved = keep ? await store.readLogin() : null;
+    if (!mounted) return;
+    setState(() {
+      canKeep = can;
+      keepLogin = keep;
+    });
+    if (saved == null || saved.isEmpty || snapshot != null || busy) return;
+    setState(() => restoring = true);
+    session.restore(saved);
+    try {
+      final value = await cloud.load();
+      if (mounted && snapshot == null) {
+        setState(() => accept(value));
+        final fresh = session.cookies;
+        if (fresh.isNotEmpty) await store.saveLogin(fresh);
+      }
+    } catch (e) {
+      final expired = e is CloudError && e.status == 401;
+      if (expired) await store.clearLogin();
+      session.clear();
+      if (mounted) {
+        setState(
+          () => error = expired
+              ? '로그인 유지 기간이 끝났어요. 다시 로그인하세요.'
+              : '저장된 로그인으로 연결하지 못했어요. 인터넷을 확인하고 다시 로그인하세요.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => restoring = false);
+    }
+  }
+
+  void rememberLogin() {
+    final store = widget.store;
+    store.setKeepLogin(keepLogin);
+    final cookies = session.cookies;
+    if (keepLogin && cookies.isNotEmpty) {
+      store.saveLogin(cookies);
+    } else {
+      store.clearLogin();
+    }
+  }
+
+  void applyCounts(List<Json> events) {
+    for (final e in events) {
+      final saved = counts[e['id']];
+      if (saved == null ||
+          saved['end'] != e['end'] ||
+          saved['listed'] != e['winners'] ||
+          chance({...e, ...saved}) == null)
+        continue;
+      e['applicants'] = saved['applicants'];
+      if (saved['drawWinners'] != null) e['drawWinners'] = saved['drawWinners'];
+    }
+  }
+
+  Future<void> loadCounts(Snapshot base) async {
+    final saved = await widget.store.counts(base.key);
+    final data = snapshot;
+    if (!mounted || data == null || data.key != base.key) return;
+    setState(() {
+      counts = saved;
+      countsFor = base.key;
+      applyCounts(data.events);
+      predict = estimates(data.events, data.today);
+    });
+  }
+
+  /// Applicant counts for one event, kept on this phone like the web keeps
+  /// them in the browser.
+  Future<void> editCounts(BuildContext from, Json e) async {
+    final result = await askCounts(from, e);
+    final data = snapshot;
+    if (result == null || !mounted || data == null) return;
+    if (countsFor != data.key) await loadCounts(data);
+    if (!mounted || snapshot != data) return;
+    final id = e['id'].toString();
+    setState(() {
+      e.remove('applicants');
+      e.remove('drawWinners');
+      if (result['clear'] == true) {
+        counts.remove(id);
+      } else {
+        counts[id] = {...result, 'end': e['end'], 'listed': e['winners']};
+        e.addAll(result);
+      }
+      predict = estimates(data.events, data.today);
+    });
+    await widget.store.saveCounts(data.key, counts);
   }
 
   @override
@@ -146,6 +259,12 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     platforms = const [];
     synced = null;
     stale = false;
+    counts = {};
+    countsFor = '';
+    predict = (_) => null;
+    period = 0;
+    sort = '확률순';
+    widget.store.clearLogin();
   }
 
   Future<void> run(Future<void> Function() action) async {
@@ -188,6 +307,12 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     if (!platforms.contains(platform)) platform = '';
     stale = false;
     synced = DateTime.now();
+    if (countsFor == value.key) {
+      applyCounts(value.events);
+    } else {
+      loadCounts(value);
+    }
+    predict = estimates(value.events, value.today);
   }
 
   Future<void> refresh() => run(() async {
@@ -226,6 +351,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       clearPasswords();
       joining = false;
       accept(value);
+      rememberLogin();
       if (info != null && !info.isEmpty) {
         try {
           await cloud.saveProfile(value, info);
@@ -466,9 +592,15 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      backgroundColor: const Color(0xfff5f8f6),
       builder: (context) => StatefulBuilder(
         builder: (context, redraw) => Editor(
           event: item,
+          estimate: predict(item),
+          onCounts: () async {
+            await editCounts(context, item);
+            if (context.mounted) redraw(() {});
+          },
           onAnalysis: () => openAnalysis(
             item,
             sheet: context,
@@ -513,172 +645,217 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     label: const Text('앱 업데이트'),
   );
 
-  Widget signIn() => PopScope(
-    canPop: !joining,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop && joining) switchMode();
-    },
-    child: Center(
-      child: SingleChildScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
+  Widget signIn() => restoring
+      ? Center(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Image.asset('assets/bunny.png', height: joining ? 62 : 94),
-              const SizedBox(height: 8),
-              Text(
-                joining ? '회원가입' : 'Luck Bunny',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: pine,
-                  fontSize: joining ? 27 : 34,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.8,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                joining ? '아이디나 이메일 중 하나로 가입하세요.' : '웹과 앱에서 같은 계정으로 로그인하세요.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: ink),
-              ),
-              const SizedBox(height: 26),
-              TextField(
-                controller: user,
-                enabled: !busy,
-                autocorrect: false,
-                enableSuggestions: false,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  labelText: '아이디 또는 이메일',
-                  prefixIcon: const Icon(Icons.person_outline),
-                  helperText: joining ? '아이디는 영문·숫자로 시작하는 4~32자' : null,
-                  helperMaxLines: 2,
-                ),
-              ),
+              Image.asset('assets/bunny.png', height: 80),
+              const SizedBox(height: 16),
+              const CircularProgressIndicator(),
               const SizedBox(height: 12),
-              TextField(
-                controller: password,
-                enabled: !busy,
-                autocorrect: false,
-                enableSuggestions: false,
-                enableIMEPersonalizedLearning: false,
-                obscureText: !showPassword,
-                textInputAction: joining
-                    ? TextInputAction.next
-                    : TextInputAction.done,
-                onSubmitted: joining ? null : (_) => authenticate(),
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  labelText: '비밀번호',
-                  hintText: joining ? '8자 이상' : null,
-                  suffixIcon: IconButton(
-                    tooltip: showPassword ? '비밀번호 숨기기' : '비밀번호 보기',
-                    onPressed: busy
-                        ? null
-                        : () => setState(() => showPassword = !showPassword),
-                    icon: Icon(
-                      showPassword
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                    ),
-                  ),
-                ),
-              ),
-              if (joining) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: confirm,
-                  enabled: !busy,
-                  obscureText: !showPassword,
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  enableIMEPersonalizedLearning: false,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: '비밀번호 확인',
-                    prefixIcon: Icon(Icons.lock_outline),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                const Text(
-                  '내 정보 (선택)',
-                  style: TextStyle(fontWeight: FontWeight.bold, color: ink),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  '입력하면 내 계정에 저장하고 웹과 앱에서 함께 씁니다. AI나 설문으로 자동 전송하지 않습니다. 나중에 바꾸거나 지울 수 있어요.',
-                ),
-                const SizedBox(height: 12),
-                ProfileFields(
-                  name: signupName,
-                  phone: signupPhone,
-                  enabled: !busy,
-                ),
-              ],
-              if (error.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 14),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      error,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: busy ? null : authenticate,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 52),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                child: Text(
-                  joining ? '가입하기' : '로그인',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 12,
-                children: [
-                  if (!joining)
-                    TextButton(
-                      onPressed: busy ? null : accountSettings,
-                      child: const Text(
-                        '비밀번호 찾기',
-                        style: TextStyle(color: ink),
-                      ),
-                    ),
-                  TextButton(
-                    onPressed: busy ? null : switchMode,
-                    child: Text(
-                      joining ? '로그인으로 돌아가기' : '회원가입',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-              if (!joining) Center(child: updateButton()),
+              const Text('저장된 로그인 확인 중…', style: TextStyle(color: ink)),
             ],
           ),
-        ),
-      ),
-    ),
-  );
+        )
+      : PopScope(
+          canPop: !joining,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && joining) switchMode();
+          },
+          child: Center(
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Image.asset('assets/bunny.png', height: joining ? 62 : 94),
+                    const SizedBox(height: 8),
+                    Text(
+                      joining ? '회원가입' : 'Luck Bunny',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: pine,
+                        fontSize: joining ? 27 : 34,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      joining
+                          ? '아이디나 이메일 중 하나로 가입하세요.'
+                          : '웹과 앱에서 같은 계정으로 로그인하세요.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: ink),
+                    ),
+                    const SizedBox(height: 26),
+                    TextField(
+                      controller: user,
+                      enabled: !busy,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(
+                        labelText: '아이디 또는 이메일',
+                        prefixIcon: const Icon(Icons.person_outline),
+                        helperText: joining ? '아이디는 영문·숫자로 시작하는 4~32자' : null,
+                        helperMaxLines: 2,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: password,
+                      enabled: !busy,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      enableIMEPersonalizedLearning: false,
+                      obscureText: !showPassword,
+                      textInputAction: joining
+                          ? TextInputAction.next
+                          : TextInputAction.done,
+                      onSubmitted: joining ? null : (_) => authenticate(),
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        labelText: '비밀번호',
+                        hintText: joining ? '8자 이상' : null,
+                        suffixIcon: IconButton(
+                          tooltip: showPassword ? '비밀번호 숨기기' : '비밀번호 보기',
+                          onPressed: busy
+                              ? null
+                              : () => setState(
+                                  () => showPassword = !showPassword,
+                                ),
+                          icon: Icon(
+                            showPassword
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (canKeep && !joining)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: CheckboxListTile(
+                          key: const Key('keep-login'),
+                          value: keepLogin,
+                          onChanged: busy
+                              ? null
+                              : (v) => setState(() => keepLogin = v ?? false),
+                          controlAffinity: ListTileControlAffinity.leading,
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: const Text(
+                            '로그인 상태 유지',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: ink,
+                              fontSize: 15,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            '이 폰에만 암호화해 저장해요. 비밀번호는 저장하지 않아요. 공용 폰에서는 끄세요.',
+                          ),
+                        ),
+                      ),
+                    if (joining) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: confirm,
+                        enabled: !busy,
+                        obscureText: !showPassword,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        enableIMEPersonalizedLearning: false,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          labelText: '비밀번호 확인',
+                          prefixIcon: Icon(Icons.lock_outline),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        '내 정보 (선택)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: ink,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        '입력하면 내 계정에 저장하고 웹과 앱에서 함께 씁니다. AI나 설문으로 자동 전송하지 않습니다. 나중에 바꾸거나 지울 수 있어요.',
+                      ),
+                      const SizedBox(height: 12),
+                      ProfileFields(
+                        name: signupName,
+                        phone: signupPhone,
+                        enabled: !busy,
+                      ),
+                    ],
+                    if (error.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 14),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            error,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      onPressed: busy ? null : authenticate,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 52),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      child: Text(
+                        joining ? '가입하기' : '로그인',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 12,
+                      children: [
+                        if (!joining)
+                          TextButton(
+                            onPressed: busy ? null : accountSettings,
+                            child: const Text(
+                              '비밀번호 찾기',
+                              style: TextStyle(color: ink),
+                            ),
+                          ),
+                        TextButton(
+                          onPressed: busy ? null : switchMode,
+                          child: Text(
+                            joining ? '로그인으로 돌아가기' : '회원가입',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (!joining) Center(child: updateButton()),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
   @override
   Widget build(BuildContext context) {
     final data = snapshot;
@@ -686,10 +863,13 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       appBar: data == null
           ? null
           : AppBar(
-              backgroundColor: Colors.transparent,
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              shape: const Border(bottom: BorderSide(color: Color(0xffe3ebe7))),
+              titleSpacing: 16,
               title: Row(
                 children: [
-                  Image.asset('assets/bunny.png', height: 34),
+                  Image.asset('assets/bunny.png', height: 32),
                   const Flexible(
                     child: Text(
                       ' Luck Bunny',
@@ -697,13 +877,36 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontWeight: FontWeight.w900,
-                        color: pine,
+                        color: ink,
+                        fontSize: 19,
                       ),
                     ),
                   ),
                 ],
               ),
               actions: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 128),
+                  child: TextButton(
+                    key: const Key('account'),
+                    style: TextButton.styleFrom(
+                      backgroundColor: mint,
+                      foregroundColor: pine,
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      minimumSize: const Size(0, 36),
+                    ),
+                    onPressed: () => showAccount(data),
+                    child: Text(
+                      data.displayName == '내 계정'
+                          ? '내 계정'
+                          : '${data.displayName}님',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
                 IconButton(
                   onPressed: busy ? null : refresh,
                   tooltip: '새로고침',
@@ -714,11 +917,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   tooltip: '웹앱 열기',
                   icon: const Icon(Icons.open_in_new),
                 ),
-                IconButton(
-                  onPressed: busy ? null : logout,
-                  tooltip: '로그아웃',
-                  icon: const Icon(Icons.logout),
-                ),
+                const SizedBox(width: 4),
               ],
             ),
       body: SafeArea(
@@ -738,24 +937,24 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
           ? null
           : NavigationBar(
               selectedIndex: page,
-              onDestinationSelected: (i) => setState(() {
-                page = i;
-                filter = '전체';
-                platform = '';
-                query.clear();
-              }),
+              onDestinationSelected: openPage,
+              backgroundColor: Colors.white,
+              indicatorColor: mint,
               destinations: const [
                 NavigationDestination(
-                  icon: Icon(Icons.local_activity_outlined),
-                  label: '이벤트',
+                  icon: Icon(Icons.space_dashboard_outlined),
+                  selectedIcon: Icon(Icons.space_dashboard, color: pine),
+                  label: '대시보드',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.bookmark_outline),
-                  label: '저장',
+                  selectedIcon: Icon(Icons.bookmark, color: pine),
+                  label: '내 이벤트',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.emoji_events_outlined),
-                  label: '응모 기록',
+                  icon: Icon(Icons.bar_chart_outlined),
+                  selectedIcon: Icon(Icons.bar_chart, color: pine),
+                  label: '당첨 분석',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.calendar_month_outlined),
@@ -841,6 +1040,15 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                 label: const Text('PC 연결'),
               ),
               updateButton(onDark: true),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  padding: EdgeInsets.zero,
+                ),
+                icon: const Icon(Icons.logout),
+                onPressed: close(logout),
+                label: const Text('로그아웃'),
+              ),
             ],
           ),
           if (pendingProfile != null)
@@ -868,23 +1076,6 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   Widget askHero(Snapshot data) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Row(
-        children: [
-          Image.asset('assets/usagi.png', height: 72, fit: BoxFit.contain),
-          const SizedBox(width: 8),
-          const Expanded(
-            child: Text(
-              '오늘의 행운을 찾아보세요',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-                color: ink,
-              ),
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 8),
       TextField(
         controller: ask,
         maxLength: 300,
@@ -893,33 +1084,13 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
         decoration: InputDecoration(
           counterText: '',
           prefixIcon: const Icon(Icons.auto_awesome, color: pine),
-          hintText: '이번 주 마감하는 커피 쿠폰 이벤트 찾아줘',
+          hintText: 'AI에게 묻기 · 이번 주 마감 커피 쿠폰',
           suffixIcon: IconButton(
             tooltip: '질문하기',
             onPressed: asking ? null : () => askEvents(data),
             icon: const Icon(Icons.arrow_forward),
           ),
         ),
-      ),
-      Wrap(
-        spacing: 6,
-        children: [
-          for (final (label, question) in const [
-            ('오늘 마감', '오늘 마감하는 이벤트'),
-            ('SNS 없이 참여', 'SNS 없이 참여 가능한 이벤트'),
-            ('100명 이상 당첨', '100명 이상 뽑는 이벤트'),
-            ('상품권 이벤트', '상품권 이벤트'),
-          ])
-            ActionChip(
-              label: Text(label),
-              onPressed: asking
-                  ? null
-                  : () {
-                      ask.text = question;
-                      askEvents(data);
-                    },
-            ),
-        ],
       ),
       if (asking) const LinearProgressIndicator(),
       if (asked.isNotEmpty && !asking) answerCard(),
@@ -1002,19 +1173,136 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     });
   }
 
-  Widget accountButton(Snapshot data) => Align(
-    alignment: Alignment.centerLeft,
-    child: TextButton.icon(
-      key: const Key('account'),
-      style: TextButton.styleFrom(foregroundColor: ink),
-      onPressed: () => showAccount(data),
-      icon: const Icon(Icons.account_circle_outlined),
-      label: Text(
-        data.displayName == '내 계정' ? '내 계정 ›' : '${data.displayName}님 ›',
-        style: const TextStyle(fontWeight: FontWeight.bold),
+  void openPage(int i) => setState(() {
+    page = i;
+    filter = '전체';
+    platform = '';
+    query.clear();
+  });
+
+  void pick(String next) =>
+      setState(() => filter = filter == next ? '전체' : next);
+
+  Widget sortButton() => PopupMenuButton<String>(
+    tooltip: '정렬',
+    initialValue: sort,
+    onSelected: (next) => setState(() => sort = next),
+    itemBuilder: (_) => [
+      for (final name in ['확률순', '마감순', '기본순'])
+        PopupMenuItem(value: name, child: Text(name)),
+    ],
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xffdbe5e0)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            sort,
+            style: const TextStyle(fontWeight: FontWeight.w700, color: ink),
+          ),
+          const Icon(Icons.arrow_drop_down, size: 18, color: ink),
+        ],
       ),
     ),
   );
+
+  Widget pageHeader(Snapshot data) {
+    final events = data.events;
+    int count(bool Function(Json) test) => events.where(test).length;
+    return switch (page) {
+      0 => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          WinRateCard(
+            summary: Summary.of(records(events, data.today, 0)),
+            onTap: () => openPage(2),
+          ),
+          const SizedBox(height: 12),
+          StatTiles(
+            tiles: [
+              StatTile(
+                Icons.redeem_outlined,
+                mint,
+                pine,
+                '진행 중',
+                count((e) => e['closed'] != true),
+                selected: filter == '진행 중',
+                onTap: () => pick('진행 중'),
+              ),
+              StatTile(
+                Icons.schedule,
+                const Color(0xfffde8e6),
+                alarm,
+                '오늘 마감',
+                count((e) => e['closed'] != true && e['days'] == 0),
+                selected: filter == '오늘 마감',
+                onTap: () => pick('오늘 마감'),
+              ),
+              StatTile(
+                Icons.check_circle_outline,
+                const Color(0xffe3ebff),
+                const Color(0xff3456b8),
+                '응모 완료',
+                count((e) => e['state'] == 'entered'),
+                selected: filter == 'entered',
+                onTap: () => pick('entered'),
+              ),
+              StatTile(
+                Icons.emoji_events_outlined,
+                const Color(0xfffff1cc),
+                const Color(0xff8a5a00),
+                '당첨',
+                count((e) => e['state'] == 'won'),
+                selected: filter == 'won',
+                onTap: () => pick('won'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          askHero(data),
+        ],
+      ),
+      1 => const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '내 이벤트',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w900,
+              color: ink,
+            ),
+          ),
+          Text('저장하거나 응모한 이벤트예요', style: TextStyle(fontSize: 13, color: muted)),
+        ],
+      ),
+      _ => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AnalysisPanel(
+            events: events,
+            today: data.today,
+            period: period,
+            onPeriod: (next) => setState(() => period = next),
+            types: (rows) => MethodStats(events: rows),
+          ),
+          const Text(
+            '응모 기록',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+              color: ink,
+            ),
+          ),
+        ],
+      ),
+    };
+  }
 
   Widget dashboard(Snapshot data) {
     final events = data.events;
@@ -1023,9 +1311,8 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
         onRefresh: refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            accountButton(data),
             EventCalendar(
               events: events,
               onOpen: (e) {
@@ -1037,10 +1324,14 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       );
     final term = query.text.trim().toLowerCase();
     final items = events.where((e) {
-      if (page == 1 && e['saved'] != true || page == 2 && e['state'] == 'open')
+      if (page == 1 && e['saved'] != true && e['state'] == 'open' ||
+          page == 2 && e['state'] == 'open')
         return false;
       if (platform.isNotEmpty && !channels[e]!.contains(platform)) return false;
       if (filter == '진행 중' && e['closed'] == true) return false;
+      if (filter == '오늘 마감' && (e['closed'] == true || e['days'] != 0))
+        return false;
+      if (filter == '저장' && e['saved'] != true) return false;
       if (states.containsKey(filter) && e['state'] != filter) return false;
       return term.isEmpty ||
           channels[e]!.any((channel) => channel.toLowerCase().contains(term)) ||
@@ -1050,21 +1341,52 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
             'prize',
           ].any((k) => (e[k] ?? '').toString().toLowerCase().contains(term));
     }).toList();
+    final chances = Map<Json, Estimate?>.identity();
+    final order = Map<Json, int>.identity();
+    for (final (i, e) in items.indexed) {
+      chances[e] = predict(e);
+      order[e] = i;
+    }
+    int keep(Json a, Json b) => order[a]!.compareTo(order[b]!);
+    if (sort == '확률순') {
+      items.sort((a, b) {
+        final pa = chances[a]?.probability, pb = chances[b]?.probability;
+        if (pa == pb) return keep(a, b);
+        if (pa == null) return 1;
+        if (pb == null) return -1;
+        return pb.compareTo(pa);
+      });
+    } else if (sort == '마감순') {
+      items.sort((a, b) {
+        String due(Json e) => e['closed'] == true || (e['end'] ?? '') == ''
+            ? '9999'
+            : e['end'].toString();
+        final byDue = due(a).compareTo(due(b));
+        return byDue != 0 ? byDue : keep(a, b);
+      });
+    }
+    final heading = page == 0
+        ? sort == '확률순'
+              ? '당첨 확률 높은 순'
+              : sort == '마감순'
+              ? '마감 임박 순'
+              : '이벤트'
+        : null;
     return RefreshIndicator(
       onRefresh: refresh,
       child: ListView.builder(
+        // Each tab keeps its own scroll position.
+        key: PageStorageKey<int>(page),
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         itemCount: items.length + 1,
         itemBuilder: (context, i) {
           if (i == 0)
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                accountButton(data),
-                if (page == 0) askHero(data),
-                if (page == 2) MethodStats(events: data.events),
-                const SizedBox(height: 16),
+                pageHeader(data),
+                const SizedBox(height: 12),
                 TextField(
                   controller: query,
                   onChanged: (_) => setState(() {}),
@@ -1073,6 +1395,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                     hintText: '이벤트, 주최사, 경품 검색',
                   ),
                 ),
+                const SizedBox(height: 4),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -1107,8 +1430,8 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                         ),
                       for (final k in [
                         '전체',
-                        if (page != 2) '진행 중',
-                        if (page != 2) 'open',
+                        if (page == 0) ...['진행 중', '오늘 마감', 'open'],
+                        if (page == 1) ...['저장', '진행 중'],
                         'entered',
                         'won',
                         'lost',
@@ -1127,13 +1450,40 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    items.isEmpty ? '해당하는 이벤트가 없습니다.' : '${items.length}개 이벤트',
-                    style: const TextStyle(
-                      color: ink,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              if (heading != null)
+                                TextSpan(
+                                  text: '$heading  ',
+                                  style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              TextSpan(
+                                text: items.isEmpty
+                                    ? '해당하는 이벤트가 없습니다.'
+                                    : '${items.length}개 이벤트',
+                                style: TextStyle(
+                                  fontSize: heading == null ? 14 : 13,
+                                  fontWeight: heading == null
+                                      ? FontWeight.bold
+                                      : FontWeight.w500,
+                                  color: heading == null ? ink : muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                          style: const TextStyle(color: ink),
+                        ),
+                      ),
+                      sortButton(),
+                    ],
                   ),
                 ),
               ],
@@ -1144,78 +1494,40 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
           final hasSurvey = saved && formLinks(e).isNotEmpty;
           final hasComments = saved && channels[e]!.contains('댓글형');
           final hasProof = saved && channels[e]!.contains('구독 인증');
-          return Card(
-            color: Colors.white,
-            elevation: 0,
-            margin: const EdgeInsets.only(bottom: 10),
-            child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 8,
+          final off = busy || stale;
+          return EventCard(
+            event: e,
+            estimate: chances[e],
+            onTap: off ? null : () => edit(e),
+            actions: [
+              TextButton.icon(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                onPressed: off ? null : () => openAnalysis(e),
+                icon: const Icon(Icons.auto_awesome, size: 18),
+                label: const Text('AI 분석'),
               ),
-              title: Text(
-                e['title'] ?? '',
-                style: const TextStyle(fontWeight: FontWeight.bold, color: ink),
-              ),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    [e['host'], e['end'], states[e['state']]]
-                        .whereType<String>()
-                        .where((s) => s.isNotEmpty)
-                        .join(' · '),
-                  ),
-                  Wrap(
-                    spacing: 12,
-                    children: [
-                      TextButton.icon(
-                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                        onPressed: busy || stale ? null : () => openAnalysis(e),
-                        icon: const Icon(Icons.auto_awesome, size: 18),
-                        label: const Text('AI 분석'),
-                      ),
-                      if (hasProof)
-                        TextButton.icon(
-                          style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                          onPressed: busy || stale
-                              ? null
-                              : () => ProofPage.show(context, e, browse),
-                          icon: const Icon(Icons.screenshot_outlined, size: 18),
-                          label: const Text('인증 캡처'),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-              trailing: hasSurvey || hasComments
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (hasComments)
-                          IconButton.filledTonal(
-                            tooltip: '댓글 초안 열기',
-                            onPressed: busy || stale
-                                ? null
-                                : () => openComments(e),
-                            icon: const Icon(Icons.chat_bubble_outline_rounded),
-                          ),
-                        if (hasSurvey)
-                          IconButton.filledTonal(
-                            tooltip: '설문 초안 열기',
-                            onPressed: busy || stale
-                                ? null
-                                : () => openSurvey(e),
-                            icon: const Icon(Icons.edit_note_rounded),
-                          ),
-                      ],
-                    )
-                  : Icon(
-                      e['saved'] == true ? Icons.bookmark : Icons.chevron_right,
-                      color: pine,
-                    ),
-              onTap: busy || stale ? null : () => edit(e),
-            ),
+              if (hasProof)
+                TextButton.icon(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  onPressed: off
+                      ? null
+                      : () => ProofPage.show(context, e, browse),
+                  icon: const Icon(Icons.screenshot_outlined, size: 18),
+                  label: const Text('인증 캡처'),
+                ),
+              if (hasComments)
+                IconButton.filledTonal(
+                  tooltip: '댓글 초안 열기',
+                  onPressed: off ? null : () => openComments(e),
+                  icon: const Icon(Icons.chat_bubble_outline_rounded),
+                ),
+              if (hasSurvey)
+                IconButton.filledTonal(
+                  tooltip: '설문 초안 열기',
+                  onPressed: off ? null : () => openSurvey(e),
+                  icon: const Icon(Icons.edit_note_rounded),
+                ),
+            ],
           );
         },
       ),
@@ -1226,7 +1538,8 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
 class Editor extends StatefulWidget {
   final Json event;
   final VoidCallback onAnalysis, onSurvey, onComment;
-  final VoidCallback? onAutoEntry;
+  final VoidCallback? onAutoEntry, onCounts;
+  final Estimate? estimate;
   const Editor({
     super.key,
     required this.event,
@@ -1234,6 +1547,8 @@ class Editor extends StatefulWidget {
     required this.onSurvey,
     required this.onComment,
     this.onAutoEntry,
+    this.onCounts,
+    this.estimate,
   });
   @override
   State<Editor> createState() => _EditorState();
@@ -1256,24 +1571,54 @@ class _EditorState extends State<Editor> {
   Widget build(BuildContext context) {
     final direct = eventDirectLink(e);
     final address = direct ?? eventSourceLink(e);
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        24 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+    final title = (e['title'] ?? '').toString();
+    final prize = (e['prize'] ?? '').toString().trim();
+    final sub = [
+      e['host'],
+      e['source'],
+    ].whereType<String>().where((s) => s.trim().isNotEmpty).join(' · ');
+    final method = (e['method'] ?? '').toString();
+    final platform = (e['platform'] ?? '').toString();
+    final due = dueOf(e);
+    final estimate = widget.estimate;
+    final notice = [
+      for (final k in ['steps', 'details'])
+        if ((e[k] ?? '').toString().trim().isNotEmpty) e[k].toString().trim(),
+    ];
+    void save() {
+      final changes = <String, dynamic>{
+        if (state != original['state']) 'state': state,
+        if (memo.text != (original['memo'] ?? '')) 'memo': memo.text,
+        if (saved != (original['saved'] == true)) 'saved': saved,
+      };
+      Navigator.pop(context, changes.isEmpty ? null : changes);
+    }
+
+    const box = BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.all(Radius.circular(20)),
+    );
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+            child: Row(
               children: [
-                Expanded(
+                IconButton(
+                  tooltip: '뒤로',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.arrow_back),
+                ),
+                const Expanded(
                   child: Text(
-                    e['title'],
-                    style: Theme.of(context).textTheme.titleLarge,
+                    '이벤트 상세',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: ink,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -1286,95 +1631,247 @@ class _EditorState extends State<Editor> {
                 ),
               ],
             ),
-            FilledButton.icon(
-              onPressed: widget.onAnalysis,
-              icon: const Icon(Icons.auto_awesome),
-              label: const Text('AI 에이전트 분석'),
-            ),
-            if (widget.onAutoEntry != null &&
-                e['closed'] != true &&
-                original['state'] == 'open')
-              FilledButton.tonalIcon(
-                onPressed: widget.onAutoEntry,
-                icon: const Icon(Icons.assignment_turned_in_outlined),
-                label: const Text('자동 응모 · 구글폼/네이버폼'),
-              ),
-            if (e['saved'] == true) ...[
-              FilledButton.tonalIcon(
-                onPressed: widget.onSurvey,
-                icon: const Icon(Icons.edit_note),
-                label: const Text('설문 답변 · AI 초안'),
-              ),
-              OutlinedButton.icon(
-                onPressed: widget.onComment,
-                icon: const Icon(Icons.chat_bubble_outline_rounded),
-                label: const Text('댓글 응모 · AI 초안'),
-              ),
-              if (isProofEvent(e))
-                FilledButton.icon(
-                  onPressed: () => ProofPage.show(context, e, browse),
-                  icon: const Icon(Icons.screenshot_outlined),
-                  label: const Text('구독 인증 캡처'),
-                )
-              else
-                OutlinedButton.icon(
-                  onPressed: () => ProofPage.show(context, e, browse),
-                  icon: const Icon(Icons.screenshot_outlined),
-                  label: const Text('구독 인증 캡처'),
-                ),
-            ] else
-              const Text(
-                '저장한 이벤트에서 AI 초안과 인증 캡처를 사용할 수 있어요.',
-                style: TextStyle(color: Colors.black54),
-              ),
-            for (final k in ['host', 'prize', 'steps', 'details'])
-              if ((e[k] ?? '').toString().isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: SelectableText(e[k].toString()),
-                ),
-            if (address != null)
-              OutlinedButton.icon(
-                onPressed: () => browse(context, address),
-                label: Text(
-                  '${direct == null ? '출처 원문' : '최종 응모 링크'} · ${Uri.parse(address).host}',
-                ),
-                icon: const Icon(Icons.open_in_new),
-              ),
-            Wrap(
-              spacing: 6,
-              children: [
-                for (final k in states.keys)
-                  ChoiceChip(
-                    label: Text(states[k]!),
-                    selected: state == k,
-                    onSelected: (_) => setState(() => state = k),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 10,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: box,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: const Color(0xfffff1dc),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Icon(
+                                Icons.card_giftcard_outlined,
+                                color: Color(0xffb26a00),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SelectableText(
+                                    prize.isEmpty ? title : prize,
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w900,
+                                      color: ink,
+                                      height: 1.3,
+                                    ),
+                                  ),
+                                  if (prize.isNotEmpty && title.isNotEmpty)
+                                    SelectableText(
+                                      title,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: muted,
+                                      ),
+                                    ),
+                                  if (sub.isNotEmpty)
+                                    Text(
+                                      sub,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: muted,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            if (method.isNotEmpty) Tag(method),
+                            if (platform.isNotEmpty && platform != method)
+                              Tag(platform),
+                            if (due != null)
+                              Tag(
+                                due.$1,
+                                color: due.$2 ? alarm : muted,
+                                background: due.$2
+                                    ? const Color(0xfffde8e6)
+                                    : const Color(0xffeef3f0),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-              ],
+                  if (estimate != null)
+                    EstimateCard(
+                      event: e,
+                      estimate: estimate,
+                      onCounts: widget.onCounts,
+                    ),
+                  InfoGrid(event: e),
+                  FilledButton.icon(
+                    onPressed: widget.onAnalysis,
+                    icon: const Icon(Icons.auto_awesome),
+                    label: const Text('AI 에이전트 분석'),
+                  ),
+                  if (widget.onAutoEntry != null &&
+                      e['closed'] != true &&
+                      original['state'] == 'open')
+                    FilledButton.tonalIcon(
+                      onPressed: widget.onAutoEntry,
+                      icon: const Icon(Icons.assignment_turned_in_outlined),
+                      label: const Text('자동 응모 · 구글폼/네이버폼'),
+                    ),
+                  if (e['saved'] == true) ...[
+                    FilledButton.tonalIcon(
+                      onPressed: widget.onSurvey,
+                      icon: const Icon(Icons.edit_note),
+                      label: const Text('설문 답변 · AI 초안'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: widget.onComment,
+                      icon: const Icon(Icons.chat_bubble_outline_rounded),
+                      label: const Text('댓글 응모 · AI 초안'),
+                    ),
+                    if (isProofEvent(e))
+                      FilledButton.icon(
+                        onPressed: () => ProofPage.show(context, e, browse),
+                        icon: const Icon(Icons.screenshot_outlined),
+                        label: const Text('구독 인증 캡처'),
+                      )
+                    else
+                      OutlinedButton.icon(
+                        onPressed: () => ProofPage.show(context, e, browse),
+                        icon: const Icon(Icons.screenshot_outlined),
+                        label: const Text('구독 인증 캡처'),
+                      ),
+                  ] else
+                    const Text(
+                      '저장한 이벤트에서 AI 초안과 인증 캡처를 사용할 수 있어요.',
+                      style: TextStyle(color: Colors.black54),
+                    ),
+                  if (notice.isNotEmpty || (e['host'] ?? '') != '')
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: box,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 8,
+                        children: [
+                          const Text(
+                            '공지 내용',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: ink,
+                            ),
+                          ),
+                          for (final k in ['host', 'prize', 'steps', 'details'])
+                            if ((e[k] ?? '').toString().isNotEmpty)
+                              SelectableText(e[k].toString()),
+                        ],
+                      ),
+                    ),
+                  if (address != null)
+                    OutlinedButton.icon(
+                      onPressed: () => browse(context, address),
+                      label: Text(
+                        '${direct == null ? '출처 원문' : '최종 응모 링크'} · ${Uri.parse(address).host}',
+                      ),
+                      icon: const Icon(Icons.open_in_new),
+                    ),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      '내 응모 기록',
+                      style: TextStyle(fontWeight: FontWeight.w800, color: ink),
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final k in states.keys)
+                        ChoiceChip(
+                          label: Text(states[k]!),
+                          selected: state == k,
+                          selectedColor: mint,
+                          onSelected: (_) => setState(() => state = k),
+                        ),
+                    ],
+                  ),
+                  TextField(
+                    controller: memo,
+                    maxLength: 2000,
+                    maxLines: 3,
+                    decoration: const InputDecoration(labelText: '개인 메모'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('닫기'),
+                  ),
+                ],
+              ),
             ),
-            TextField(
-              controller: memo,
-              maxLength: 2000,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: '개인 메모'),
+          ),
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: Color(0xffe3ebe7))),
+              ),
+              child: Row(
+                children: [
+                  if (address != null) ...[
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 50),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: () => browse(context, address),
+                        icon: const Icon(Icons.north_east, size: 18),
+                        label: Text(direct == null ? '원문 보기' : '응모하기'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 50),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: save,
+                      child: const Text(
+                        '웹앱에 기록 저장',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            FilledButton(
-              onPressed: () {
-                final changes = <String, dynamic>{
-                  if (state != original['state']) 'state': state,
-                  if (memo.text != (original['memo'] ?? '')) 'memo': memo.text,
-                  if (saved != (original['saved'] == true)) 'saved': saved,
-                };
-                Navigator.pop(context, changes.isEmpty ? null : changes);
-              },
-              child: const Text('웹앱에 기록 저장'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('닫기'),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1470,11 +1967,17 @@ class MethodStats extends StatelessWidget {
                 width: 260,
                 height: 230,
                 child: CustomPaint(
-                  painter: RadarPainter({
-                    for (final type in radarTypes)
-                      type:
-                          list.where((r) => r.$1 == type).firstOrNull?.$2 ?? 0,
-                  }),
+                  painter: RadarPainter(
+                    {
+                      for (final type in radarTypes)
+                        type:
+                            list.where((r) => r.$1 == type).firstOrNull?.$2 ??
+                            0,
+                    },
+                    labelStyle: DefaultTextStyle.of(
+                      context,
+                    ).style.copyWith(fontSize: 12, color: ink),
+                  ),
                 ),
               ),
             ),
@@ -1520,7 +2023,11 @@ const radarTypes = ['설문', '퀴즈', '댓글', '팔로우', '인증', '간편
 /// A hexagon radar of how many entries each type has, scaled to the largest.
 class RadarPainter extends CustomPainter {
   final Map<String, int> counts;
-  RadarPainter(this.counts);
+  final TextStyle labelStyle;
+  RadarPainter(
+    this.counts, {
+    this.labelStyle = const TextStyle(fontSize: 12, color: ink),
+  });
 
   static Offset corner(Offset c, double r, int i, int n) {
     final a = -pi / 2 + 2 * pi * i / n;
@@ -1565,7 +2072,7 @@ class RadarPainter extends CustomPainter {
       final label = TextPainter(
         text: TextSpan(
           text: '${radarTypes[i]} ${counts[radarTypes[i]]}',
-          style: const TextStyle(fontSize: 12, color: ink),
+          style: labelStyle,
         ),
         textDirection: TextDirection.ltr,
       )..layout();

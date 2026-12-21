@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'reveal.dart';
 import 'package:luck_bunny/cloud.dart';
 import 'package:luck_bunny/event_analysis.dart';
 import 'package:luck_bunny/event_analysis_page.dart';
@@ -31,6 +32,7 @@ const _response = {
 };
 
 Future<void> _tap(WidgetTester t, Finder target) async {
+  await reveal(t, target);
   await t.ensureVisible(target);
   await t.pumpAndSettle();
   await t.tap(target);
