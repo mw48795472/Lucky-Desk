@@ -4,6 +4,11 @@ import 'dart:io';
 
 typedef Json = Map<String, dynamic>;
 const origin = 'https://lucky-desk.vercel.app';
+
+/// Public pages that work without the app or an account.
+const policySite = 'https://mw48795472.github.io/Lucky-Desk';
+const privacyUrl = '$policySite/privacy.html';
+const deletionUrl = '$policySite/delete-account.html';
 const states = {'open': '미응모', 'entered': '응모 완료', 'won': '당첨', 'lost': '미당첨'};
 
 class CloudError implements Exception {
@@ -27,6 +32,9 @@ class Snapshot {
 
   /// The server marks only the owner's account as an admin.
   final bool admin;
+
+  /// The owner's account holds the collector, so it cannot delete itself.
+  final bool owner;
   bool get hasPcAgent => pcAgent != null;
   final Object version;
   final List<Json> events;
@@ -39,6 +47,7 @@ class Snapshot {
           ? Json.from(data['agent'] as Map)
           : null,
       admin = data['admin'] == true,
+      owner = data['member'] == false,
       pcLinks = data['pcLinks'] is Map
           ? Json.from(data['pcLinks'] as Map)
           : null,
@@ -260,6 +269,16 @@ class Cloud {
     'email': _address(email),
     if (otp != null) 'otp': _otp(otp),
   }, account);
+
+  /// Deletes the signed-in member and everything saved for it.
+  Future<void> deleteAccount(Snapshot account, String current) async {
+    if (current.isEmpty) throw const CloudError('현재 비밀번호를 입력하세요.');
+    final result = await send('delete-account', {
+      'current': current,
+      'confirm': account.account,
+    }, account.key);
+    if (result['ok'] != true) throw const CloudError('계정을 삭제하지 못했습니다.');
+  }
 
   Future<void> removeMail(Snapshot account, String current) =>
       _mail('mail-remove', {'current': current}, account);
