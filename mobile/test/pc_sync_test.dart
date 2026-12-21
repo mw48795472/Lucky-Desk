@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'reveal.dart';
 import 'package:luck_bunny/cloud.dart';
 import 'package:luck_bunny/entry_links.dart';
 import 'package:luck_bunny/main.dart';
@@ -59,7 +60,12 @@ Future<void> openAccountFor(WidgetTester t, Finder target) async {
 
 Future<void> tap(WidgetTester t, String label) async {
   final target = find.text(label);
-  await openAccountFor(t, target);
+  // Event cards sit below the dashboard header; account items are in a sheet.
+  if (label == 'PC 연결') {
+    await openAccountFor(t, target);
+  } else {
+    await reveal(t, target);
+  }
   await t.ensureVisible(target);
   await t.pumpAndSettle();
   await t.tap(target);
@@ -218,6 +224,9 @@ void main() {
       });
       await tap(t, '봄 행사');
       await t.enterText(find.byType(TextField).last, '편집 중');
+      // Close the keyboard, as a person would before scrolling up.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
       await tap(t, 'AI 에이전트 분석');
       await t.enterText(find.byType(TextField).last, '변경한 공지');
       await tap(t, '내 PC · 응모 링크 찾기');

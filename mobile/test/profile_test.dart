@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'reveal.dart';
 import 'package:luck_bunny/cloud.dart';
 import 'package:luck_bunny/main.dart';
 import 'package:luck_bunny/profile.dart';
@@ -88,6 +89,7 @@ void main() {
 
       Future<void> tap(String label) async {
         final target = find.text(label);
+        await reveal(t, target);
         await t.ensureVisible(target);
         await t.pumpAndSettle();
         await t.tap(target);

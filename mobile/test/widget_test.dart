@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'reveal.dart';
 import 'package:luck_bunny/cloud.dart';
 import 'package:luck_bunny/main.dart';
 
@@ -56,13 +57,17 @@ void main() {
       await t.enterText(find.byType(TextField).last, 'test');
       await t.tap(find.text('로그인'));
       await t.pumpAndSettle();
+      await reveal(t, find.text('봄 설문'));
       await t.tap(find.text('봄 설문'));
       await t.pumpAndSettle();
       expect(find.text('설문 답변 · AI 초안'), findsNothing);
       expect(find.text('구독 인증 캡처'), findsNothing);
       expect(find.text('저장한 이벤트에서 AI 초안과 인증 캡처를 사용할 수 있어요.'), findsOneWidget);
       await t.tap(find.byTooltip('저장 표시'));
+      await t.ensureVisible(find.text('응모 완료').last);
+      await t.pumpAndSettle();
       await t.tap(find.text('응모 완료').last);
+      await t.ensureVisible(find.byType(TextField).last);
       await t.enterText(find.byType(TextField).last, '확인');
       await t.ensureVisible(find.text('웹앱에 기록 저장'));
       await t.tap(find.text('웹앱에 기록 저장'));
@@ -74,7 +79,7 @@ void main() {
       );
       await t.tap(find.byKey(const Key('account')));
       await t.pumpAndSettle();
-      expect(find.text('bunny님 ›'), findsOneWidget);
+      expect(find.text('bunny님'), findsOneWidget);
       expect(find.textContaining(conflict ? '응모 0건' : '응모 1건'), findsOneWidget);
     });
   }

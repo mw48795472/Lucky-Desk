@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'reveal.dart';
 import 'package:luck_bunny/cloud.dart';
 import 'package:luck_bunny/main.dart';
 import 'package:luck_bunny/survey.dart';
@@ -30,6 +31,7 @@ Finder input(String label) => find.byWidgetPredicate(
   (w) => w is TextField && w.decoration?.labelText == label,
 );
 Future<void> tap(WidgetTester t, String text) async {
+  await reveal(t, find.text(text));
   final f = find.text(text).last;
   await t.ensureVisible(f);
   await t.pumpAndSettle();
