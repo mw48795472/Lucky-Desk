@@ -1,4 +1,5 @@
 import 'auto_entry_page.dart';
+import 'calendar.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -756,6 +757,10 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   icon: Icon(Icons.emoji_events_outlined),
                   label: '응모 기록',
                 ),
+                NavigationDestination(
+                  icon: Icon(Icons.calendar_month_outlined),
+                  label: '캘린더',
+                ),
               ],
             ),
     );
@@ -997,8 +1002,39 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     });
   }
 
+  Widget accountButton(Snapshot data) => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton.icon(
+      key: const Key('account'),
+      style: TextButton.styleFrom(foregroundColor: ink),
+      onPressed: () => showAccount(data),
+      icon: const Icon(Icons.account_circle_outlined),
+      label: Text(
+        data.displayName == '내 계정' ? '내 계정 ›' : '${data.displayName}님 ›',
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+    ),
+  );
+
   Widget dashboard(Snapshot data) {
     final events = data.events;
+    if (page == 3)
+      return RefreshIndicator(
+        onRefresh: refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: [
+            accountButton(data),
+            EventCalendar(
+              events: events,
+              onOpen: (e) {
+                if (!busy && !stale) edit(e);
+              },
+            ),
+          ],
+        ),
+      );
     final term = query.text.trim().toLowerCase();
     final items = events.where((e) {
       if (page == 1 && e['saved'] != true || page == 2 && e['state'] == 'open')
@@ -1025,21 +1061,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    key: const Key('account'),
-                    style: TextButton.styleFrom(foregroundColor: ink),
-                    onPressed: () => showAccount(data),
-                    icon: const Icon(Icons.account_circle_outlined),
-                    label: Text(
-                      data.displayName == '내 계정'
-                          ? '내 계정 ›'
-                          : '${data.displayName}님 ›',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ),
+                accountButton(data),
                 if (page == 0) askHero(data),
                 if (page == 2) MethodStats(events: data.events),
                 const SizedBox(height: 16),
