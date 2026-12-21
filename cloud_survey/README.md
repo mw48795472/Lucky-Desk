@@ -37,6 +37,28 @@
 
 연락처는 같은 계정으로 웹과 앱에서 내 정보를 열 때마다 불러온다. 로그인이나 복구 수단으로 사용하지 않는다. 외부 설문, 자동 입력, AI 초안, 이벤트 데이터에는 프로필을 전달하지 않는다. 가입 후 연락처 저장이 실패하면 다시 가입하지 않고 내 정보에서 등록한다.
 
+## 관리자
+
+소유자 계정만 관리자다. Android는 `data` 응답에 `"admin": true`가 있을 때만 계정 메뉴에 **관리자**를 보여준다. 서버는 `POST /api/cloud?op=admin` 요청마다 소유자인지 다시 확인하고, 아니면 403을 돌려준다. 모든 동작은 최신 `overview`를 돌려준다.
+
+- `{"action":"overview"}`
+- `{"action":"suspend","account":"april"}`, `{"action":"resume","account":"april"}`: 정지한 계정은 로그인과 이후 요청을 거절한다. 기록은 남긴다.
+- `{"action":"delete","account":"april","confirm":"april"}`: `confirm`이 아이디와 같을 때만 일반 회원 삭제와 같은 방식으로 지운다.
+- 소유자 계정은 정지하거나 삭제할 수 없다.
+
+```json
+{
+  "members": [{"account": "april", "owner": false, "joined": "2026-12-01T00:00:00Z",
+               "lastSeen": "2026-12-21T07:00:00Z", "events": 12, "entered": 5, "won": 1, "suspended": false}],
+  "collector": {"lastRun": "…", "lastSuccess": "…", "added24h": 14, "events": 563,
+                "sources": [{"source": "프리티켓", "state": "ok|error|skipped", "added": 9, "checked": "…", "reason": ""}],
+                "failures": [{"reason": "blocked", "label": "접속 차단", "count": 6}],
+                "ai": {"provider": "Workers AI", "requests24h": 21, "limit": 300, "errors24h": 0}}
+}
+```
+
+회원의 이름, 전화번호, 이메일 원문, 댓글, 설문 답변과 비밀번호 정보는 응답에 넣지 않는다. 이메일 계정은 기존처럼 `em…` 식별자로만 보낸다.
+
 ## 서버 및 데이터베이스
 
 - 계정 및 설문 서비스 설치 후 `survey-release/comment_workspace.sql`을 한 번 적용한다. `POST /api/cloud?op=comment`는 `load`, `save`, `analyze`, `draft`, `prefs`, `savePrefs`를 지원한다. 댓글과 설정 저장에는 마지막으로 읽은 수정 번호가 필요하다. AI 초안은 기존 설문 서비스의 회원별 사용량 한도를 공유한다. 자동 게시 기능은 없다.

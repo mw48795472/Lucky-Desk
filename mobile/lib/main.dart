@@ -10,6 +10,7 @@ import 'event_analysis_page.dart';
 import 'entry_links.dart';
 import 'pc_monitor.dart';
 import 'pc_status_page.dart';
+import 'admin_page.dart';
 import 'survey.dart';
 import 'survey_page.dart';
 import 'profile.dart';
@@ -486,6 +487,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       onSnapshot: update,
       analysis: analysisPage,
     ),
+  );
+
+  Future<void> openAdmin() => _openEventPage(
+    null,
+    (base, _) => AdminPage(account: base, cloud: cloud),
   );
 
   Future<void> openSurvey(Json event, {BuildContext? sheet}) => _openEventPage(
@@ -1175,6 +1181,17 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                 onPressed: stale ? null : close(openPcStatus),
                 label: const Text('PC 연결'),
               ),
+              if (data.admin)
+                TextButton.icon(
+                  key: const Key('admin'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    padding: EdgeInsets.zero,
+                  ),
+                  icon: const Icon(Icons.admin_panel_settings_outlined),
+                  onPressed: stale ? null : close(openAdmin),
+                  label: const Text('관리자'),
+                ),
               updateButton(onDark: true),
               TextButton.icon(
                 style: TextButton.styleFrom(

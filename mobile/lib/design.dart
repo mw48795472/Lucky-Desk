@@ -191,6 +191,7 @@ class StatTile {
   final int value;
   final bool selected;
   final VoidCallback? onTap;
+  final String unit;
   const StatTile(
     this.icon,
     this.tint,
@@ -199,6 +200,7 @@ class StatTile {
     this.value, {
     this.selected = false,
     this.onTap,
+    this.unit = '건',
   });
 }
 
@@ -220,7 +222,7 @@ class StatTiles extends StatelessWidget {
             child: Semantics(
               selected: t.selected,
               button: true,
-              label: '${t.label} ${t.value}건',
+              label: '${t.label} ${t.value}${t.unit}',
               excludeSemantics: true,
               child: Material(
                 color: t.selected ? mint : Colors.transparent,
