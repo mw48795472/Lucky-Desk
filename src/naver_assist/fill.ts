@@ -8,6 +8,8 @@ interface NaverRow {
 interface NaverPayload {
   url: string;
   rows: NaverRow[];
+  // Android only: the user reviewed their own name, phone and similar fields.
+  personal?: true;
 }
 
 function sensitive(value: string) {
@@ -17,16 +19,18 @@ function sensitive(value: string) {
 
 // Shared by the extension worker, the isolated page and the Android WebView.
 // Importing this file in a worker must not access browser DOM objects.
-function validNaverPayload(value: unknown): value is NaverPayload {
+// The extension never accepts a personal payload. Only the Android app opts in.
+function validNaverPayload(value: unknown, allowPersonal = false): value is NaverPayload {
   function shape(obj: unknown, keys: string): obj is Record<string, unknown> {
     return !!obj && typeof obj === 'object' && !Array.isArray(obj) && Object.keys(obj).sort().join(',') === keys;
   }
   function validText(text: unknown, limit: number): text is string {
     return typeof text === 'string' && text.length <= limit * 2 && !!text.trim() &&
       Array.from(text).length <= limit && !/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uD800-\uDFFF]/u.test(text) &&
-      !sensitive(text);
+      (personal || !sensitive(text));
   }
-  if (!shape(value, 'rows,url') || typeof value.url !== 'string' ||
+  const personal = allowPersonal && shape(value, 'personal,rows,url') && value.personal === true;
+  if (!(personal || shape(value, 'rows,url')) || typeof value.url !== 'string' ||
       !/^https:\/\/form\.naver\.com\/response\/[A-Za-z0-9_-]{5,100}$/.test(value.url) ||
       !Array.isArray(value.rows) || !value.rows.length || value.rows.length > 12) return false;
 
@@ -48,10 +52,11 @@ function validNaverPayload(value: unknown): value is NaverPayload {
 
 // The extension's isolated world and the Android WebView both call this once.
 // Keep answers in memory only. There is no submit, navigation or network path.
-function installLuckBunnyNaver(payload: unknown) {
+function installLuckBunnyNaver(payload: unknown, allowPersonal?: boolean) {
   'use strict';
 
-  if (!validNaverPayload(payload)) return false;
+  if (!validNaverPayload(payload, allowPersonal === true)) return false;
+  const personal = payload.personal === true;
   const origin = 'https://form.naver.com';
   const {url} = payload;
   const validLocation = () => window.top === window && location.origin === origin &&
@@ -161,7 +166,7 @@ function installLuckBunnyNaver(payload: unknown) {
         continue;
       }
       const description = group.querySelector(inner + '.nsv_survey_reply_question_description');
-      if (row.page !== currentPage() || titleOf(group) !== title || sensitive(description?.textContent || '') ||
+      if (row.page !== currentPage() || titleOf(group) !== title || (!personal && sensitive(description?.textContent || '')) ||
           field.matches(':disabled,[readonly]') || !visible(field) ||
           (field.maxLength >= 0 && row.answer.length > field.maxLength)) continue;
 
