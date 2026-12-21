@@ -24,6 +24,9 @@ class Snapshot {
   final String account;
   final Json? pcAgent;
   final Json? pcLinks;
+
+  /// The server marks only the owner's account as an admin.
+  final bool admin;
   bool get hasPcAgent => pcAgent != null;
   final Object version;
   final List<Json> events;
@@ -35,6 +38,7 @@ class Snapshot {
       pcAgent = data['member'] == false && data['agent'] is Map
           ? Json.from(data['agent'] as Map)
           : null,
+      admin = data['admin'] == true,
       pcLinks = data['pcLinks'] is Map
           ? Json.from(data['pcLinks'] as Map)
           : null,
@@ -350,6 +354,10 @@ class Cloud {
     String action, [
     Json fields = const {},
   ]) => send('survey', {...fields, 'id': id, 'action': action}, base.key);
+
+  /// Owner-only member and collector management. The server checks the role.
+  Future<Json> admin(Snapshot base, String action, [Json fields = const {}]) =>
+      send('admin', {...fields, 'action': action}, base.key);
 
   Future<void> mark(Snapshot base, String id, Json fields) async {
     await send('mark', {
