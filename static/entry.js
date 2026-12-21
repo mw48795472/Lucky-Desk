@@ -21,7 +21,7 @@ const AutoEntry = (() => {
     function panel(e) {
         if (e.closed || e.state !== 'open')
             return '';
-        return `<details class="autoEntry"><summary>${icon('sparkles', 18)} 자동 응모 (구글폼)</summary><div class="ae-body"><p>폼을 읽는 중…</p></div></details>`;
+        return `<details class="autoEntry"><summary>${icon('sparkles', 18)} 자동 응모 (구글폼·네이버폼)</summary><div class="ae-body"><p>폼을 읽는 중…</p></div></details>`;
     }
     function bind(e) {
         const root = modal.querySelector('.autoEntry');
@@ -56,12 +56,18 @@ const AutoEntry = (() => {
             return;
         }
         const consent = plan.questions.some(q => q.kind === 'consent');
-        body.innerHTML = `<p>제출할 곳 · <a href="${esc(plan.url)}" target="_blank" rel="noopener noreferrer">${esc(plan.form)} (docs.google.com) ↗</a></p>
+        // The naver_assist extension marks the page when it is installed.
+        const helper = document.documentElement.dataset.luckBunnyNaver === '1';
+        const action = plan.naver ? (helper ? '<button type="button" class="primary ae-naver-fill" data-ae="naver">네이버폼에 채우기 · 제출 전 확인</button>' :
+            '<p class="ae-hold">네이버폼은 Chrome·Edge에 <b>naver_assist</b> 폴더를 확장 프로그램으로 설치하면 채울 수 있어요(README 참고). 설치 후 새로고침하세요.</p>') :
+            '<button type="button" class="primary" data-ae="open">채워서 열기 · 제출 전 확인</button>';
+        body.innerHTML = `<p>제출할 곳 · <a href="${esc(plan.url)}" target="_blank" rel="noopener noreferrer">${esc(plan.form)} (${esc(new URL(plan.url).hostname)}) ↗</a></p>
+      ${plan.naver ? '<p class="ae-auto">빈 글자 칸만 채워요. 선택 문항·동의·제출은 열린 네이버폼에서 직접 해 주세요.</p>' : ''}
       <form class="ae-form">${plan.questions.map(field).join('')}
       ${consent ? `<label class="ae-check"><input type="checkbox" name="ae-consent"><span>이 폼의 개인정보 수집·이용 안내를 읽었고 동의합니다.</span></label>` : ''}
       ${plan.emailField ? '<p class="ae-auto">이메일 수집 폼 · 내 정보의 이메일을 사용합니다.</p>' : ''}
       ${plan.captcha ? '<p class="ae-hold">사람 확인(CAPTCHA)이 있어 직접 제출만 가능해요.</p>' : ''}
-      <div class="ae-actions"><button type="button" class="primary" data-ae="open">채워서 열기 · 제출 전 확인</button>
+      <div class="ae-actions">${action}
       ${plan.autoSubmit && !plan.captcha ? '<button type="button" class="outline" data-ae="submit">바로 제출</button>' : ''}</div>
       <p class="ae-status" role="status"></p></form>
       <small>로그인·사람 확인·여러 폼 선택이 필요하면 자동으로 하지 않아요. 결과는 설정 → 자동 응모 기록에 남습니다.</small>`;
@@ -87,6 +93,45 @@ const AutoEntry = (() => {
             const kind = btn.dataset.ae;
             if (kind === 'done') {
                 await call({ action: 'done', id: e.id, url: plan.url }).then(() => { status.textContent = '응모 완료로 기록했어요.'; btn.remove(); void load(); }, err => status.textContent = errorMessage(err));
+                return;
+            }
+            if (kind === 'naver') {
+                // The extension accepts the hand-off only while this click is still being
+                // dispatched, so build it synchronously from the plan and the inputs.
+                const given = answers(), seen = new Set();
+                const rows = plan.questions.flatMap(q => {
+                    const value = String(given[q.id] || '').trim();
+                    if (q.kind !== 'text' || !value || !q.title || seen.has(q.title) || value.length > 1000 ||
+                        (q.type === 'SHORT_TEXT' && /[\r\n]/.test(value)))
+                        return [];
+                    seen.add(q.title);
+                    return [{ question: q.title, answer: value, page: q.page, type: q.type, qid: q.id }];
+                }).slice(0, 12);
+                if (!rows.length) {
+                    status.textContent = '채울 답변이 없어요. 폼에서 직접 입력해 주세요.';
+                    return;
+                }
+                btn.disabled = true;
+                status.textContent = '네이버폼을 열고 있어요…';
+                const result = new Promise(resolve => {
+                    const timer = setTimeout(() => resolve(false), 30000);
+                    document.addEventListener('luck-bunny-naver-result', ev => { clearTimeout(timer); resolve('detail' in ev && ev.detail === 'opened'); }, { once: true });
+                });
+                document.dispatchEvent(new CustomEvent('luck-bunny-naver-fill', { detail: JSON.stringify({ url: plan.url, rows, personal: true }) }));
+                try {
+                    const opened = await result;
+                    // Record the outcome on this PC. The server checks the same rows again.
+                    if (opened)
+                        await call({ action: 'naver', id: e.id, answers: given }).catch(() => null);
+                    status.innerHTML = opened ? '열린 네이버폼에서 채운 내용을 확인하고 직접 제출하세요. <button type="button" class="outline" data-ae="done">제출했어요</button>' :
+                        '네이버폼을 열지 못했어요. 확장 프로그램 설치를 확인하거나 원본을 열어 직접 입력하세요.';
+                }
+                catch (err) {
+                    status.textContent = errorMessage(err);
+                }
+                finally {
+                    btn.disabled = false;
+                }
                 return;
             }
             if (kind === 'submit' && !confirm(`‘${plan.form}’ 폼에 지금 바로 제출할까요?`))

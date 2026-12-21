@@ -11,7 +11,8 @@ declare var luckBunnyInputOnce: ((payload: NaverPayload) => void) | undefined;
   globalThis.luckBunnyInputOnce = payload => {
     delete globalThis.luckBunnyInputOnce;
     if (window === top && location.href === expected && payload.url === expected) {
-      installLuckBunnyNaver(payload);
+      // The worker accepted a personal payload only from the local dashboard.
+      installLuckBunnyNaver(payload, payload.personal === true);
     }
   };
   return expected;

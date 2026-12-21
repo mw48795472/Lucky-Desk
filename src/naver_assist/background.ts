@@ -6,6 +6,8 @@ declare function importScripts(...urls: string[]): void;
 importScripts('fill.js');
 
 const SITE = 'https://lucky-desk.vercel.app';
+// Only the dashboard served on this PC may hand over the user's own name or phone.
+const LOCAL = ['http://127.0.0.1:8765', 'http://localhost:8765'];
 const pending = new Map<number, {payload: NaverPayload; timer: number}>();
 
 function tabIdValid(id?: number): id is number {
@@ -13,16 +15,17 @@ function tabIdValid(id?: number): id is number {
 }
 
 function validSender(sender: chrome.runtime.MessageSender) {
-  return sender.id === chrome.runtime.id && sender.origin === SITE &&
-    sender.url?.startsWith(SITE + '/') && sender.frameId === 0 &&
+  const origin = sender.origin ?? '';
+  return sender.id === chrome.runtime.id && (origin === SITE || LOCAL.includes(origin)) &&
+    sender.url?.startsWith(origin + '/') && sender.frameId === 0 &&
     sender.documentLifecycle === 'active' && tabIdValid(sender.tab?.id);
 }
 
-function parsePayload(message: unknown) {
+function parsePayload(message: unknown, local: boolean) {
   if (typeof message !== 'string' || message.length > 131072) return;
   try {
     const payload: unknown = JSON.parse(message);
-    return validNaverPayload(payload) ? payload : undefined;
+    return validNaverPayload(payload, local) ? payload : undefined;
   } catch {
     return;
   }
@@ -69,7 +72,7 @@ chrome.tabs.onRemoved.addListener(discard);
 chrome.tabs.onReplaced.addListener((_, oldTabId) => discard(oldTabId));
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, reply) => {
-  const payload = validSender(sender) && parsePayload(message);
+  const payload = validSender(sender) && parsePayload(message, LOCAL.includes(sender.origin ?? ''));
   if (!payload) {
     reply('failed');
     return false;

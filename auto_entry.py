@@ -1,7 +1,9 @@
 """Entry assistant for events the user picks one by one.
 
-Only public Google Forms are filled. The default opens a prefilled form so the
-user checks it and presses submit. Direct submission is an opt-in setting.
+Public Google Forms open prefilled so the user checks them and presses submit;
+direct submission is an opt-in setting. Public Naver Forms are handed to the
+Luck Bunny browser helper (naver_assist), which fills blank text boxes in a new
+tab. Choices, consent and submission on Naver stay with the user.
 Login, CAPTCHA, several candidate forms, unsupported required questions and
 sites that forbid automation are held with a reason. Personal details stay in
 runtime/ on this PC and are never written to the event log.
@@ -163,12 +165,41 @@ def parse_google(html):
                 email=email, fbzx=fbzx.group(1) if fbzx else "", captcha=bool(CAPTCHA.search(html)))
 
 
+def parse_naver(obj):
+    """Naver's public form JSON. Only text boxes are filled by the helper."""
+    if obj.get("restricted") or (obj.get("options") or {}).get("allowAnonymous") is False:
+        raise Hold("로그인이 필요한 네이버폼이에요. 직접 응모해 주세요.")
+    if obj.get("status") != "IN_PROGRESS":
+        raise Hold("응답을 받고 있지 않은 네이버폼이에요.")
+    questions = []
+    for page, group in enumerate(obj.get("pages") or [], 1):
+        for q in group.get("questions") or []:
+            qid, kind = q.get("id"), q.get("type")
+            text = kind in ("SHORT_TEXT", "LONG_TEXT") and type(qid) is int and qid > 0
+            questions.append(dict(id=str(qid) if text else "", entry="", type=kind if text else "",
+                                  title=" ".join(str(q.get("title") or "").split())[:600],
+                                  kind="text" if text else "unsupported", page=page, options=[],
+                                  required=(q.get("options") or {}).get("required") is True))
+    return dict(title=str(obj.get("title") or "네이버폼")[:160], questions=questions)
+
+
 def plan(event, fetch=None):
     """Describe what will be filled where, without sending anything."""
     url = form_url(event)
     fetch = fetch or _fetch
+    if urlsplit(url).hostname == entry_forms.NAVER:
+        api = "https://survey-api.naver.com/api/form/surveys/" + url.rsplit("/", 1)[1] + "/access"
+        try:
+            form = parse_naver(json.loads(fetch(api)[1]))
+        except HTTPError as exc:
+            raise Hold("로그인이 필요한 네이버폼이에요." if exc.code in (401, 403) else "네이버폼을 열지 못했어요.") from None
+        except (URLError, OSError):
+            raise Hold("네이버폼을 열지 못했어요. 인터넷 연결을 확인해 주세요.") from None
+        except (ValueError, TypeError, AttributeError):
+            raise Hold("네이버폼 문항을 읽지 못했어요.") from None
+        return _with_profile(event, url, dict(form, email=1, captcha=False), naver=True)
     if urlsplit(url).hostname != entry_forms.GOOGLE:
-        raise Hold("지금은 구글폼만 자동으로 채워요. 네이버폼은 앱의 채우기나 직접 응모를 이용해 주세요.")
+        raise Hold("구글폼·네이버폼만 자동으로 채워요. 직접 응모해 주세요.")
     try:
         final, html = fetch(url)
     except HTTPError as exc:
@@ -180,6 +211,10 @@ def plan(event, fetch=None):
     form = parse_google(html)
     if form["email"] == 2:
         raise Hold("구글 로그인으로 이메일을 확인하는 폼이에요. 직접 응모해 주세요.")
+    return _with_profile(event, url, form)
+
+
+def _with_profile(event, url, form, naver=False):
     profile = load_profile()
     for q in form["questions"]:
         key = profile_key(q["title"]) if q["kind"] == "text" else ""
@@ -188,7 +223,28 @@ def plan(event, fetch=None):
         q["label"] = LABELS.get(key, "")
     return dict(id=event["id"], event=event.get("title", ""), url=url, form=form["title"],
                 questions=form["questions"], emailField=form["email"] == 3,
-                autoSubmit=profile["autoSubmit"], captcha=form["captcha"])
+                autoSubmit=profile["autoSubmit"] and not naver, captcha=form["captcha"], naver=naver)
+
+
+def naver_payload(plan_obj, answers):
+    """Rows for the browser helper: reviewed text answers only, at most 12."""
+    if not plan_obj.get("naver") or not isinstance(answers, dict):
+        raise ValueError("잘못된 요청입니다.")
+    rows, seen = [], set()
+    for q in plan_obj["questions"]:
+        value = answers.get(q["id"])
+        if q["kind"] != "text" or not isinstance(value, str) or not value.strip():
+            continue
+        value = value.strip()
+        if len(value) > 1000:
+            raise ValueError("답변은 1,000자까지 입력할 수 있어요.")
+        if not q["title"] or q["title"] in seen or (q["type"] == "SHORT_TEXT" and re.search(r"[\r\n]", value)):
+            continue
+        seen.add(q["title"])
+        rows.append(dict(question=q["title"], answer=value, page=q["page"], type=q["type"], qid=q["id"]))
+    if not rows:
+        raise Hold("채울 답변이 없어요. 폼에서 직접 입력해 주세요.")
+    return dict(url=plan_obj["url"], rows=rows[:12], personal=True)
 
 
 def _answers(plan_obj, answers, consent):
@@ -285,7 +341,7 @@ def history(limit=50):
 
 
 def handle(db, body):
-    """Server entry point. Actions: profile, saveProfile, plan, prefill, submit, done, history."""
+    """Server entry point. Actions: profile, saveProfile, plan, prefill, naver, submit, done, history."""
     action = body.get("action")
     if action == "profile":
         return load_profile()
@@ -306,6 +362,12 @@ def handle(db, body):
             return dict(ok=True)
         current = plan(event)
         consent = body.get("consent") is True
+        if action == "naver":
+            result = naver_payload(current, body.get("answers"))
+            record(event["id"], title, current["url"], "confirm", "opened", "네이버폼 도우미")
+            return result
+        if current.get("naver"):
+            raise Hold("네이버폼은 도우미로 채운 뒤 직접 제출해 주세요.")
         if action == "prefill":
             result = prefill(current, body.get("answers"), consent)
             record(event["id"], title, current["url"], "confirm", "opened",

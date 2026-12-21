@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Luck Bunny 네이버폼 입력 도우미",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minimum_chrome_version": "106",
-  "description": "Luck Bunny에서 선택한 네이버폼을 새 탭에 열고 검토한 서술형 답변을 입력합니다. 제출은 직접 합니다.",
+  "description": "Luck Bunny 웹 또는 이 PC의 대시보드에서 선택한 네이버폼을 새 탭에 열고 검토한 답변을 빈칸에 입력합니다. 제출은 직접 합니다.",
   "permissions": ["scripting"],
   "host_permissions": ["https://form.naver.com/*"],
   "background": {"service_worker": "background.js"},
   "content_scripts": [{
-    "matches": ["https://lucky-desk.vercel.app/*"],
+    "matches": ["https://lucky-desk.vercel.app/*", "http://127.0.0.1:8765/*", "http://localhost:8765/*"],
     "js": ["bridge.js"],
     "run_at": "document_start",
     "all_frames": false

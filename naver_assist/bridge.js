@@ -1,7 +1,9 @@
 // Generated from src/naver_assist/bridge.ts by npm run build.
 'use strict';
 (() => {
-    if (window !== top || location.origin !== 'https://lucky-desk.vercel.app')
+    // The web app, or the Luck Bunny dashboard on this PC (server.py, default port).
+    const origins = ['https://lucky-desk.vercel.app', 'http://127.0.0.1:8765', 'http://localhost:8765'];
+    if (window !== top || !origins.includes(location.origin))
         return;
     // A synthetic click or a later event during Chrome's transient activation
     // window must not be able to reuse a previous user gesture.
@@ -12,7 +14,7 @@
             return;
         if (!(event.target instanceof Element))
             return;
-        const button = event.target.closest('button.sd-naver-fill');
+        const button = event.target.closest('button.sd-naver-fill, button.ae-naver-fill');
         if (button?.isConnected && !button.disabled)
             gesture = event;
     }, true);
