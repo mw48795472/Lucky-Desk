@@ -559,8 +559,138 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     await run(() async => accept(await cloud.load(snapshot!)));
   }
 
+  /// Records an entry the person confirmed, then reloads so the next mark
+  /// uses the new version.
+  Future<void> markEntered(Json event) async {
+    final base = snapshot!;
+    await cloud.mark(base, event['id'], {'state': 'entered'});
+    final next = await cloud.load(base);
+    if (mounted && snapshot?.key == base.key) setState(() => accept(next));
+  }
+
+  /// Saved comment events still to enter, the earliest deadline first.
+  List<Json> commentQueue(Snapshot data) {
+    final out = [
+      for (final e in data.events)
+        if (e['saved'] == true &&
+            e['state'] == 'open' &&
+            e['closed'] != true &&
+            (channels[e]?.contains('댓글형') ?? false))
+          e,
+    ];
+    String due(Json e) =>
+        (e['end'] ?? '').toString().isEmpty ? '9999' : e['end'].toString();
+    final order = {for (final (i, e) in out.indexed) e['id']: i};
+    out.sort((a, b) {
+      final byDue = due(a).compareTo(due(b));
+      return byDue != 0 ? byDue : order[a['id']]!.compareTo(order[b['id']]!);
+    });
+    return out;
+  }
+
+  /// Opens each saved comment event in turn. The person likes and comments
+  /// in Instagram; the app copies, opens and records.
+  Future<void> runComments() async {
+    if (busy || stale || snapshot == null) return;
+    final ids = [for (final e in commentQueue(snapshot!)) e['id']];
+    var done = 0;
+    for (final (i, id) in ids.indexed) {
+      final data = snapshot;
+      if (!mounted || data == null) return;
+      final event = data.eventById(id);
+      if (event == null || event['state'] != 'open') continue;
+      var entered = false;
+      final outcome = await Navigator.push<CommentOutcome>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CommentPage(
+            key: ValueKey((data.key, id, 'run')),
+            event: event,
+            cloud: cloud,
+            account: data,
+            open: browse,
+            step: (i + 1, ids.length),
+            onEntered: () async {
+              await markEntered(event);
+              entered = true;
+            },
+          ),
+        ),
+      );
+      if (!mounted) return;
+      if (entered) done++;
+      if (outcome == CommentOutcome.expired) {
+        setState(() {
+          reset();
+          error = '세션이 만료됐습니다. 다시 로그인하세요.';
+        });
+        return;
+      }
+      if (outcome != CommentOutcome.next) break;
+    }
+    if (mounted && snapshot != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('댓글 응모를 마쳤어요. 이번에 응모 완료 $done건')));
+    }
+  }
+
+  Widget commentBanner(Snapshot data) {
+    final count = commentQueue(data).length;
+    if (count == 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Material(
+        color: mint,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          key: const Key('comment-run'),
+          borderRadius: BorderRadius.circular(18),
+          onTap: busy || stale ? null : runComments,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            child: Row(
+              children: [
+                const CircleAvatar(
+                  radius: 18,
+                  backgroundColor: Colors.white,
+                  child: Icon(Icons.chat_bubble_outline, color: pine, size: 19),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '댓글 응모 $count건 연속으로 하기',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: ink,
+                        ),
+                      ),
+                      const Text(
+                        '마감 빠른 순으로 하나씩 열어요',
+                        style: TextStyle(fontSize: 12.5, color: muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const Text(
+                  '시작',
+                  style: TextStyle(color: pine, fontWeight: FontWeight.w800),
+                ),
+                const Icon(Icons.chevron_right, color: pine),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> openComments(Json event, {BuildContext? sheet}) async {
     final base = snapshot!;
+    var entered = false;
     final outcome = await Navigator.push<CommentOutcome>(
       sheet ?? context,
       MaterialPageRoute(
@@ -570,10 +700,16 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
           cloud: cloud,
           account: base,
           open: browse,
+          onEntered: () async {
+            await markEntered(event);
+            entered = true;
+          },
         ),
       ),
     );
-    if (!mounted || snapshot != base) return;
+    if (!mounted || snapshot?.key != base.key) return;
+    // The detail sheet still shows the old state, so close it.
+    if (entered && sheet != null && sheet.mounted) Navigator.pop(sheet);
     if (outcome == CommentOutcome.expired) {
       if (sheet != null && sheet.mounted) Navigator.pop(sheet);
       setState(() {
@@ -1263,14 +1399,15 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               ),
             ],
           ),
+          commentBanner(data),
           const SizedBox(height: 16),
           askHero(data),
         ],
       ),
-      1 => const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      1 => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
+          const Text(
             '내 이벤트',
             style: TextStyle(
               fontSize: 22,
@@ -1278,7 +1415,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               color: ink,
             ),
           ),
-          Text('저장하거나 응모한 이벤트예요', style: TextStyle(fontSize: 13, color: muted)),
+          const Text(
+            '저장하거나 응모한 이벤트예요',
+            style: TextStyle(fontSize: 13, color: muted),
+          ),
+          commentBanner(data),
         ],
       ),
       _ => Column(

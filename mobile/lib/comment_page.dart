@@ -8,7 +8,8 @@ import 'proof_page.dart';
 import 'comment_settings.dart';
 import 'survey.dart' show sensitive;
 
-enum CommentOutcome { expired, mark }
+/// How the comment page closed. [next] moves a comment run to its next event.
+enum CommentOutcome { expired, mark, next }
 
 final _quiz = RegExp(r'퀴즈|정답|초성\s*맞|빈칸\s*맞|\bquiz\b', caseSensitive: false);
 
@@ -28,19 +29,27 @@ class CommentPage extends StatefulWidget {
   final Snapshot account;
   final Json event;
   final Future<void> Function(BuildContext, String) open;
+
+  /// Records the event as entered once the person confirms it.
+  final Future<void> Function()? onEntered;
+
+  /// Position in a run of comment events, such as (2, 5).
+  final (int, int)? step;
   const CommentPage({
     super.key,
     required this.cloud,
     required this.account,
     required this.event,
     required this.open,
+    this.onEntered,
+    this.step,
   });
 
   @override
   State<CommentPage> createState() => _CommentPageState();
 }
 
-class _CommentPageState extends State<CommentPage> {
+class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
   final source = TextEditingController(),
       url = TextEditingController(),
       text = TextEditingController();
@@ -59,6 +68,9 @@ class _CommentPageState extends State<CommentPage> {
       consent = false,
       emoji = false,
       conflict = false;
+
+  /// The post was opened in Instagram; ask about the entry on return.
+  bool away = false, entered = false;
   String? error, notice;
 
   @override
@@ -66,11 +78,24 @@ class _CommentPageState extends State<CommentPage> {
     super.initState();
     topic.text = commentTopic(widget.event['title'] ?? '');
     source.text = commentSource(widget.event);
+    WidgetsBinding.instance.addObserver(this);
     load();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        away &&
+        mounted &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      away = false;
+      askEntered();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     for (final c in [url, text, source, topic, notes, interests]) {
       c.dispose();
     }
@@ -318,6 +343,118 @@ class _CommentPageState extends State<CommentPage> {
     notice = '댓글을 복사했습니다. 게시물에 직접 붙여 넣으세요.';
   });
 
+  /// One tap: keep the comment, copy it and open the post in Instagram.
+  /// The person likes, pastes and posts there; nothing is sent for them.
+  Future<void> copyAndOpen() async {
+    final link = postAddress(url.text);
+    if (busy) return;
+    if (link == null) {
+      setState(() => error = '게시물 주소가 없어요. 아래 원문 칸에 게시물 주소를 넣어 주세요.');
+      return;
+    }
+    final comment = text.text.trim().isNotEmpty;
+    if (comment && dirty && !conflict) {
+      await save();
+      if (!mounted || error != null) return;
+    }
+    if (comment) await Clipboard.setData(ClipboardData(text: text.text));
+    if (!mounted) return;
+    setState(() {
+      notice = comment
+          ? '댓글을 복사했어요. 댓글 칸을 길게 눌러 붙여 넣고, 좋아요도 눌러 주세요.'
+          : '게시물을 열었어요. 좋아요와 댓글을 직접 남겨 주세요.';
+      away = true;
+    });
+    await widget.open(context, link);
+  }
+
+  /// Back from Instagram: which steps were done, and record the entry.
+  Future<void> askEntered() async {
+    if (!mounted || busy || entered) return;
+    final rows = {
+      ...tasks,
+      for (final k in checked)
+        if (!tasks.containsKey(k)) k: _labels[k]!,
+    };
+    final picks = {...checked};
+    final record = widget.onEntered != null;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, redraw) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('응모하셨나요?', style: Theme.of(sheet).textTheme.titleLarge),
+                const SizedBox(height: 4),
+                const Text('실제로 마친 항목만 체크하세요. 웹과 앱에 함께 저장돼요.'),
+                const SizedBox(height: 8),
+                for (final entry in rows.entries)
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(entry.value),
+                    value: picks.contains(entry.key),
+                    onChanged: (yes) => redraw(() {
+                      if (yes == true) {
+                        picks.add(entry.key);
+                      } else {
+                        picks.remove(entry.key);
+                      }
+                    }),
+                  ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  onPressed: picks.isEmpty || conflict
+                      ? null
+                      : () => Navigator.pop(sheet, true),
+                  child: Text(
+                    !record
+                        ? '참여 항목 저장'
+                        : widget.step == null
+                        ? '응모 완료로 기록'
+                        : '응모 완료로 기록하고 다음',
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(sheet, false),
+                  child: const Text('아직이에요'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await run(() async {
+      final result = await call('save', {
+        'rev': rev,
+        'document': {
+          'url': address(url.text),
+          'text': text.text,
+          'checked': picks.toList(),
+        },
+      });
+      if (!mounted) return;
+      apply(result);
+      if (record) {
+        await widget.onEntered!();
+        entered = true;
+      }
+      notice = record ? '응모 완료로 기록했어요.' : '참여 항목을 저장했어요.';
+    });
+    if (entered && widget.step != null && mounted) {
+      Navigator.pop(context, CommentOutcome.next);
+    }
+  }
+
   Widget field(
     TextEditingController c,
     String label,
@@ -401,19 +538,36 @@ class _CommentPageState extends State<CommentPage> {
             ),
           if (tasks.containsKey('hashtag') && !text.text.contains('#'))
             const Text('필수 해시태그를 원문에서 확인하세요.'),
+          FilledButton.icon(
+            key: const Key('copy-open'),
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 50)),
+            onPressed: conflict || entered ? null : copyAndOpen,
+            icon: const Icon(Icons.open_in_new),
+            label: Text(
+              text.text.trim().isEmpty
+                  ? (instagram ? '인스타에서 게시물 열기' : '게시물 열기 · 직접 참여')
+                  : (instagram ? '복사하고 인스타에서 열기' : '복사하고 게시물 열기'),
+            ),
+          ),
+          const SizedBox(height: 6),
           Wrap(
             spacing: 8,
             runSpacing: 4,
             children: [
-              FilledButton(
+              FilledButton.tonal(
                 onPressed: conflict ? null : save,
                 child: const Text('웹에 댓글 저장'),
               ),
               OutlinedButton(onPressed: copy, child: const Text('댓글 복사')),
+              if (!entered)
+                TextButton(onPressed: askEntered, child: const Text('응모했어요')),
             ],
           ),
           const SizedBox(height: 8),
-          Text('댓글은 직접 게시하세요. 복사한 내용은 클립보드에 남습니다.', style: labels.bodySmall),
+          Text(
+            '좋아요와 댓글 게시는 인스타에서 직접 해요. 계정 정지와 당첨 취소를 막기 위해 앱이 대신 누르지 않아요. 돌아오면 응모 완료를 바로 기록할 수 있어요.',
+            style: labels.bodySmall,
+          ),
         ]),
         aiPanel(),
         if (tags.isNotEmpty || mentions > 0)
@@ -557,7 +711,9 @@ class _CommentPageState extends State<CommentPage> {
               icon: const Icon(Icons.screenshot_outlined),
               label: const Text('구독 인증 캡처'),
             ),
-          const Text('실제로 마친 항목만 체크하고 댓글과 함께 저장하세요. 응모 완료는 이벤트 상세에서 직접 기록하세요.'),
+          const Text(
+            '실제로 마친 항목만 체크하고 댓글과 함께 저장하세요. 인스타에서 돌아오면 응모 완료도 바로 기록할 수 있어요.',
+          ),
           TextButton(
             onPressed: () => leave(CommentOutcome.mark),
             child: const Text('응모 상태 기록'),
@@ -603,8 +759,25 @@ class _CommentPageState extends State<CommentPage> {
     },
     child: Scaffold(
       appBar: AppBar(
-        title: const Text('댓글 응모'),
+        title: widget.step == null
+            ? const Text('댓글 응모')
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('댓글 응모'),
+                  Text(
+                    '${widget.step!.$1} / ${widget.step!.$2}번째',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
         actions: [
+          if (widget.step != null)
+            TextButton(
+              onPressed: busy ? null : () => leave(CommentOutcome.next),
+              child: Text(widget.step!.$1 == widget.step!.$2 ? '마치기' : '건너뛰기'),
+            ),
           IconButton(
             tooltip: '댓글 설정',
             onPressed: busy ? null : settings,
