@@ -1,3 +1,4 @@
+import 'auto_entry_page.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -406,6 +407,31 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     });
   }
 
+  /// The user picked this event. Personal details stay on the phone.
+  Future<void> openAutoEntry(Json event, BuildContext sheet) async {
+    final base = snapshot!;
+    var entered = false;
+    FocusScope.of(sheet).unfocus();
+    await Navigator.push(
+      sheet,
+      MaterialPageRoute(
+        builder: (_) => AutoEntryPage(
+          key: ValueKey((base.key, event['id'])),
+          event: event,
+          open: browse,
+          onEntered: () async {
+            await cloud.mark(base, event['id'], {'state': 'entered'});
+            entered = true;
+          },
+        ),
+      ),
+    );
+    if (!entered || !mounted) return;
+    // The sheet still shows the old state, so close it and reload.
+    if (sheet.mounted) Navigator.pop(sheet);
+    await run(() async => accept(await cloud.load(snapshot!)));
+  }
+
   Future<void> openComments(Json event, {BuildContext? sheet}) async {
     final base = snapshot!;
     final outcome = await Navigator.push<CommentOutcome>(
@@ -451,6 +477,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
           ),
           onSurvey: () => openSurvey(item, sheet: context),
           onComment: () => openComments(item, sheet: context),
+          onAutoEntry: () => openAutoEntry(item, context),
         ),
       ),
     );
@@ -1177,12 +1204,14 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
 class Editor extends StatefulWidget {
   final Json event;
   final VoidCallback onAnalysis, onSurvey, onComment;
+  final VoidCallback? onAutoEntry;
   const Editor({
     super.key,
     required this.event,
     required this.onAnalysis,
     required this.onSurvey,
     required this.onComment,
+    this.onAutoEntry,
   });
   @override
   State<Editor> createState() => _EditorState();
@@ -1240,6 +1269,14 @@ class _EditorState extends State<Editor> {
               icon: const Icon(Icons.auto_awesome),
               label: const Text('AI 에이전트 분석'),
             ),
+            if (widget.onAutoEntry != null &&
+                e['closed'] != true &&
+                original['state'] == 'open')
+              FilledButton.tonalIcon(
+                onPressed: widget.onAutoEntry,
+                icon: const Icon(Icons.assignment_turned_in_outlined),
+                label: const Text('자동 응모 · 구글폼/네이버폼'),
+              ),
             if (e['saved'] == true) ...[
               FilledButton.tonalIcon(
                 onPressed: widget.onSurvey,

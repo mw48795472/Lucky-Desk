@@ -48,6 +48,8 @@ class NaverFormActivity : Activity() {
                 selected.put(entry)
             }
             val packet = JSONObject().put("url", url).put("rows", selected)
+            // Name, phone and other personal rows come only from the reviewed auto-entry screen.
+            if (input["personal"] == true) packet.put("personal", true)
             val key = UUID.randomUUID().toString()
             pending = key to packet
             try {
@@ -182,7 +184,7 @@ class NaverFormActivity : Activity() {
                     (() => {
                       if (window !== window.top || location.href !== ${JSONObject.quote(target)}) return false;
                       $helper
-                      return installLuckBunnyNaver($json);
+                      return installLuckBunnyNaver($json, ${data.optBoolean("personal")});
                     })()
                 """.trimIndent()
                 view.evaluateJavascript(source) { result ->

@@ -89,9 +89,11 @@ class NaverFillTest(unittest.TestCase):
           }
         }''')
 
-    def install(self, *rows, isolated=False, url=URL):
-        payload = json.dumps(dict(url=url, rows=rows), ensure_ascii=True)
-        wrapped = '(() => {\n' + self.js + '\nreturn installLuckBunnyNaver(' + payload + ');})()'
+    def install(self, *rows, isolated=False, url=URL, personal=None, allow=False):
+        packet = dict(url=url, rows=rows) if personal is None else dict(url=url, rows=rows, personal=personal)
+        payload = json.dumps(packet, ensure_ascii=True)
+        flag = ', true' if allow else ''
+        wrapped = '(() => {\n' + self.js + '\nreturn installLuckBunnyNaver(' + payload + flag + ');})()'
         if isolated:
             cdp = self.ctx.new_cdp_session(self.p)
             frame = cdp.send('Page.getFrameTree')['frameTree']['frame']['id']
@@ -183,6 +185,18 @@ class NaverFillTest(unittest.TestCase):
         self.assertFalse(self.install(LONG, url=URL + 'different'))
         self.assertFalse(self.install(LONG, url=URL + '?from=another'))
         self.assertEqual(self.values(), [''])
+
+    def test_personal_rows_only_when_the_app_opts_in(self):
+        name = dict(question='이름', answer='홍길동', type='SHORT_TEXT', qid='30', page=1)
+        phone = dict(question='연락처', answer='010-1234-5678', type='SHORT_TEXT', qid='31', page=1)
+        self.render(group(name), group(phone, description='연락처를 적어 주세요'))
+        # The extension path never accepts personal rows or the personal flag.
+        self.assertFalse(self.install(name, phone))
+        self.assertFalse(self.install(name, phone, personal=True))
+        self.assertFalse(self.install(name, phone, personal=False, allow=True))
+        self.assertEqual(self.values(), ['', ''])
+        self.assertTrue(self.install(name, phone, personal=True, allow=True))
+        self.assertEqual(self.values(), ['홍길동', '010-1234-5678'])
 
     def test_no_leak_after_navigation_or_expiry(self):
         for action in ("history.pushState({}, '', '/response/Another123')",

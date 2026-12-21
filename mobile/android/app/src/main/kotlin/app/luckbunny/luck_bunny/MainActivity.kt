@@ -32,6 +32,29 @@ class MainActivity : FlutterActivity() {
         engine.platformViewsController.registry.registerViewFactory(
             "app.luckbunny/form-preview", FormPreviewFactory()
         )
+        // Entry profile and results stay in this app's private storage (backup is off).
+        MethodChannel(engine.dartExecutor.binaryMessenger, "app.luckbunny/entry")
+            .setMethodCallHandler { call, result ->
+                val prefs = getSharedPreferences("auto_entry", android.content.Context.MODE_PRIVATE)
+                val key = call.argument<String>("key")
+                if (key !in listOf("profile", "log")) {
+                    result.error("invalid", "Unknown key", null)
+                    return@setMethodCallHandler
+                }
+                when (call.method) {
+                    "get" -> result.success(prefs.getString(key, null))
+                    "set" -> {
+                        val value = call.argument<String>("value")
+                        if (value == null || value.length > 65536) {
+                            result.error("invalid", "Invalid value", null)
+                        } else {
+                            prefs.edit().putString(key, value).apply()
+                            result.success(null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(engine.dartExecutor.binaryMessenger, "app.luckbunny/browser")
             .setMethodCallHandler { call, result ->
                 if (call.method == "naver") {
