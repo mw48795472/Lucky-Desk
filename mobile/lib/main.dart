@@ -1706,13 +1706,8 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
             event: e,
             estimate: chances[e],
             onTap: off ? null : () => edit(e),
+            // AI analysis lives in the detail page, not on every card.
             actions: [
-              TextButton.icon(
-                style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                onPressed: off ? null : () => openAnalysis(e),
-                icon: const Icon(Icons.auto_awesome, size: 18),
-                label: const Text('AI 분석'),
-              ),
               if (hasProof)
                 TextButton.icon(
                   style: TextButton.styleFrom(padding: EdgeInsets.zero),

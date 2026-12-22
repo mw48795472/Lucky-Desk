@@ -130,7 +130,10 @@ void main() {
       requests.add((op, fields, account));
       return future.future;
     });
-    await _tap(t, find.text('AI 분석'));
+    // Cards no longer carry the button; analysis opens from the detail.
+    expect(find.text('AI 분석'), findsNothing);
+    await _tap(t, find.text('봄 이벤트'));
+    await _tap(t, find.text('AI 에이전트 분석'));
     expect(find.byType(EventAnalysisPage), findsOneWidget);
     expect(find.text(_text), findsOneWidget);
     expect(find.text('기존 메모'), findsNothing);
@@ -204,7 +207,8 @@ void main() {
           };
         return {'steps': []};
       });
-      await _tap(t, find.text('AI 분석'));
+      await _tap(t, find.text('봄 이벤트'));
+      await _tap(t, find.text('AI 에이전트 분석'));
       for (final expected in [
         '요청 제한',
         '분석 근거를 확인하지 못했습니다.',
