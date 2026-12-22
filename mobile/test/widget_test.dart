@@ -79,8 +79,17 @@ void main() {
       );
       await t.tap(find.byKey(const Key('account')));
       await t.pumpAndSettle();
-      expect(find.text('bunny님'), findsOneWidget);
-      expect(find.textContaining(conflict ? '응모 0건' : '응모 1건'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('account-hero')),
+          matching: find.text('bunny님'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        t.widget<Semantics>(find.byKey(const Key('stat-응모'))).properties.label,
+        conflict ? '응모 0건' : '응모 1건',
+      );
     });
   }
 }
