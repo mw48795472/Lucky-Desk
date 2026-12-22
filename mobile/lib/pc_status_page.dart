@@ -131,7 +131,7 @@ class _PcStatusPageState extends PcMonitor<PcStatusPage> {
                 ),
             ],
             const SizedBox(height: 8),
-            const Text('이벤트 목록의 AI 분석에서도 링크와 탐색 결과를 확인할 수 있습니다.'),
+            const Text('이벤트 상세의 AI 에이전트 분석에서도 링크와 탐색 결과를 확인할 수 있습니다.'),
           ],
         ),
       ),
