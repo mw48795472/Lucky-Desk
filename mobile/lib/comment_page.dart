@@ -490,6 +490,16 @@ class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
                       }
                     }),
                   ),
+                if (postAddress(url.text) case final link?)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const Key('check-comment'),
+                      onPressed: () => widget.open(context, link),
+                      icon: const Icon(Icons.open_in_new, size: 18),
+                      label: const Text('게시물에서 내 댓글 확인'),
+                    ),
+                  ),
                 const SizedBox(height: 8),
                 FilledButton(
                   onPressed: picks.isEmpty || conflict

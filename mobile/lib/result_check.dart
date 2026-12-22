@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'cloud.dart';
+import 'comment_links.dart';
+import 'follow_list.dart';
 
 /// Days after the deadline when no announcement date is known.
 const resultGrace = 14;
@@ -25,17 +27,64 @@ List<Json> dueResults(List<Json> events, String today) {
   }).toList()..sort((a, b) => at(a).compareTo(at(b)));
 }
 
-/// Announcement notice, source and a search page. Search runs only on tap.
+const instagramInbox = 'https://www.instagram.com/direct/inbox/';
+const postCheck = '게시물 · 내 댓글 확인';
+
+/// Places on Instagram or Facebook to check by hand, since the app cannot
+/// read them: the organizer's profile and stories, the entered post (to see
+/// your own comment) and the Instagram DM inbox, where winners are told.
+List<(String, String)> socialLinks(Json e) {
+  final post = eventPost(e);
+  final facebook = post?.startsWith('https://www.facebook.com/') ?? false;
+  final clues = [
+    'title',
+    'platform',
+    'method',
+    'steps',
+    'details',
+    'description',
+    'directUrl',
+    'url',
+  ].map((key) => e[key]).whereType<String>().join(' ');
+  final instagram = post != null
+      ? !facebook
+      : RegExp(r'인스타|instagram', caseSensitive: false).hasMatch(clues);
+  if (!instagram && !facebook) return const [];
+  final site = facebook ? 'facebook' : 'instagram';
+  final host = followTargets(
+    commentSource(e),
+    post,
+    required: true,
+  ).where((t) => t.platform == site).firstOrNull;
+  return [
+    if (host != null) ('${host.label} 프로필', host.url),
+    if (host != null && instagram)
+      ('${host.label} 스토리', 'https://www.instagram.com/stories/${host.id}/'),
+    if (post != null) (postCheck, post),
+    if (instagram) ('인스타 DM함', instagramInbox),
+  ];
+}
+
+/// Announcement notice, source, Instagram or Facebook places to check and a
+/// search page. Nothing is fetched; each opens only on tap.
 List<(String, String)> resultLinks(Json e) {
   final out = <(String, String)>[];
   final result = RegExp(
     r'''https://[^\s<>"']+''',
   ).firstMatch((e['result'] ?? '').toString())?[0];
   if (result != null) out.add(('발표 안내', result));
+  final post = eventPost(e);
+  String label(String link, String plain) =>
+      post != null && postAddress(link) == post ? postCheck : plain;
   final url = (e['url'] ?? '').toString();
-  if (url.startsWith('http')) out.add(('원문 공지', url));
+  if (url.startsWith('http')) out.add((label(url, '원문 공지'), url));
   final direct = (e['directUrl'] ?? '').toString();
-  if (direct.startsWith('http') && direct != url) out.add(('응모 페이지', direct));
+  if (direct.startsWith('http') && direct != url) {
+    out.add((label(direct, '응모 페이지'), direct));
+  }
+  for (final link in socialLinks(e)) {
+    if (!out.any((o) => o.$1 == link.$1 || o.$2 == link.$2)) out.add(link);
+  }
   final query = [
     e['host'],
     e['title'],
@@ -164,6 +213,14 @@ class _ResultCheckPageState extends State<ResultCheckPage> {
                 ],
               ),
             ),
+            if (resultLinks(e).any((l) => l.$2 == instagramInbox))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 0, 0),
+                child: Text(
+                  '당첨 DM이 링크 클릭, 송금, 비밀번호나 개인정보를 먼저 요구하면 사칭일 수 있어요. 주최 계정의 공지와 비교하세요.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
           ],
         ),
       ),
