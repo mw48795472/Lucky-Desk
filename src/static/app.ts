@@ -339,6 +339,9 @@ function counters() {
     ['trophy','당첨','won',data.events.filter(e=>e.state==='won').length]];
   $('#stats').innerHTML=values.map(([img,label,key,count])=>`<button data-stat="${key}">
     <span class="statIcon ${key}">${icon(img,24)}</span><span class="statText">${label}<b>${count.toLocaleString()}<small>건</small></b></span>${icon('right',16)}</button>`).join('');
+  const due=$('#resultDue');
+  due.innerHTML=ResultCheck.banner();
+  due.hidden=!due.innerHTML;
 }
 // Bookmarks and entry states are independent. Filter one list so overlaps appear once.
 const mineScopes:Record<string,MatchEvent>={
@@ -812,6 +815,7 @@ async function click(event:MouseEvent) {
   const id=d.id||d.row;
   if(d.nav)go(d.nav);
   else if(d.action==='autoEntry')await AutoEntry.settings();
+  else if(d.action==='results')ResultCheck.show();
   else if(d.action==='draw'){modal.close();go('insights');insights.select(requireEvent(id).id)}
   else if(d.agent&&btn)await agentAction(d,btn);
   else if(d.action==='editLink'){

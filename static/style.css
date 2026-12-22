@@ -431,3 +431,16 @@ html[data-ticket-forward="ready"] .ticketForward{display:grid}
 @media(max-width:350px){
  .actions .primary{font-size:0;gap:0;width:34px}
 }
+#resultDue{margin-top:12px}
+.resultDue{width:100%;justify-content:flex-start;gap:8px;padding:14px 18px;border:1px solid #f1d98c;border-radius:14px;background:#fff8e1;color:#7a5300;font-weight:700;text-align:left}
+.resultDue>.ico:last-child{margin-left:auto}
+.resultCheck{padding:0 18px 18px}
+.resultCheck ul{list-style:none;padding:0;margin:12px 0;display:grid;gap:10px}
+.resultCheck li{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px}
+.rc-pick{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.rc-pick span{display:grid;gap:2px}.rc-pick small{color:#5b6b63}
+.rc-pick input,.rc-bulk input{width:18px;height:18px;flex:none;accent-color:#038055;margin-top:2px}
+.rc-links,.rc-actions,.rc-bulk{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.rc-links a{font-size:13px;padding:6px 10px}
+.rc-bulk label{display:flex;gap:6px;align-items:center;margin-right:auto;font-weight:600}
+.rc-status:empty{display:none}
