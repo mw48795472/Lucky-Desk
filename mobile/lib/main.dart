@@ -1196,6 +1196,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
         borderRadius: BorderRadius.circular(24),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
