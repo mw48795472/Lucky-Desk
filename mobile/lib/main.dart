@@ -25,6 +25,7 @@ import 'design.dart';
 import 'insights.dart';
 import 'phone_store.dart';
 import 'update_page.dart';
+import 'win_analysis.dart';
 
 export 'design.dart' show pine, mint, ink;
 
