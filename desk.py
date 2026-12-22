@@ -14,6 +14,7 @@ import social
 import destinations
 import entry_directory
 import event_agent
+import sns_discovery
 
 from collect import FORM_FEED, HOUSE, MANUAL, METHODS, SOURCES, TICKET, Listings, download, now, public_link
 
@@ -229,6 +230,9 @@ class Desk:
         with self.connect() as db:
             stats = {r["source"]: dict(r) for r in db.execute("SELECT * FROM feeds")}
         urls = {**SOURCES, **{name: pair[0] for name, pair in self.social_feeds.items()}}
+        # Search-based SNS discovery needs the same Naver Search API key as link discovery.
+        if event_agent.settings(self)[2] == "ready":
+            urls[sns_discovery.SNS_FEED] = sns_discovery.SEARCH_URL
         return [{**stats.get(k, {"source": k}), "url": u} for k, u in urls.items()]
 
     def watchlist(self):
@@ -312,6 +316,11 @@ class Desk:
                 try:
                     if source == FORM_FEED:
                         items = download(source, existing=self.events())
+                    elif source == sns_discovery.SNS_FEED:
+                        creds, _, state = event_agent.settings(self)
+                        if state != "ready":
+                            continue
+                        items = sns_discovery.discover(creds)
                     else:
                         items = social.download_feed(source, social_feed[1]) if social_feed else download(source)
                     if source in (TICKET, HOUSE) and isinstance(items, Listings) and items:

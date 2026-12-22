@@ -444,3 +444,9 @@ html[data-ticket-forward="ready"] .ticketForward{display:grid}
 .rc-links a{font-size:13px;padding:6px 10px}
 .rc-bulk label{display:flex;gap:6px;align-items:center;margin-right:auto;font-weight:600}
 .rc-status:empty{display:none}
+.snsAccounts{list-style:none;padding:0;margin:8px 0;display:grid;gap:8px}
+.snsAccounts li{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:8px}
+.snsAccounts small{display:block;color:#5b6b63}
+.snsActions{display:flex;gap:6px;flex-wrap:wrap}
+.snsActions :is(a,button){font-size:13px;padding:6px 10px}
+.snsStatus:empty{display:none}
