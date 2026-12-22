@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'cloud.dart' show Json, states;
 import 'insights.dart';
 import 'sns.dart';
+import 'survey.dart' show eventPlatforms;
 
 /// The web's palette, shared by every screen.
 const pine = Color(0xff00694e);
@@ -42,12 +43,67 @@ String koDate(Object? value) {
   return ('D-$days', days <= 1);
 }
 
+/// Brand badges drawn by tools/platform-icons.mjs from src/static/platforms.ts.
+const platformAssets = {
+  '인스타그램': 'instagram',
+  '페이스북': 'facebook',
+  '유튜브': 'youtube',
+  '블로그': 'blog',
+  '카카오': 'kakao',
+  '스레드': 'threads',
+  'X(트위터)': 'x',
+  '틱톡': 'tiktok',
+  '네이버폼': 'naver',
+  '구글폼': 'google-forms',
+  otherSns: 'sns',
+};
+
+/// A brand badge, or nothing for a platform without one. Pass [label] only
+/// where the name is not written beside it.
+class PlatformIcon extends StatelessWidget {
+  final String name;
+  final double size;
+  final bool label;
+  const PlatformIcon(
+    this.name, {
+    super.key,
+    this.size = 18,
+    this.label = false,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final file = platformAssets[name];
+    if (file == null) return const SizedBox.shrink();
+    final image = Image.asset(
+      'assets/platforms/$file.png',
+      width: size,
+      height: size,
+      filterQuality: FilterQuality.medium,
+      semanticLabel: label ? name : null,
+      excludeFromSemantics: !label,
+    );
+    return label
+        ? Tooltip(message: name, excludeFromSemantics: true, child: image)
+        : image;
+  }
+}
+
+/// The SNS and forms of an event that have a badge, in filter order.
+List<String> eventBadges(Json e) {
+  final found = {...eventSns(e), ...eventPlatforms(e)};
+  return platformAssets.keys.where(found.contains).toList();
+}
+
 class Tag extends StatelessWidget {
   final String text;
   final Color color, background;
+
+  /// Show this platform's badge before the text.
+  final String? platform;
   const Tag(
     this.text, {
     super.key,
+    this.platform,
     this.color = muted,
     this.background = const Color(0xffeef3f0),
   });
@@ -58,9 +114,23 @@ class Tag extends StatelessWidget {
       color: background,
       borderRadius: BorderRadius.circular(8),
     ),
-    child: Text(
-      text,
-      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 5,
+      children: [
+        if (platformAssets.containsKey(platform))
+          PlatformIcon(platform!, size: 16),
+        Flexible(
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -373,10 +443,11 @@ class EventCard extends StatelessWidget {
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   if (method.isNotEmpty) Tag(method),
-                  for (final name in eventSns(e).take(2))
-                    Tag(name, color: snsInk, background: snsTint),
+                  for (final name in eventBadges(e).take(5))
+                    PlatformIcon(name, size: 24, label: true),
                   if (due != null)
                     Tag(
                       due.$1,

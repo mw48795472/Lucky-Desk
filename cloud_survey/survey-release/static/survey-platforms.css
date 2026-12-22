@@ -28,3 +28,9 @@
   #results .row .type{flex-wrap:wrap}
   #results .proofLaunch{font-size:12px;padding:4px 7px}
 }
+.pfIcon{border-radius:25%;flex:none;display:block;overflow:hidden}
+.pfInstagram{background:linear-gradient(45deg,#fd5 0,#ff543e 35%,#c837ab 65%,#4c5fd7)}
+.pfList{display:inline-flex;gap:4px;align-items:center;justify-content:center;flex-wrap:wrap}
+.pfList small{font-size:11px;color:#5b6b63}
+.pfTag{display:inline-flex;align-items:center;gap:5px;font-weight:650}
+#surveyPlatforms button{display:inline-flex;align-items:center;gap:6px}

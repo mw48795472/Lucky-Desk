@@ -1,10 +1,10 @@
 "use strict";
 const channels=[
-  ['인스타그램','IG','https://www.instagram.com/','프로페셔널 계정 공개 게시물'],
-  ['페이스북','f','https://www.facebook.com/','권한이 있는 페이지 게시물'],
-  ['X','X','https://x.com/','공개 계정 게시물 · 유료 API'],
-  ['네이버','N','https://www.naver.com/','블로그·카페 원문 링크'],
-  ['카카오톡','톡','https://www.kakaocorp.com/page/service/service/KakaoTalk','채널·공유 링크']
+  ['인스타그램','인스타그램','https://www.instagram.com/','프로페셔널 계정 공개 게시물'],
+  ['페이스북','페이스북','https://www.facebook.com/','권한이 있는 페이지 게시물'],
+  ['X','X(트위터)','https://x.com/','공개 계정 게시물 · 유료 API'],
+  ['네이버','네이버폼','https://www.naver.com/','블로그·카페 원문 링크'],
+  ['카카오톡','카카오','https://www.kakaocorp.com/page/service/service/KakaoTalk','채널·공유 링크']
 ];
 function watchMatch(e:DeskEvent){
   const text=[e.host,e.title,e.platform,e.source,e.prize,e.details,e.steps].join(' ').toLowerCase();
@@ -13,8 +13,8 @@ function watchMatch(e:DeskEvent){
 
 function socialPanel(panel='link',note='') {
   const tabs=[['link','링크 저장'],['watch','관심 키워드'],['discover','SNS 발굴'],['setup','연동 설정']];
-  const shortcuts=channels.map(([label,mark,url],i)=>
-    `<a href="${url}" rel="noopener noreferrer" target="_blank" class="ch${i}"><b>${mark}</b>${label}</a>`).join('');
+  const shortcuts=channels.map(([label,mark,url])=>
+    `<a href="${url}" rel="noopener noreferrer" target="_blank">${PlatformIcons.badge(mark,39)}${label}</a>`).join('');
   const active=data.events.filter(e=>!e.closed&&watchMatch(e));
   const guide=`<a href="/connect" class="outline" target="_blank" rel="noopener">설치 및 API 설정 안내 ${icon('external',14)}</a>`;
   let content;

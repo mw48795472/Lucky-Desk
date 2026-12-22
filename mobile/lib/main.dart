@@ -1364,11 +1364,23 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       onSelected: onSelected,
       itemBuilder: (_) => [
         for (final name in ['', ...options])
-          PopupMenuItem(value: name, child: Text(name.isEmpty ? all : name)),
+          PopupMenuItem(
+            value: name,
+            child: Row(
+              spacing: 10,
+              children: [
+                if (platformAssets.containsKey(name))
+                  PlatformIcon(name, size: 22),
+                Flexible(child: Text(name.isEmpty ? all : name)),
+              ],
+            ),
+          ),
       ],
       child: Chip(
         label: Text(value.isEmpty ? label : value),
-        avatar: Icon(icon, size: 17),
+        avatar: platformAssets.containsKey(value)
+            ? PlatformIcon(value)
+            : Icon(icon, size: 17),
         backgroundColor: value.isEmpty ? Colors.white : mint,
         labelStyle: const TextStyle(color: pine, fontWeight: FontWeight.w600),
       ),
@@ -1796,7 +1808,6 @@ class _EditorState extends State<Editor> {
       e['source'],
     ].whereType<String>().where((s) => s.trim().isNotEmpty).join(' · ');
     final method = (e['method'] ?? '').toString();
-    final platform = (e['platform'] ?? '').toString();
     final due = dueOf(e);
     final estimate = widget.estimate;
     final notice = [
@@ -1920,11 +1931,15 @@ class _EditorState extends State<Editor> {
                           children: [
                             if (method.isNotEmpty) Tag(method),
                             for (final name in eventSns(e))
-                              Tag(name, color: snsInk, background: snsTint),
-                            if (platform.isNotEmpty &&
-                                platform != method &&
-                                snsName(platform) == null)
-                              Tag(platform),
+                              Tag(
+                                name,
+                                platform: name,
+                                color: snsInk,
+                                background: snsTint,
+                              ),
+                            for (final name in eventPlatforms(e))
+                              if (name != method && snsName(name) == null)
+                                Tag(name, platform: name),
                             if (due != null)
                               Tag(
                                 due.$1,
