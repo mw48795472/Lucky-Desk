@@ -102,6 +102,10 @@ SQL 테스트는 `@electric-sql/pglite`를 설치한 디렉터리를 사용한�
 
 테스트는 위 서버 단위 검사 목록에 `test_pc_link_service`를 포함하고, `python3 -B test_pc_links_web.py`로 상태와 새로고침을 검사합니다. SQL 검사에는 계정 격리와 중복 요청, 작업 만료, 공지 변경과 연결 해제가 포함됩니다.
 
+## 앱과 같은 웹 화면
+
+`static/survey-platforms.js`와 `static/survey-platforms.css`가 웹 목록을 Android 앱과 비슷하게 바꾼다. 비공개 `app.js`와 `index.html`은 고치지 않는다. `SurveyPlatforms.filter()`가 불린 직후 그려진 목록에 플랫폼 아이콘, 예상 확률, 저장한 이벤트의 도구 줄을 넣고, 대시보드에 **내 당첨률** 카드와 **발표가 지난 응모** 안내를 추가한다. 750px 이하에서는 메뉴가 화면 아래로 간다. 예전 화면으로 되돌리려면 두 파일만 이전 버전으로 배포한다.
+
 ## 앱에서 웹 자동 로그인 (web-handoff)
 
 Android 앱의 **웹앱 열기** 버튼이 앱 계정으로 로그인된 웹을 엽니다. 아이디·비밀번호 계정(회원 세션)만 해당하며, 소유자 이메일 로그인과 서버 미설치 시에는 기존처럼 로그인 화면을 엽니다.

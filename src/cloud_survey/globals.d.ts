@@ -22,6 +22,10 @@ interface CloudEvent {
   end?: string;
   until?: string;
   directKind?: string;
+  days?: number | null;
+  winners?: number;
+  announcement?: string;
+  result?: string;
 }
 interface PcJob {
   id: string;
@@ -36,7 +40,17 @@ interface PcState {
   lastSeen?: string;
   jobs?: PcJob[];
 }
-declare const data: {cloud: boolean; account?: string; pcLinks?: PcState};
+declare const data: {cloud: boolean; account?: string; pcLinks?: PcState; today: string; events: CloudEvent[]};
+declare const ui: {view: string; query: unknown};
+interface CloudSummary {won: number; lost: number; pending: number; decided: number; total: number; rate: number | null}
+declare const WinInsights: {
+  records(events: CloudEvent[], today: string, days: number): CloudEvent[];
+  summary(rows: CloudEvent[]): CloudSummary; percent(value: number | null): string;
+};
+declare function predictDraw(event: CloudEvent): {probability: number | null; kind?: string} | null;
+declare function go(view: string): void;
+declare function dialog(title: string, body: string, className?: string): void;
+declare function mark(id: string, fields: object): Promise<void>;
 declare const modal: HTMLDialogElement;
 declare function eventById(id: string): CloudEvent | undefined;
 declare function details(event: CloudEvent): void;
