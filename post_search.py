@@ -1,15 +1,19 @@
 """Find the organizer's own Instagram or Facebook post for events listed without one.
 
-Only a search API is called, with public listing fields. The posts, accounts and
-redirect links themselves are never opened. A post is linked only when the search
-result names the organizer as its author and repeats this event's topic together
-with its deadline or number of winners. Otherwise the organizer's official account
-may be offered, always as an account and never as the event's post.
+Search APIs rarely return Instagram or Facebook pages, but other public pages about
+the same event name the original post. Such a page is read only when its search text
+already agrees on the organizer, deadline and number of winners, and only if its
+robots.txt allows it. Instagram, Facebook and the listing sites are never opened.
+Without a post, the organizer's account may be offered when independent sites agree
+on it, always as an account and never as the event's post.
 """
+import ipaddress
 import json
 import os
 import re
+import socket
 import time
+from collections import defaultdict
 from datetime import date, timedelta
 from http.client import HTTPException
 from urllib.parse import urlsplit
@@ -38,9 +42,15 @@ COMMON = set("이벤트 참여 응모 팔로우 좋아요 댓글 작성 게시�
              "커피 커피권 쿠폰 기프티콘 기프트카드 치킨 케이크 SNS 콘텐츠 올해 연말 12월 이상 접속 선택 "
              "확인 제출 구글폼 네이버폼 마음 드는 기억 남는 가장 나만 쓰고 풀고 찾고 맞히고 또는 이용 QR 영상 신규 통합회원".split())
 ENDINGS = re.compile(r"(?:하고|맞히고|풀고|쓰고|찾고|으로|에서|에게|까지|로|고|에|을|를|은|는|이|가|의|과|와|도)$")
-SEARCHES = 10   # per source and collection run
-BUDGET = 30     # seconds, inside the collector's own limit
+SEARCHES = 20   # API calls per source and collection run
+BUDGET = 60     # seconds, inside the collector's own limit
+PAGES = 3       # public pages read for one event
+VERSION = 2     # results of an older method are searched again
 TRIES = 3       # one search a day for an event that has no result yet
+# Listing sites with their own link rules, and the platforms themselves.
+UNREAD = ("instagram.com", "facebook.com", "eventhouse.kr", "freeticket.co.kr", "suto.co.kr")
+LINK = re.compile(r"(?:https?://)?(?:www\.|m\.)?((?:instagram|facebook)\.com/[A-Za-z0-9_./-]+)")
+HANDLE = re.compile(r"(?<![\w.])@([A-Za-z0-9_.]{3,30})")
 IDENTITY = ("host", "title", "details", "end", "steps", "platform", "winners")
 ERRORS = (OSError, HTTPException, ValueError, KeyError, TypeError)
 
@@ -107,9 +117,9 @@ def terms(event):
     """Topic words. The prize and the listing site's own wording cannot identify an event."""
     skip = {compact(w) for w in event["host"].split()} | {compact(w) for w in (event.get("prize") or "").split()}
     found = []
-    for text in (event.get("details") or "", event["title"], event.get("steps") or ""):
-        if text == event.get("prize"):
-            continue
+    # EventHouse keeps the campaign title in details. FreeTicket details are eligibility notes.
+    campaign = event.get("details") or "" if event.get("source") == collect.HOUSE else ""
+    for text in (campaign, event["title"], event.get("steps") or ""):
         for word in re.findall(r"[가-힣A-Za-z0-9]+", text):
             stem = ENDINGS.sub("", word) if len(word) > 2 else word
             if (len(stem) >= 2 and not stem.isdigit() and not re.fullmatch(r"\d+\S{0,2}", stem)
@@ -148,33 +158,115 @@ def matches(event, title, text):
     return topic + 3 * bool(dates) + 2 * counted
 
 
-def choose(event, hits):
+def described(event, title, text):
+    """Does another site's page describe exactly this event? Both facts must agree."""
+    flat, winners = compact(title), event.get("winners") or 0
+    if not any(n in flat or n in compact(text) for n in names(event["host"]) if len(n) >= 3) or CLOSED.search(title):
+        return False
+    counted = winners and re.search(rf"(?<!\d){winners}\s*명", text.replace(",", ""))
+    if not counted or deadlines(text, date.fromisoformat(event["end"])) != {event["end"]}:
+        return False
+    prize = [compact(w) for w in re.findall(r"[가-힣A-Za-z]{2,}", event.get("prize") or "") if w not in COMMON]
+    flat = compact(text)
+    return any(w in flat for w in prize) or sum(compact(t) in flat for t in terms(event)) >= 2
+
+
+def unread(url):
+    host = urlsplit(url).hostname or ""
+    return any(host == d or host.endswith("." + d) for d in UNREAD)
+
+
+def public_page(url):
+    """Read one public page. No redirects, private addresses or pages closed to crawlers."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if (parts.scheme != "https" or parts.netloc.lower() != host or not re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,63}", host)
+            or unread(url)):
+        return ""
+    if not all(ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)):
+        return ""
+    if not collect.robots(url, detail=True).can_fetch(collect.AGENT, url):
+        return ""
+    return collect.fetch(url, detail=True)
+
+
+def page_posts(html, wants):
+    found = {post_link("https://www." + m) for m in LINK.findall(html)} - {""}
+    return {url for url in found if _link(url)[0] == wants}
+
+
+def accounts(event, hits, wants):
+    """The account named by the most sites. One site, or a tie, proves nothing.
+
+    A page titled after the organizer counts fully, one that only mentions it by half.
+    """
+    sites = defaultdict(dict)
+    for hit in hits:
+        title, text = str(hit.get("title", "")), str(hit.get("description", ""))[:20000]
+        site = ".".join((urlsplit(str(hit.get("link", ""))).hostname or "").split(".")[-2:])
+        known = [n for n in names(event["host"]) if len(n) >= 3]
+        weight = 1 if any(n in compact(title) for n in known) else 0.5 if any(n in compact(text) for n in known) else 0
+        if not weight:
+            continue
+        found = set()
+        for link in LINK.findall(text):
+            home = account_link("https://www." + link.rstrip("."))
+            if home and _link(home)[0] == wants:
+                found.add(home.lower())
+        if wants == "instagram":
+            found.update(f"https://www.instagram.com/{h.rstrip('.').lower()}/" for h in HANDLE.findall(text))
+        # A page listing many accounts is a directory, not a statement about this organizer.
+        if len(found) <= 3:
+            for home in found:
+                sites[home][site] = max(weight, sites[home].get(site, 0))
+    votes = {home: sum(by.values()) for home, by in sites.items()}
+    ranked = sorted(votes, key=votes.get, reverse=True)
+    if not ranked or votes[ranked[0]] < 2 or (len(ranked) > 1 and votes[ranked[1]] == votes[ranked[0]]):
+        return ""
+    return ranked[0] if account_link(ranked[0]) else ""
+
+
+def choose(event, hits, read=public_page):
     """Return (post, account). Two equally good answers are no answer."""
-    provider = PLATFORMS[event["platform"]]
-    posts, accounts = {}, set()
+    wants = PLATFORMS[event["platform"]]
+    own, reported, homes, pages = {}, set(), set(), 0
     for hit in hits:
         url, title = str(hit.get("link", "")), collect.clean(str(hit.get("title", "")))[:200]
         text = title + " " + collect.clean(str(hit.get("description", "")))[:3000]
-        if _link(url)[0] != provider:
-            continue
-        post = post_link(url)
-        if post:
-            score = matches(event, title, text)
+        if _link(url)[0]:
+            if _link(url)[0] != wants:
+                continue
+            post, home = post_link(url), account_link(url)
+            score = matches(event, title, text) if post else 0
             if score:
-                posts[post] = max(score, posts.get(post, 0))
-            continue
-        home = account_link(url)
-        if home and owned(event, title) and OFFICIAL.search(url + " " + text):
-            accounts.add(home)
-    best = max(posts.values(), default=0)
-    top = [url for url, score in posts.items() if score == best]
-    return top[0] if len(top) == 1 else "", accounts.pop() if len(accounts) == 1 else ""
+                own[post] = max(score, own.get(post, 0))
+            elif home and owned(event, title) and OFFICIAL.search(url + " " + text):
+                homes.add(home)
+        elif pages < PAGES and not unread(url) and described(event, title, text):
+            pages += 1
+            try:
+                found = page_posts(read(url), wants)
+            except ERRORS:
+                continue
+            # A page with several posts does not say which one belongs to this event.
+            if len(found) == 1:
+                reported |= found
+    best = max(own.values(), default=0)
+    top = [url for url, score in own.items() if score == best] or list(reported)
+    home = homes.pop() if len(homes) == 1 else "" if homes else accounts(event, hits, wants)
+    return top[0] if len(top) == 1 else "", home
 
 
 def query(event):
     end = date.fromisoformat(event["end"])
-    host = " ".join(re.sub(r"\([^)]*\)", " ", event["host"]).split())[:50]
-    return " ".join([host, event["platform"], *terms(event)[:3], f"{end.year}년 {end.month}월 이벤트"])
+    winners = f"{event['winners']}명 " if event.get("winners") else ""
+    prize = " ".join((event.get("prize") or "").split("·")[0].split())[:24]
+    return " ".join(filter(None, [host_name(event), *terms(event)[:2], prize, "이벤트",
+                                  f"{winners}{end.month}월 {end.day}일 마감", event["platform"]]))
+
+
+def host_name(event):
+    return " ".join(re.sub(r"\([^)]*\)", " ", event["host"]).split())[:50]
 
 
 def ollama_items(text, key, count=10):
@@ -213,26 +305,36 @@ def fill(items, previous, search):
         saved = old.get("webLink")
         if isinstance(saved, dict) and all(old.get(k) == event.get(k) for k in IDENTITY):
             event["webLink"] = saved
-            if saved.get("post") or saved.get("checked") == today or saved.get("tries", 0) >= TRIES:
+            if saved.get("post") or (saved.get("v") == VERSION and (
+                    saved.get("checked") == today or saved.get("tries", 0) >= TRIES)):
                 continue
         if old.get("directUrl") and old.get("directKind") != "post":
             continue
         todo.append(event)
     if search is None:
         return True
+    known = {(e["host"], e["platform"]): e["webLink"]["account"] for e in [*previous.values(), *items]
+             if isinstance(e.get("webLink"), dict) and e["webLink"].get("account")}
     # New events first, then the ones that close soonest.
     todo.sort(key=lambda e: (e.get("webLink", {}).get("tries", 0), e["end"]))
-    stop = time.monotonic() + BUDGET
-    for event in todo[:SEARCHES]:
-        if time.monotonic() >= stop:
+    stop, calls = time.monotonic() + BUDGET, 0
+    for event in todo:
+        if calls >= SEARCHES or time.monotonic() >= stop:
             break
+        who = event["host"], event["platform"]
         try:
+            calls += 1
             post, account = choose(event, search(query(event)))
+            account = account or known.get(who, "")
+            if not post and not account and calls < SEARCHES:
+                calls += 1
+                account = choose(event, search(f"{host_name(event)} 공식 홈페이지 {event['platform']} 주소"))[1]
         except ERRORS:
             return False
-        old = event.get("webLink", {})
-        event["webLink"] = dict(post=post, account=account or old.get("account", ""), checked=today,
-                                tries=old.get("tries", 0) + 1)
+        if account:
+            known[who] = account
+        event["webLink"] = dict(v=VERSION, post=post, account=account, checked=today,
+                                tries=event.get("webLink", {}).get("tries", 0) + 1)
     return True
 
 

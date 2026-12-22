@@ -36,8 +36,18 @@ ACCOUNT = hit(HOME, "한국도로교통공단 (@koroad_official) • Instagram p
               "한국도로교통공단 공식 인스타그램 입니다 다함께 #교통안전")
 
 
+# Another site's page about the same event, as the search API returns it.
+REPORT = dict(link="https://events.example.com/e/1", title="[한국도로교통공단] 교통안전 자화자찬 댓글 이벤트",
+              description="한국도로교통공단 온누리 상품권 마감 12월 27일(일) 추첨 40명 1. @koroad_official 팔로우")
+PAGE = f'<a href="{POST}/">원문</a>'
+PUBLIC_PAGE = post_search.public_page
+
+
 class TestPostSearch(unittest.TestCase):
     def setUp(self):
+        reader = patch("post_search.public_page", side_effect=AssertionError("network"))
+        reader.start()
+        self.addCleanup(reader.stop)
         for name in ("desk.now", "collect.now", "event_agent.now"):
             clock = patch(name, return_value=STAMP)
             clock.start()
@@ -82,6 +92,64 @@ class TestPostSearch(unittest.TestCase):
     def test_two_equal_posts_need_review(self):
         self.assertEqual(self.choose(hit(), hit("https://www.instagram.com/p/Other12345"))[0], "")
 
+    def test_original_post_from_matching_page(self):
+        def read(url, html=PAGE):
+            return html
+        self.assertEqual(post_search.choose(self.event, [REPORT], read)[0], POST)
+        text = REPORT["description"]
+        wrong = {
+            "deadline": dict(description=text.replace("27일", "25일")),
+            "winners": dict(description=text.replace("40명", "140명")),
+            "organizer": dict(title="교통안전 댓글 이벤트", description=text.replace("한국도로교통공단", "도로공사")),
+            "winners notice": dict(title="[한국도로교통공단] 당첨자 발표"),
+            "listing site": dict(link="https://www.eventhouse.kr/sites/x"),
+        }
+        for name, change in wrong.items():
+            with self.subTest(name):
+                self.assertEqual(post_search.choose(self.event, [{**REPORT, **change}],
+                                                    lambda url: self.fail("read"))[0], "")
+        # A page with several posts, another platform or no post is not an answer.
+        for html in (PAGE + "https://www.instagram.com/p/Other12345/", "https://www.facebook.com/a/posts/123456", ""):
+            self.assertEqual(post_search.choose(self.event, [REPORT], lambda url: html)[0], "")
+        # Two pages that disagree cancel out, and one unreadable page does not stop the other.
+        other = dict(REPORT, link="https://b.example.org/2")
+        self.assertEqual(post_search.choose(self.event, [REPORT, other], lambda url: PAGE if "events" in url
+                                            else "https://www.instagram.com/p/Other12345/")[0], "")
+        def flaky(url):
+            if "events" in url:
+                raise OSError
+            return PAGE
+        self.assertEqual(post_search.choose(self.event, [REPORT, other], flaky)[0], POST)
+
+    def test_account_needs_independent_sites(self):
+        def page(site, text, title="한국도로교통공단 소개"):
+            return dict(link=f"https://{site}/x", title=title, description=text)
+        one = page("a.example.com", "https://www.instagram.com/koroad_official/")
+        two = page("b.example.org", "문의 @KOROAD_official.")
+        self.assertEqual(self.choose(one, two), ("", HOME))
+        self.assertEqual(self.choose(one, page("c.example.com", "@koroad_official")), ("", ""))  # same site
+        self.assertEqual(self.choose(one, dict(two, title="맛집", description="@koroad_official")), ("", ""))
+        self.assertEqual(self.choose(one, two, page("c.kr", "@other_one"), page("d.net", "@other_one")), ("", ""))
+        self.assertEqual(self.choose(one, page("e.net", "@a_one @b_two @c_three @koroad_official")), ("", ""))
+
+    def test_only_public_crawlable_pages(self):
+        real = PUBLIC_PAGE
+        for url in ("http://a.example.com/", "https://127.0.0.1/", "https://localhost/", "https://u@a.example.com/",
+                    "https://a.example.com:8443/", "https://www.instagram.com/p/abcdef/", "https://eventhouse.kr/x"):
+            self.assertEqual(real(url), "")
+        private = [(0, 0, 0, "", ("10.0.0.5", 443))]
+        public = [(0, 0, 0, "", ("93.184.216.34", 443))]
+        with patch("post_search.socket.getaddrinfo", return_value=private), patch("collect.fetch") as fetch:
+            self.assertEqual(real("https://a.example.com/x"), "")
+            fetch.assert_not_called()
+        with patch("post_search.socket.getaddrinfo", return_value=public), patch("collect.robots") as robots, \
+                patch("collect.fetch", return_value=PAGE) as fetch:
+            robots.return_value.can_fetch.return_value = False
+            self.assertEqual(real("https://a.example.com/x"), "")
+            fetch.assert_not_called()
+            robots.return_value.can_fetch.return_value = True
+            self.assertEqual(real("https://a.example.com/x"), PAGE)
+
     def test_city_hall_and_generic_names(self):
         event = dict(self.event, host="포천시")
         self.assertTrue(post_search.owned(event, "포천시청 (@pocheon) • Instagram"))
@@ -93,24 +161,41 @@ class TestPostSearch(unittest.TestCase):
         def search(text):
             calls.append(text)
             return [ACCOUNT]
-        items = [dict(self.event, url=f"{self.event['url']}{i}") for i in range(12)]
+        items = [dict(self.event, url=f"{self.event['url']}{i}") for i in range(25)]
         self.assertTrue(post_search.fill(items, {}, search))
         self.assertEqual(len(calls), post_search.SEARCHES)
         self.assertNotIn("http", calls[0])
-        self.assertIn("한국도로교통공단 인스타그램", calls[0])
-        # The next run handles the remaining two only, and keeps earlier results.
+        self.assertRegex(calls[0], "^한국도로교통공단 .*40명 12월 27일 마감 인스타그램$")
+        # The next run handles the remaining five only, and keeps earlier results.
         previous = {e["url"]: e for e in items}
         again = [{k: v for k, v in e.items() if k != "webLink"} for e in items]
         calls.clear()
         post_search.fill(again, previous, search)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 5)
         self.assertTrue(all(e["webLink"]["account"] == HOME for e in again))
         # A new day retries, but not forever. A changed event starts over.
         for tries, title, expected in ((1, None, 1), (3, None, 0), (3, "바뀐 행사", 1)):
-            old = dict(self.event, webLink=dict(post="", account=HOME, checked="2026-12-21", tries=tries))
+            old = dict(self.event, webLink=dict(post="", account=HOME, checked="2026-12-21", tries=tries, v=post_search.VERSION))
             calls.clear()
             post_search.fill([dict(self.event, **({"details": title} if title else {}))], {old["url"]: old}, search)
             self.assertEqual(len(calls), expected)
+
+    def test_older_results_and_shared_accounts(self):
+        old = dict(self.event, webLink=dict(post="", account="", checked="2026-12-22", tries=3))
+        calls, item = [], dict(self.event)
+        post_search.fill([item], {old["url"]: old}, lambda text: calls.append(text) or [])
+        self.assertEqual(len(calls), 2)  # the event, then the organizer
+        # An account found for one event serves the organizer's other events.
+        known = dict(self.event, url="other", webLink=dict(post="", account=HOME, checked="2026-12-22", tries=1))
+        calls.clear()
+        item = dict(self.event)
+        post_search.fill([item], {"other": known}, lambda text: calls.append(text) or [])
+        self.assertEqual((len(calls), item["webLink"]["account"]), (1, HOME))
+
+    def test_free_ticket_notes_are_not_a_topic(self):
+        event = dict(self.event, source=collect.TICKET, title="커피 쿠폰", prize="커피 쿠폰",
+                     details="참여 자격 · 누구나\n난이도 · 쉬움", steps="신호등 이름 짓기")
+        self.assertEqual(post_search.terms(event)[:2], ["신호등", "이름"])
 
     def test_skip_events_with_a_link(self):
         for extra in (dict(entryUrl="https://form.naver.com/response/abc"), dict(end="2026-12-21"),
