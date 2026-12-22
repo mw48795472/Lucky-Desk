@@ -1,4 +1,5 @@
 import 'auto_entry_page.dart';
+import 'result_check.dart';
 import 'calendar.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -539,6 +540,33 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       reset();
       error = '세션이 만료됐습니다. 다시 로그인하세요.';
     });
+  }
+
+  /// Record won or lost for entered events whose announcement has passed.
+  Future<void> openResults() async {
+    final base = snapshot!;
+    FocusScope.of(context).unfocus();
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ResultCheckPage(
+          key: ValueKey(base.key),
+          events: base.events,
+          today: base.today,
+          open: browse,
+          onMark: (ids, state) async {
+            // One change at a time, each against the latest version.
+            var current = snapshot!;
+            for (final id in ids) {
+              await cloud.mark(current, id, {'state': state});
+              current = await cloud.load(current);
+              if (mounted) setState(() => accept(current));
+            }
+            return current.events;
+          },
+        ),
+      ),
+    );
   }
 
   /// The user picked this event. Personal details stay on the phone.
@@ -1576,6 +1604,23 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 pageHeader(data),
+                if (dueResults(events, data.today) case final due
+                    when due.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    color: const Color(0xFFFFF8E1),
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.emoji_events_outlined,
+                        color: Color(0xFF7A5300),
+                      ),
+                      title: Text('발표가 지난 응모 ${due.length}건'),
+                      subtitle: const Text('당첨 여부 기록하기'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: busy || stale ? null : openResults,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                   controller: query,
