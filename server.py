@@ -31,7 +31,7 @@ TYPES = {"/": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=u
          "/lucky.png": "image/png", "/usagi.png": "image/png",
          "/social.js": "text/javascript; charset=utf-8",
          "/insights.js": "text/javascript; charset=utf-8", "/insights.css": "text/css; charset=utf-8",
-         "/survey.js": "text/javascript; charset=utf-8", "/entry.js": "text/javascript; charset=utf-8", "/results.js": "text/javascript; charset=utf-8", "/survey.css": "text/css; charset=utf-8",
+         "/survey.js": "text/javascript; charset=utf-8", "/entry.js": "text/javascript; charset=utf-8", "/results.js": "text/javascript; charset=utf-8", "/platforms.js": "text/javascript; charset=utf-8", "/survey.css": "text/css; charset=utf-8",
          "/agent.js": "text/javascript; charset=utf-8", "/agent.css": "text/css; charset=utf-8"}
 HTML = "text/html; charset=utf-8"
 

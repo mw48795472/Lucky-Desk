@@ -214,6 +214,9 @@ function bookmark(e:DeskEvent) {
 function externalLink(url:string,label:string,cls='') {
   return url ? `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}${icon('external',15)}</a>` : '';
 }
+function siteLink(url:string,label:string){
+  return externalLink(url,label).replace('>','>'+PlatformIcons.badge(label,20));
+}
 const currentPages=()=>(data.officialPages||[]).filter(([,end])=>end>=localDate());
 function directLink(e:DeskEvent) {
   if(e.closed)return '';
@@ -301,7 +304,7 @@ function sites() {
     ['슈퍼투데이','https://www.suto.co.kr/bbs/board.php?bo_table=cpevent'],
     ['대한민국 구석구석','https://korean.visitkorea.or.kr/list/travelbenefit.do?service=event']
   ];
-  const grid=(items:string[][])=>`<div class="siteGrid">${items.map(([label,url])=>externalLink(url,label)).join('')}</div>`;
+  const grid=(items:string[][])=>`<div class="siteGrid">${items.map(([label,url])=>siteLink(url,label)).join('')}</div>`;
   dialog('응모 사이트',`<div class="directory">
     <h3>자동 수집하는 사이트</h3>
     ${data.feeds.map(f=>`<div class="feed">${externalLink(f.url,f.source)}
@@ -328,7 +331,7 @@ function row(e:DeskEvent) {
       <span class="desc"><strong>${e.unread?'<b class="fresh">신규</b>':''}${esc(e.title)}</strong>
         <small class="byline"><span class="organizer">${esc(e.host)}</span>${e.host===e.source?'':'<span class="sourceName"><em>·</em>'+esc(e.source)+'</span>'}${duplicate?' <b class="alert">유사 응모</b>':''} ${estimateMini(e)}</small>
       </span></button>
-    <div class="type"><span class="tag m${data.methods.indexOf(e.method)}">${esc(e.method)}</span></div>
+    <div class="type">${PlatformIcons.list(e)}<span class="tag m${data.methods.indexOf(e.method)}">${esc(e.method)}</span></div>
     <div class="people">${e.winners?e.winners.toLocaleString()+'명':'미정'}</div>
     ${deadline(e)}
     <div class="rowActions">
@@ -690,7 +693,7 @@ function details(e:DeskEvent) {
   dialog(!e.closed&&e.state==='open'&&target?'응모하기':'이벤트 상세',`<div class="detail">
     <div class="entryHero">
       <div class="heading"><div><small>${esc(e.host)}</small><h3>${esc(e.title)}</h3></div>${bookmark(e)}</div>
-      <div class="entryMeta"><b>${icon('clock',15)}${due}</b>${e.end?`<span>${byDate(e.end,true)} ${endTime(e)}</span>`:''}
+      <div class="entryMeta"><b>${icon('clock',15)}${due}</b>${e.end?`<span>${byDate(e.end,true)} ${endTime(e)}</span>`:''}${PlatformIcons.tags(e)}
         ${e.winners?`<span>당첨 ${e.winners.toLocaleString()}명</span>`:''}</div>
     </div>
     ${SurveyDraft.panel(e)}
