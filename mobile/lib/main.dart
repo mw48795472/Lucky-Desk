@@ -391,6 +391,24 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       if (mounted) reset();
     }
   });
+
+  /// Open the web app signed in as this account, or plainly if that fails.
+  Future<void> openWeb() async {
+    final base = snapshot;
+    if (base == null || base.account.isEmpty) return browse(context, origin);
+    String address = origin;
+    try {
+      address = await cloud.webHandoff(base);
+    } on CloudError catch (e) {
+      if (mounted && e.status != 404) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('자동 로그인 없이 웹을 열어요. ${e.message}')),
+        );
+      }
+    }
+    if (mounted) await browse(context, address);
+  }
+
   Future<void> accountSettings() async {
     if (busy) return;
     if (snapshot?.account.isEmpty == true) {
@@ -1106,8 +1124,8 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   icon: const Icon(Icons.refresh),
                 ),
                 IconButton(
-                  onPressed: () => browse(context, origin),
-                  tooltip: '웹앱 열기',
+                  onPressed: busy ? null : openWeb,
+                  tooltip: '웹앱 열기 (자동 로그인)',
                   icon: const Icon(Icons.open_in_new),
                 ),
                 const SizedBox(width: 4),

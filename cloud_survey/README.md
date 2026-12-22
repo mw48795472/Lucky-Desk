@@ -101,3 +101,23 @@ SQL 테스트는 `@electric-sql/pglite`를 설치한 디렉터리를 사용한�
 **공용 클라우드 작업기**: `survey-release/pc_cloud.sql`을 `pc_links.sql` 다음에 한 번 적용하고, Vercel 환경 변수 `LUCKY_CLOUD_WORKER_KEY`(32자 이상 무작위 값)를 추가한 뒤 오버레이를 다시 배포합니다. GitHub Actions의 **Luck Bunny cloud AI worker**가 같은 값을 `X-Lucky-Cloud-Key` 헤더로 보내 `op=pc`의 `cloud-claim`, `cloud-complete`를 호출합니다. 계정 로그인 없이 동작하고, 본인 PC가 연결된 계정의 작업은 가져가지 않습니다. 작업기가 20분 안에 응답한 적이 있으면 PC가 없는 계정도 `queue`할 수 있으며 목록에 `pcLinks.cloud=true`로 표시됩니다.
 
 테스트는 위 서버 단위 검사 목록에 `test_pc_link_service`를 포함하고, `python3 -B test_pc_links_web.py`로 상태와 새로고침을 검사합니다. SQL 검사에는 계정 격리와 중복 요청, 작업 만료, 공지 변경과 연결 해제가 포함됩니다.
+
+## 앱에서 웹 자동 로그인 (web-handoff)
+
+Android 앱의 **웹앱 열기** 버튼이 앱 계정으로 로그인된 웹을 엽니다. 아이디·비밀번호 계정(회원 세션)만 해당하며, 소유자 이메일 로그인과 서버 미설치 시에는 기존처럼 로그인 화면을 엽니다.
+
+흐름
+1. 앱 → `POST /api/cloud?op=web-handoff {"action":"issue"}` (기존 세션 쿠키 + `X-Lucky-Account`). 서버는 32바이트 무작위 코드를 만들고 **SHA-256 다이제스트만** 저장합니다. 유효 60초, 1회용, 계정당 동시 5개까지.
+2. 앱이 외부 브라우저로 `https://lucky-desk.vercel.app/handoff#code=…`를 엽니다. 코드는 URL **조각(#)** 에 있어 서버 로그·Referer에 남지 않습니다.
+3. `/handoff` 페이지가 주소에서 코드를 지운 뒤 `POST /api/cloud?op=web-handoff {"action":"redeem","code":"…"}`를 보냅니다. 서버가 코드를 사용 처리하고 브라우저에 새 로그인 세션을 만들면 `/`로 이동합니다.
+
+비공개 서버에 연결할 것 (이 저장소에는 비공개 로그인 코드가 없어 직접 연결해야 합니다)
+- `survey-release/web_handoffs.sql`을 DB에 적용합니다.
+- 비공개 핸들러의 `op` 분기에 `web-handoff`를 추가합니다:
+  `status, body, cookies = web_handoff.handle(env, fields, prefix, headers, authenticate, db_client, start_session)`
+  응답에 `cookies`의 각 값을 `Set-Cookie` 헤더로 붙입니다. `redeem`은 로그인 전 요청이므로 세션 검사 없이 이 함수로 보내야 합니다.
+- `start_session(username)`은 기존 아이디 로그인 성공 처리와 같은 코드로 정지 계정 확인과 세션 생성을 하고, 로그인 때와 같은 속성(HttpOnly·Secure·SameSite)의 `Set-Cookie` 값 목록을 돌려줍니다. 실패하면 빈 목록을 돌려줍니다.
+- `/handoff`를 `web/handoff.html`로 연결하고 `Cache-Control: no-store`, `Referrer-Policy: no-referrer`를 붙입니다. `/web/handoff.js`도 제공합니다.
+- 웹 시작 코드에서 `sessionStorage.luckyHandoffAccount`를 한 번 읽어 일반 로그인 후 저장하는 계정명과 같은 곳에 저장하고 지웁니다(`X-Lucky-Account`용).
+
+시험: `PYTHONPATH=survey-release:.. python -m unittest test_web_handoff`

@@ -325,6 +325,17 @@ class Cloud {
     if (result['ok'] != true) throw const CloudError('계정 복구를 확인할 수 없습니다.');
   }
 
+  /// A one-time link that opens the web app signed in as this account.
+  /// The code is in the fragment, expires in 60 seconds and works once.
+  Future<String> webHandoff(Snapshot account) async {
+    final result = await send('web-handoff', {'action': 'issue'}, account.key);
+    final code = result['code'];
+    if (code is! String || !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(code)) {
+      throw const CloudError('웹 연결 코드를 받지 못했습니다.');
+    }
+    return '$origin/handoff#code=$code';
+  }
+
   Future<String> issueCode(Snapshot account, String current) async {
     if (current.isEmpty) throw const CloudError('현재 비밀번호를 입력하세요.');
     final result = await send('recovery-code', {
