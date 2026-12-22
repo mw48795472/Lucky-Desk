@@ -42,7 +42,7 @@ def assemble(source, output):
     for path in ('pc_link_service.py', 'web/pc-links.js', 'web/pc-links.css', 'event_analysis.py', 'web/proof-events.js', 'web/proof.js', 'web/proof.css',
                  'comment_ai.py', 'comment_analysis.py', 'comment_service.py', 'web/comment.js', 'web/comment.css',
                  'member_session.py', 'member_profile.py', 'web/profile.js', 'web/profile.css',
-                 'web_handoff.py', 'web/handoff.js', 'web/handoff.html',
+                 'web_handoff.py', 'handoff_login.py', 'web/handoff.js', 'web/handoff.html',
                  'survey_forms.py', 'survey_service.py', 'static/survey.css', 'static/survey.js',
                  'static/survey-platforms.css', 'static/survey-platforms.js'):
         files[path] = (root / 'survey-release' / path).read_bytes()

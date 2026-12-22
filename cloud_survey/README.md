@@ -111,13 +111,9 @@ Android 앱의 **웹앱 열기** 버튼이 앱 계정으로 로그인된 웹을 
 2. 앱이 외부 브라우저로 `https://lucky-desk.vercel.app/handoff#code=…`를 엽니다. 코드는 URL **조각(#)** 에 있어 서버 로그·Referer에 남지 않습니다.
 3. `/handoff` 페이지가 주소에서 코드를 지운 뒤 `POST /api/cloud?op=web-handoff {"action":"redeem","code":"…"}`를 보냅니다. 서버가 코드를 사용 처리하고 브라우저에 새 로그인 세션을 만들면 `/`로 이동합니다.
 
-비공개 서버에 연결할 것 (이 저장소에는 비공개 로그인 코드가 없어 직접 연결해야 합니다)
-- `survey-release/web_handoffs.sql`을 DB에 적용합니다.
-- 비공개 핸들러의 `op` 분기에 `web-handoff`를 추가합니다:
-  `status, body, cookies = web_handoff.handle(env, fields, prefix, headers, authenticate, db_client, start_session)`
-  응답에 `cookies`의 각 값을 `Set-Cookie` 헤더로 붙입니다. `redeem`은 로그인 전 요청이므로 세션 검사 없이 이 함수로 보내야 합니다.
-- `start_session(username)`은 기존 아이디 로그인 성공 처리와 같은 코드로 정지 계정 확인과 세션 생성을 하고, 로그인 때와 같은 속성(HttpOnly·Secure·SameSite)의 `Set-Cookie` 값 목록을 돌려줍니다. 실패하면 빈 목록을 돌려줍니다.
-- `/handoff`를 `web/handoff.html`로 연결하고 `Cache-Control: no-store`, `Referrer-Policy: no-referrer`를 붙입니다. `/web/handoff.js`도 제공합니다.
-- 웹 시작 코드에서 `sessionStorage.luckyHandoffAccount`를 한 번 읽어 일반 로그인 후 저장하는 계정명과 같은 곳에 저장하고 지웁니다(`X-Lucky-Account`용).
+서버 연결
+- `survey-release/web_handoffs.sql`을 DB에 **한 번** 적용합니다. 적용 전에는 앱이 기존처럼 로그인 화면을 엽니다.
+- `survey-release/handoff_login.py`가 요청을 처리합니다. 코드가 확인되면 비밀번호 로그인과 같은 `begin-login`, `login` RPC로 새 세션을 만들고 같은 속성(HttpOnly·Secure·SameSite)의 쿠키를 보냅니다. 코드 확인 요청은 로그인과 같은 접속자별 횟수 제한을 받습니다.
+- 비공개 웹 원본에 필요한 수정은 `web-edits.json`에 있습니다. `prepare_auth.py`는 `op=web-handoff`를 연결하고, `build.mjs`는 `/handoff`와 `/web/handoff.js`를 내보내며, `vercel.json`은 `/handoff`에 `Cache-Control: no-store`를 붙입니다. `web/cloud.js`는 `/handoff`가 남긴 `sessionStorage.luckyHandoffAccount`를 지웁니다. 계정명은 로그인 쿠키로 불러온 `data` 응답에서 받습니다.
 
-시험: `PYTHONPATH=survey-release:.. python -m unittest test_web_handoff`
+시험: `PYTHONPATH=survey-release:.. python -m unittest test_web_handoff test_handoff_login`
