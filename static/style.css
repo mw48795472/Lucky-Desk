@@ -61,7 +61,7 @@ nav button.active:after{content:"";position:absolute;height:3px;border-radius:5p
 .alertEnd,.alertItem>.ico{font-size:12px;color:#527360}
 .actions .primary{height:41px;padding:0 17px}
 #hero{isolation:isolate;overflow:hidden;margin:28px 0 18px;position:relative;border-radius:23px;background:linear-gradient(107deg,#e0f6e9 0%,#ddf6eb 52%,#c4f1dc 100%);padding:28px 3.7% 27px}
-.rings{position:absolute;inset:0;z-index:-2;background:var(--clover) left -26px bottom -34px/132px no-repeat,var(--clover-mint) left 47% top 22px/34px no-repeat,var(--clover) left 55% bottom 18px/58px no-repeat,var(--clover-mint) right 2% top 18px/26px no-repeat}
+.rings{position:absolute;inset:0;z-index:-2;background:var(--clover) left -34px bottom -52px/186px no-repeat,var(--clover-mint) left 46% top 14px/50px no-repeat,var(--clover) left 54% bottom 8px/84px no-repeat,var(--clover-mint) right 1.5% top 12px/38px no-repeat}
 .bunny{position:absolute;width:38%;max-width:454px;height:auto;right:3.3%;bottom:-20px;z-index:-1;filter:drop-shadow(0 12px 14px #0a63350c)}
 .intro{width:60%;max-width:660px}
 h1{font-size:clamp(24px,2.3vw,32px);font-weight:760;color:#113c2a;letter-spacing:-.065em}
@@ -266,7 +266,7 @@ dt{color:var(--muted)}dd{white-space:pre-line}
 .greenDialog .dialogTop h2:before{content:"";width:23px;height:23px;background:url('/icon.svg') center/contain no-repeat}
 .greenDialog .icon{color:#428064}
 .greenDialog .detail{padding-top:0}
-.entryHero{margin:0 -26px;background:var(--clover) right -6px bottom -16px/104px no-repeat,var(--clover-mint) right 104px bottom 12px/32px no-repeat,var(--clover) right 74px top 70px/22px no-repeat,linear-gradient(105deg,#e0f6e9,#c4f1dc);padding:21px 26px}
+.entryHero{margin:0 -26px;background:var(--clover) right -14px bottom -44px/150px no-repeat,var(--clover-mint) right 82px top 8px/44px no-repeat,var(--clover) right 140px bottom 38px/32px no-repeat,linear-gradient(105deg,#e0f6e9,#c4f1dc);padding:21px 26px}
 .entryHero .heading{justify-content:space-between;align-items:flex-start}
 .entryHero .heading small{color:#215c43;font-size:18px;font-weight:650}
 .entryHero .heading h3{font-size:22px;line-height:1.4;color:#103f2a}
