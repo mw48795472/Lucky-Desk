@@ -27,6 +27,31 @@ void main() {
     await expectLater(api.load(first), throwsA(isA<CloudError>()));
   });
 
+  testWidgets('event detail offers the KakaoTalk channel to add', (t) async {
+    Future<Json> fake(String op, Json body, String? account) async {
+      if (op != 'data') return {};
+      final data = payload();
+      (data['events'] as List).first.addAll({
+        'steps': '소방청 카카오톡 채널 친구 추가 후 네이버폼 제출',
+        'relatedLinks': [
+          ['카카오톡 채널 추가 · 소방청', 'https://pf.kakao.com/_LxixfhC/friend'],
+        ],
+      });
+      return data;
+    }
+
+    await t.pumpWidget(MaterialApp(home: Desk(transport: fake)));
+    await t.enterText(find.byType(TextField).first, 'bunny');
+    await t.enterText(find.byType(TextField).last, 'test');
+    await t.tap(find.text('로그인'));
+    await t.pumpAndSettle();
+    await reveal(t, find.text('봄 설문'));
+    await t.tap(find.text('봄 설문'));
+    await t.pumpAndSettle();
+    expect(find.text('추가할 카카오톡 채널'), findsOneWidget);
+    expect(find.text('채널 추가 열기'), findsOneWidget);
+  });
+
   for (final conflict in [false, true]) {
     testWidgets('record update with version conflict=$conflict', (t) async {
       int writes = 0;
@@ -79,8 +104,17 @@ void main() {
       );
       await t.tap(find.byKey(const Key('account')));
       await t.pumpAndSettle();
-      expect(find.text('bunny님'), findsOneWidget);
-      expect(find.textContaining(conflict ? '응모 0건' : '응모 1건'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('account-hero')),
+          matching: find.text('bunny님'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        t.widget<Semantics>(find.byKey(const Key('stat-응모'))).properties.label,
+        conflict ? '응모 0건' : '응모 1건',
+      );
     });
   }
 }

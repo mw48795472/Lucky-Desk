@@ -100,6 +100,9 @@ void main() {
     expect(find.text('대시보드'), findsOneWidget);
     await t.tap(find.byKey(const Key('account')));
     await t.pumpAndSettle();
+    // Logout sits at the bottom of the account sheet, below the menus.
+    await t.ensureVisible(find.text('로그아웃'));
+    await t.pumpAndSettle();
     await t.tap(find.text('로그아웃'));
     await t.pumpAndSettle();
     expect(ops.last, 'logout');

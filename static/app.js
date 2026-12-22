@@ -1,5 +1,9 @@
 // Generated from src/static/app.ts by npm run build.
 "use strict";
+// Where AI text goes. Cloudflare failures are retried on this PC.
+function aiTarget() {
+    return data.ai.backend === 'local' ? '이 PC의 Ollama(qwen3:4b)' : 'Cloudflare Workers AI(연결 실패 시 이 PC의 Ollama)';
+}
 async function api(path, body, signal) {
     const res = await fetch('/api/' + path, body ? {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store', signal
@@ -83,7 +87,7 @@ function toggleAutoAI() {
         return;
     }
     if (!modal.open)
-        toast(autoAI ? '다음 검색부터 로컬 AI로 요약합니다.' : 'AI 요약을 수동으로 전환했습니다.');
+        toast(autoAI ? '다음 검색부터 AI로 요약합니다.' : 'AI 요약을 수동으로 전환했습니다.');
 }
 const localDate = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
 function toast(msg) {
@@ -715,9 +719,9 @@ async function settings() {
     ${data.feeds.map(f => `<div class="feed"><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.source)} ${icon('external', 14)}</a><small>${f.fetched ? f.fetched.slice(0, 16).replace('T', ' ') + (f.pages ? ' · ' + f.pages + '페이지' : '') + ' · ' + f.size + '건' + (f.updated ? ' · 변경 ' + f.updated + '건' : '') : '수집 전'}</small></div>`).join('')}
     <h3>SNS 연결</h3><p>${data.login ? esc(data.login) + ' 로그인 사용 중' : '이 PC 전용'} · 예약 수집 계정 ${data.socialFeeds.length}개</p>
     <button class="outline" data-social="setup">계정과 확장 프로그램 설정</button>
-    <h3>로컬 AI 요약</h3><p id="model">Ollama 연결 확인 중…</p>
+    <h3>AI 요약</h3><p id="model">AI 연결 확인 중…</p>
     <button class="aiSwitch" data-action="autoAI" role="switch" aria-checked="false">검색할 때 AI 자동 요약<span></span></button>
-    <p>검색한 상위 공지 2건과 질문만 이 PC의 Qwen3에 보냅니다. 메모는 포함하지 않습니다. 응모와 발표 확인은 원문에서 직접 진행하세요.</p>
+    <p>검색한 상위 공지 2건과 질문만 ${aiTarget()}에 보냅니다. 메모는 포함하지 않습니다. 응모와 발표 확인은 원문에서 직접 진행하세요.</p>
     <h3>자동 응모</h3><p>선택한 이벤트의 구글폼을 내 정보로 채워 열어요. 기본은 제출 전 확인입니다.</p>
     <button class="outline" data-action="autoEntry">내 정보와 응모 기록</button>
     <h3>내 데이터</h3><p>등록된 이벤트 ${data.events.length}건과 개인 기록은 이 PC의 SQLite 파일에 저장됩니다.</p>
@@ -726,7 +730,7 @@ async function settings() {
     const model = await api('model');
     const status = document.querySelector('#model');
     if (status)
-        status.textContent = model.ready ? '연결됨 · ' + model.model : 'Ollama에서 qwen3:4b를 실행하면 AI 요약을 사용할 수 있습니다.';
+        status.textContent = model.ready ? (model.backend === 'local' ? '연결됨 · ' : '사용 중 · ') + model.label : 'Ollama에서 qwen3:4b를 실행하면 AI 요약을 사용할 수 있습니다.';
 }
 function exportData() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -748,7 +752,7 @@ function showAnswer() {
     }).join('\n') : '일치하는 자료가 없습니다. 경품명이나 참여 방식으로 다시 검색해 보세요.';
     $('#response').innerHTML = `<div class="titlebar"><h3>${icon('sparkles')} ${q.answer ? 'AI 요약' : '공지 검색'} · ${esc(q.text)}</h3><button class="icon" data-nav="home" aria-label="검색 종료">${icon('x')}</button></div>
     <p>${esc(q.answer || msg)}</p><div class="sources">${rows.map((e, i) => `<button class="chip" data-action="detail" data-id="${e.id}">[${i + 1}] ${esc(e.host)} ${icon('right', 14)}</button>`).join('')}
-    ${!q.answer && rows.length ? `<button class="primary" data-action="ai" ${q.loading ? 'disabled' : ''}>${icon('sparkles', 16)}${q.loading ? '로컬 AI 요약 중…' : 'AI로 요약하기'}</button>` : ''}</div>
+    ${!q.answer && rows.length ? `<button class="primary" data-action="ai" ${q.loading ? 'disabled' : ''}>${icon('sparkles', 16)}${q.loading ? 'AI 요약 중…' : 'AI로 요약하기'}</button>` : ''}</div>
     ${q.note ? '<small>' + esc(q.note) + '</small>' : ''}`;
 }
 let serial = 0;
@@ -768,27 +772,27 @@ async function generate() {
     if (!q || q.loading)
         return;
     q.loading = true;
-    q.note = '이 PC의 Qwen3가 공지를 읽는 동안 아래 목록을 이용할 수 있습니다.';
+    q.note = 'AI가 공지를 읽는 동안 아래 목록을 이용할 수 있습니다.';
     showAnswer();
     const started = performance.now();
     const timer = setInterval(() => {
         const label = document.querySelector('#response [data-action="ai"]');
         if (ui.query === q && label)
-            label.textContent = '로컬 AI 요약 중 · ' + Math.floor((performance.now() - started) / 1000) + '초';
+            label.textContent = 'AI 요약 중 · ' + Math.floor((performance.now() - started) / 1000) + '초';
     }, 1000);
     try {
         const out = await api('answer', { question: q.text });
         q.answer = out.answer;
         q.refs = out.refs;
         const messages = {
-            cached: 'Qwen3 · 같은 질문과 공지의 이전 요약입니다. 응모 전 원문을 확인하세요.',
-            generated: 'Qwen3 · 응모 전 원문을 확인하세요.',
+            cached: '같은 질문과 공지의 이전 요약입니다. 응모 전 원문을 확인하세요.',
+            generated: out.model + ' · 응모 전 원문을 확인하세요.',
             busy: '이전 요약을 생성 중입니다. 잠시 후 다시 시도하세요.',
             offline: 'Ollama 또는 qwen3:4b를 찾지 못했습니다. 공지 검색은 계속 이용할 수 있습니다.',
             invalid: '답변의 출처를 확인하지 못해 공지 내용을 보여드립니다.',
             empty: '일치하는 공지가 없습니다. 다시 검색해 보세요.'
         };
-        q.note = messages[out.status] || '로컬 AI 요약에 실패해 공지 내용을 보여드립니다.';
+        q.note = messages[out.status] || 'AI 요약에 실패해 공지 내용을 보여드립니다.';
     }
     catch (e) {
         q.note = 'AI 요약에 실패했습니다. 공지 내용은 계속 볼 수 있습니다.';

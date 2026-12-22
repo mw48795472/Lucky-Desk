@@ -6,6 +6,9 @@ already agrees on the organizer, deadline and number of winners, and only if its
 robots.txt allows it. Instagram, Facebook and the listing sites are never opened.
 Without a post, the organizer's account may be offered when independent sites agree
 on it, always as an account and never as the event's post.
+
+Events that ask people to add a KakaoTalk channel get that channel's own add page,
+but only when the channel's name is exactly the name in the notice.
 """
 import ipaddress
 import json
@@ -51,6 +54,11 @@ TRIES = 3       # one search a day for an event that has no result yet
 UNREAD = ("instagram.com", "facebook.com", "eventhouse.kr", "freeticket.co.kr", "suto.co.kr")
 LINK = re.compile(r"(?:https?://)?(?:www\.|m\.)?((?:instagram|facebook)\.com/[A-Za-z0-9_./-]+)")
 HANDLE = re.compile(r"(?<![\w.])@([A-Za-z0-9_.]{3,30})")
+CHANNELS = 5    # Kakao channel searches per source and collection run
+KAKAO_VERSION = 1
+KAKAO = re.compile(r"(?:카카오톡?|카톡)\s*(?:공식\s*)?(?:플러스\s*)?(?:채널|친구|플친)[을를]?\s*(?:친구\s*)?(?:추가|등록|맺기)"
+                   r"|플친\s*(?:추가|맺기)")
+KAKAO_PAGE = re.compile(r"https?://pf\.kakao\.com/(_[A-Za-z0-9]{3,20})(?:/friend)?/?")
 IDENTITY = ("host", "title", "details", "end", "steps", "platform", "winners")
 ERRORS = (OSError, HTTPException, ValueError, KeyError, TypeError)
 
@@ -294,8 +302,91 @@ def wanted(event, today):
             and not event.get("entryUrl") and not event.get("entryUrls") and not event.get("directory"))
 
 
+def channel_name(event):
+    """The channel the notice asks for, else None. It is often not the organizer's full name."""
+    steps = event.get("steps") or ""
+    asked = KAKAO.search(steps)
+    if not asked:
+        return None
+    before = [w for w in re.findall(r"[가-힣A-Za-z0-9]+", steps[:asked.start()]) if w not in ("공식", "official")]
+    word = before[-1] if before else ""
+    if len(word) >= 3 and word not in COMMON and not re.search(r"(?:고|후|및|기|에서|으로)$", word):
+        return word
+    return host_name(event)
+
+
+def kakao_name(text):
+    return re.sub(r"([시군구])청$", r"\1", re.sub(r"공식$|^공식", "", compact(text)))
+
+
+def channel(name, hits):
+    """Add page of the one channel with exactly this name. '…고객센터' or '…햇살론' is another channel."""
+    found = set()
+    for hit in hits:
+        page = KAKAO_PAGE.fullmatch(str(hit.get("link", "")).split("?")[0])
+        title = re.search(r"카카오톡\s*채널\s*[-|]\s*(.+)", collect.clean(str(hit.get("title", ""))))
+        if page and title and kakao_name(title[1]) == kakao_name(name):
+            found.add(f"https://pf.kakao.com/{page[1]}/friend")
+    return found.pop() if len(found) == 1 else ""
+
+
 def fill(items, previous, search):
     """Attach results to a refreshed listing. Returns False when the search API failed."""
+    channels = keep_channels(items, previous)
+    return fill_posts(items, previous, search) and fill_channels(channels, previous, search)
+
+
+def keep_channels(items, previous):
+    """Carry stored channels over first, so a failed search never loses one."""
+    today = collect.now().date().isoformat()
+    todo = []
+    for event in items:
+        name = channel_name(event)
+        if not name or (event.get("end") or "") < today:
+            continue
+        saved = previous.get(event["url"], {}).get("kakaoLink")
+        if isinstance(saved, dict) and saved.get("name") == name and saved.get("v") == KAKAO_VERSION:
+            event["kakaoLink"] = saved
+            if saved.get("url") or saved.get("checked") == today or saved.get("tries", 0) >= TRIES:
+                continue
+        todo.append((name, event))
+    return sorted(todo, key=lambda pair: pair[1]["end"])
+
+
+def fill_channels(todo, previous, search):
+    if search is None:
+        return True
+    today = collect.now().date().isoformat()
+    known = {e["kakaoLink"]["name"]: e["kakaoLink"]["url"] for e in previous.values()
+             if isinstance(e.get("kakaoLink"), dict) and e["kakaoLink"].get("url")
+             and e["kakaoLink"].get("v") == KAKAO_VERSION}
+    calls = 0
+    for name, event in todo:
+        if name not in known:
+            if calls >= CHANNELS:
+                continue
+            calls += 1
+            try:
+                known[name] = channel(name, search(f"{name} 카카오톡 채널 pf.kakao.com"))
+            except ERRORS:
+                return False
+        event["kakaoLink"] = dict(v=KAKAO_VERSION, name=name, url=known[name], checked=today,
+                                  tries=event.get("kakaoLink", {}).get("tries", 0) + 1)
+    return True
+
+
+def attach_channel(event):
+    """Offer the channel beside any entry link. Adding it is always the person's own tap."""
+    found = event.get("kakaoLink")
+    if not isinstance(found, dict) or found.get("name") != channel_name(event):
+        return
+    url = str(found.get("url") or "")
+    if KAKAO_PAGE.fullmatch(url) and url.startswith("https://"):
+        event["relatedLinks"] = [*(r for r in event.get("relatedLinks", []) if r[1] != url),
+                                 (f"카카오톡 채널 추가 · {found['name']}", url)]
+
+
+def fill_posts(items, previous, search):
     today = collect.now().date().isoformat()
     todo = []
     for event in items:

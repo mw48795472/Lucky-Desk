@@ -288,7 +288,7 @@ void main() {
       expect(find.text('설문 답변 · AI 초안'), findsOneWidget);
       expect(find.text('댓글 응모 · AI 초안'), findsOneWidget);
       await tap(t, find.text('닫기'));
-      await tap(t, find.byTooltip('플랫폼 선택'));
+      await tap(t, find.byTooltip('응모 방식 선택'));
       await tap(t, find.text('댓글형'));
       expect(find.text('기타 행사'), findsNothing);
       await tap(t, find.byTooltip('댓글 초안 열기'));

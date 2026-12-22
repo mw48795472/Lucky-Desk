@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import 'cloud.dart';
 import 'comment_links.dart';
+import 'follow_list.dart';
+import 'phone_store.dart';
 import 'proof_links.dart';
 import 'proof_page.dart';
 import 'comment_settings.dart';
@@ -35,6 +37,9 @@ class CommentPage extends StatefulWidget {
 
   /// Position in a run of comment events, such as (2, 5).
   final (int, int)? step;
+
+  /// Remembers, on this phone only, which accounts the person follows.
+  final PhoneStore store;
   const CommentPage({
     super.key,
     required this.cloud,
@@ -43,6 +48,7 @@ class CommentPage extends StatefulWidget {
     required this.open,
     this.onEntered,
     this.step,
+    this.store = const PhoneStore(),
   });
 
   @override
@@ -73,24 +79,83 @@ class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
   bool away = false, entered = false;
   String? error, notice;
 
+  /// Follow targets marked as followed on this phone, the person's own
+  /// Instagram handle (never a target) and the profile opened last.
+  Set<String> followed = {};
+  String own = '';
+  FollowTarget? opened;
+
   @override
   void initState() {
     super.initState();
     topic.text = commentTopic(widget.event['title'] ?? '');
     source.text = commentSource(widget.event);
     WidgetsBinding.instance.addObserver(this);
+    widget.store.follows(widget.account.key).then((saved) {
+      if (mounted) setState(() => followed = {...saved, ...followed});
+    });
     load();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        away &&
-        mounted &&
-        ModalRoute.of(context)?.isCurrent == true) {
+    if (state != AppLifecycleState.resumed ||
+        !mounted ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    if (opened != null) {
+      final target = opened!;
+      opened = null;
+      askFollowed(target);
+    } else if (away) {
       away = false;
       askEntered();
     }
+  }
+
+  List<FollowTarget> followTargetsNow() => followTargets(
+    source.text,
+    postAddress(url.text),
+    required: tasks.containsKey('follow'),
+    skip: {
+      for (final f in friends) f.replaceFirst('@', '').toLowerCase(),
+      if (own.isNotEmpty) own,
+    },
+  );
+
+  late final channels = channelTargets(widget.event);
+
+  /// Adding a KakaoTalk channel also counts as a follow task, so an event may
+  /// have that task without any account to follow.
+  bool get asksFollow =>
+      tasks.containsKey('follow') &&
+      (!needsChannel(widget.event) ||
+          RegExp(r'팔로|맞팔|구독|follow', caseSensitive: false).hasMatch(source.text));
+
+  Future<void> setFollowed(FollowTarget target, bool yes) async {
+    setState(() {
+      if (yes) {
+        followed = {...followed, target.key};
+      } else {
+        followed = {...followed}..remove(target.key);
+      }
+    });
+    await widget.store.saveFollows(widget.account.key, followed);
+  }
+
+  /// Opens the profile or KakaoTalk channel; the person follows or adds it there.
+  Future<void> openProfile(FollowTarget target) async {
+    if (busy) return;
+    opened = target;
+    await widget.open(context, target.url);
+  }
+
+  /// Back from a profile: remember the follow if the person says so.
+  Future<void> askFollowed(FollowTarget target) async {
+    if (followed.contains(target.key)) return;
+    final yes = await askFollow(context, target);
+    if (yes && mounted) await setFollowed(target, true);
   }
 
   @override
@@ -191,6 +256,9 @@ class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
     interests.text = p['interests'] ?? '';
     emoji = p['emoji'] == true;
     friends = (p['friends'] as List).cast<String>().map((f) => '@$f').toList();
+    own = p['instagram'] is String
+        ? (p['instagram'] as String).toLowerCase()
+        : '';
     selected.removeWhere((s) => s.startsWith('@'));
   }
 
@@ -377,6 +445,16 @@ class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
         if (!tasks.containsKey(k)) k: _labels[k]!,
     };
     final picks = {...checked};
+    final targets = followTargetsNow();
+    final all = [...targets, ...channels];
+    // An account still to be found means the step is not known to be done.
+    if (rows.containsKey('follow') &&
+        all.isNotEmpty &&
+        (targets.isNotEmpty || !asksFollow) &&
+        (channels.isNotEmpty || !needsChannel(widget.event)) &&
+        all.every((t) => followed.contains(t.key))) {
+      picks.add('follow');
+    }
     final record = widget.onEntered != null;
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -408,6 +486,16 @@ class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
                         picks.remove(entry.key);
                       }
                     }),
+                  ),
+                if (postAddress(url.text) case final link?)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const Key('check-comment'),
+                      onPressed: () => widget.open(context, link),
+                      icon: const Icon(Icons.open_in_new, size: 18),
+                      label: const Text('게시물에서 내 댓글 확인'),
+                    ),
                   ),
                 const SizedBox(height: 8),
                 FilledButton(
@@ -515,6 +603,7 @@ class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
       r'@[\w.]+',
     ).allMatches(text.text.toLowerCase()).map((m) => m[0]).toSet().length;
     final labels = Theme.of(context).textTheme;
+    final targets = followTargetsNow();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -526,6 +615,25 @@ class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
             overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: 12),
+          if (asksFollow || targets.isNotEmpty) ...[
+            FollowChecklist(
+              targets: targets,
+              followed: followed,
+              onOpen: openProfile,
+              onChanged: setFollowed,
+            ),
+            const Divider(height: 24),
+          ],
+          if (needsChannel(widget.event)) ...[
+            FollowChecklist(
+              channels: true,
+              targets: channels,
+              followed: followed,
+              onOpen: openProfile,
+              onChanged: setFollowed,
+            ),
+            const Divider(height: 24),
+          ],
           KeyedSubtree(
             key: editorKey,
             child: field(text, '내 댓글', 1000, lines: 3, stored: true),

@@ -479,13 +479,20 @@
   },
   "destinations.py": {
     "before": "4f2d8c44db2e6a8509f4ca3214baae9b530908261c56b4b0b96221b0a9d641c0",
-    "after": "b72c4b080e5dc6646ce6f100a34374dc0b2e236e3334fb0d86e02e4f56bb1e74",
+    "after": "00af53772b58aba53e5231fb7a1a277c93367d283e4ead646d6b2f6bf94fd94e",
     "edits": [
       [
         5,
         5,
         [
           "import post_search\n"
+        ]
+      ],
+      [
+        149,
+        149,
+        [
+          "    post_search.attach_channel(event)\n"
         ]
       ],
       [

@@ -291,6 +291,7 @@ def attach(event, saved):
         event["channelPage"] = CHANNEL_PAGES[key]
     if key in RELATED:
         event["relatedLinks"] = RELATED[key]
+    post_search.attach_channel(event)
     directory = event.get("directory", {})
     if directory.get("announcement") and event.get("announcement") and directory["announcement"] != event["announcement"]:
         directory = {}

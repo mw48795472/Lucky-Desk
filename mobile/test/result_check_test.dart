@@ -52,6 +52,82 @@ void main() {
     );
   });
 
+  test('an Instagram event links the organizer, stories, post and DMs', () {
+    final links = resultLinks({
+      ...event('ig', 'entered'),
+      'title': '봄 기대평 이벤트',
+      'steps': '1. @luck.shop 계정 팔로우\n2. 친구 @april 태그 댓글',
+      'url': 'https://www.instagram.com/p/abcD_4/?igsh=x',
+    });
+    expect(links.map((l) => l.$1), [
+      '게시물 · 내 댓글 확인',
+      '@luck.shop 프로필',
+      '@luck.shop 스토리',
+      '인스타 DM함',
+      '당첨자 발표 검색',
+    ]);
+    final urls = {for (final (label, url) in links) label: url};
+    expect(urls['@luck.shop 프로필'], 'https://www.instagram.com/luck.shop/');
+    expect(
+      urls['@luck.shop 스토리'],
+      'https://www.instagram.com/stories/luck.shop/',
+    );
+    expect(urls['인스타 DM함'], instagramInbox);
+  });
+
+  test('a Facebook event links its page and post, without stories or DMs', () {
+    final links = resultLinks({
+      ...event('fb', 'entered'),
+      'url': 'https://www.facebook.com/luckpage/posts/123',
+    });
+    expect(links.map((l) => l.$1), [
+      '게시물 · 내 댓글 확인',
+      '@luckpage 프로필',
+      '당첨자 발표 검색',
+    ]);
+  });
+
+  test('an Instagram notice without a post still links the inbox', () {
+    final links = resultLinks({
+      ...event('note', 'entered'),
+      'steps': '인스타그램 @host_kr 팔로우 후 DM 확인',
+    });
+    expect(links.map((l) => l.$1), [
+      '원문 공지',
+      '@host_kr 프로필',
+      '@host_kr 스토리',
+      '인스타 DM함',
+      '당첨자 발표 검색',
+    ]);
+  });
+
+  testWidgets('the DM link comes with a warning about fake winner DMs', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ResultCheckPage(
+          events: [
+            {
+              ...event('ig', 'entered', announcement: '2026-12-20'),
+              'steps': '@luck.shop 팔로우',
+              'url': 'https://www.instagram.com/p/abcD_4',
+            },
+            event('plain', 'entered', announcement: '2026-12-20'),
+          ],
+          today: today,
+          open: (_, url) async => opened.add(url),
+          onMark: (ids, state) async => [],
+        ),
+      ),
+    );
+    expect(find.textContaining('사칭일 수 있어요'), findsOneWidget);
+    await tester.tap(find.text('인스타 DM함'));
+    await tester.pumpAndSettle();
+    expect(opened, [instagramInbox]);
+  });
+
   testWidgets('records one or many and drops them from the list', (
     tester,
   ) async {

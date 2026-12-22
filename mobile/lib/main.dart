@@ -5,9 +5,12 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'account.dart';
+import 'account_sheet.dart';
+import 'sns.dart';
 import 'comment_links.dart';
 import 'comment_page.dart';
 import 'event_analysis_page.dart';
+import 'follow_list.dart';
 import 'entry_links.dart';
 import 'pc_monitor.dart';
 import 'pc_status_page.dart';
@@ -91,6 +94,12 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   String error = '', filter = '전체';
   String platform = '';
   final channels = <Json, Set<String>>{};
+
+  /// The SNS each event involves, picked separately from how it is entered,
+  /// so a Google Form entry that also needs an Instagram comment is in both.
+  String sns = '';
+  List<String> snsList = const [];
+  final snsOf = <Json, Set<String>>{};
   List<String> platforms = const [];
   int page = 0;
   DateTime? synced;
@@ -259,6 +268,9 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     platform = '';
     channels.clear();
     platforms = const [];
+    sns = '';
+    snsOf.clear();
+    snsList = const [];
     synced = null;
     stale = false;
     counts = {};
@@ -295,11 +307,20 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   void accept(Snapshot value) {
     snapshot = value;
     channels.clear();
+    snsOf.clear();
     for (final e in value.events) {
-      channels[e] = eventPlatforms(e);
+      snsOf[e] = eventSns(e);
+      channels[e] = eventPlatforms(e)
+        ..removeWhere((name) => snsName(name) != null);
       if (isCommentEvent(e)) channels[e]!.add('댓글형');
       if (isProofEvent(e)) channels[e]!.add('구독 인증');
     }
+    final social = snsOf.values.expand((values) => values).toSet();
+    snsList = [
+      for (final name in [...snsNames, otherSns])
+        if (social.contains(name)) name,
+    ];
+    if (!snsList.contains(sns)) sns = '';
     final available = channels.values.expand((values) => values).toSet();
     platforms = [
       for (final name in ['구독 인증', '댓글형', '네이버폼', '구글폼'])
@@ -430,6 +451,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       ),
     );
     if (!mounted || outcome == null) return;
+    // Forget what this phone kept for a deleted account.
+    final gone = snapshot?.key;
+    if (outcome == AccountOutcome.deleted && gone != null) {
+      widget.store.saveFollows(gone, {});
+    }
     if (outcome == AccountOutcome.expired ||
         outcome == AccountOutcome.changed ||
         outcome == AccountOutcome.deleted) {
@@ -662,6 +688,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
             cloud: cloud,
             account: data,
             open: browse,
+            store: widget.store,
             step: (i + 1, ids.length),
             onEntered: () async {
               await markEntered(event);
@@ -753,6 +780,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
           cloud: cloud,
           account: base,
           open: browse,
+          store: widget.store,
           onEntered: () async {
             await markEntered(event);
             entered = true;
@@ -798,7 +826,18 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
             },
           ),
           onSurvey: () => openSurvey(item, sheet: context),
-          onComment: () => openComments(item, sheet: context),
+          onComment: () async {
+            await openComments(item, sheet: context);
+            if (context.mounted) redraw(() {});
+          },
+          channels: item['closed'] != true && needsChannel(item)
+              ? ChannelCard(
+                  event: item,
+                  account: base.key,
+                  store: widget.store,
+                  open: browse,
+                )
+              : null,
           onAutoEntry: () => openAutoEntry(item, context),
         ),
       ),
@@ -814,22 +853,16 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     });
   }
 
-  Widget updateButton({bool onDark = false}) => TextButton.icon(
-    style: onDark
-        ? TextButton.styleFrom(
-            foregroundColor: Colors.white,
-            padding: EdgeInsets.zero,
-          )
-        : null,
-    onPressed: busy
-        ? null
-        : () {
-            FocusScope.of(context).unfocus();
-            Navigator.push<void>(
-              context,
-              MaterialPageRoute(builder: (_) => const UpdatePage()),
-            );
-          },
+  void openUpdate() {
+    FocusScope.of(context).unfocus();
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const UpdatePage()),
+    );
+  }
+
+  Widget updateButton() => TextButton.icon(
+    onPressed: busy ? null : openUpdate,
     icon: const Icon(Icons.system_update, size: 18),
     label: const Text('앱 업데이트'),
   );
@@ -1181,6 +1214,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (sheet) {
         // Close the sheet first so each action opens over the home screen.
@@ -1190,117 +1224,25 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                 Navigator.pop(sheet);
                 action();
               };
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: accountCard(data, close),
-          ),
+        return AccountSheet(
+          name: data.displayName == '내 계정' ? '내 계정' : '${data.displayName}님',
+          synced: '${TimeOfDay.fromDateTime(synced!).format(context)} 동기화',
+          events: data.events,
+          settingsLabel: data.account.isEmpty ? '웹에서 비밀번호 설정' : '계정 설정',
+          notice: pendingProfile == null
+              ? null
+              : '가입은 완료됐지만 기본 정보를 저장하지 못했습니다. 내 정보에서 다시 저장하세요.',
+          admin: data.admin,
+          onProfile: close(openProfile),
+          onSettings: close(accountSettings),
+          onPc: stale ? null : close(openPcStatus),
+          onAdmin: stale ? null : close(openAdmin),
+          onWeb: close(openWeb),
+          onUpdate: close(openUpdate),
+          onPrivacy: () => browse(context, privacyUrl),
+          onLogout: close(logout),
         );
       },
-    );
-  }
-
-  Widget accountCard(
-    Snapshot data,
-    void Function()? Function(void Function()) close,
-  ) {
-    final events = data.events;
-    final played = events.where((e) => e['state'] != 'open').length;
-    final won = events.where((e) => e['state'] == 'won').length;
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: pine,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${data.displayName}   ·   ${TimeOfDay.fromDateTime(synced!).format(context)} 동기화',
-            style: const TextStyle(color: mint),
-          ),
-          Wrap(
-            spacing: 18,
-            children: [
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.zero,
-                ),
-                icon: const Icon(Icons.person_outline),
-                onPressed: close(openProfile),
-                label: const Text('내 정보'),
-              ),
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.zero,
-                ),
-                icon: const Icon(Icons.manage_accounts_outlined),
-                onPressed: close(accountSettings),
-                label: Text(data.account.isEmpty ? '웹에서 비밀번호 설정' : '계정 설정'),
-              ),
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.zero,
-                ),
-                icon: const Icon(Icons.computer),
-                onPressed: stale ? null : close(openPcStatus),
-                label: const Text('PC 연결'),
-              ),
-              if (data.admin)
-                TextButton.icon(
-                  key: const Key('admin'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    padding: EdgeInsets.zero,
-                  ),
-                  icon: const Icon(Icons.admin_panel_settings_outlined),
-                  onPressed: stale ? null : close(openAdmin),
-                  label: const Text('관리자'),
-                ),
-              updateButton(onDark: true),
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.zero,
-                ),
-                icon: const Icon(Icons.logout),
-                onPressed: close(logout),
-                label: const Text('로그아웃'),
-              ),
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.zero,
-                ),
-                icon: const Icon(Icons.privacy_tip_outlined),
-                onPressed: () => browse(context, privacyUrl),
-                label: const Text('개인정보처리방침'),
-              ),
-            ],
-          ),
-          if (pendingProfile != null)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 12),
-              child: Text(
-                '가입은 완료됐지만 기본 정보를 저장하지 못했습니다. 내 정보에서 다시 저장하세요.',
-                style: TextStyle(color: Colors.white),
-              ),
-            ),
-          Text(
-            '응모 $played건    당첨 $won건',
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-              fontSize: 23,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1405,10 +1347,39 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     });
   }
 
+  /// A filter chip that opens a menu: SNS or how to enter.
+  Widget picker({
+    required String tooltip,
+    required IconData icon,
+    required String label,
+    required String all,
+    required List<String> options,
+    required String value,
+    required ValueChanged<String> onSelected,
+  }) => Padding(
+    padding: const EdgeInsets.only(right: 8),
+    child: PopupMenuButton<String>(
+      tooltip: tooltip,
+      initialValue: value,
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        for (final name in ['', ...options])
+          PopupMenuItem(value: name, child: Text(name.isEmpty ? all : name)),
+      ],
+      child: Chip(
+        label: Text(value.isEmpty ? label : value),
+        avatar: Icon(icon, size: 17),
+        backgroundColor: value.isEmpty ? Colors.white : mint,
+        labelStyle: const TextStyle(color: pine, fontWeight: FontWeight.w600),
+      ),
+    ),
+  );
+
   void openPage(int i) => setState(() {
     page = i;
     filter = '전체';
     platform = '';
+    sns = '';
     query.clear();
   });
 
@@ -1565,6 +1536,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
           page == 2 && e['state'] == 'open')
         return false;
       if (platform.isNotEmpty && !channels[e]!.contains(platform)) return false;
+      if (sns.isNotEmpty && !snsOf[e]!.contains(sns)) return false;
       if (filter == '진행 중' && e['closed'] == true) return false;
       if (filter == '오늘 마감' && (e['closed'] == true || e['days'] != 0))
         return false;
@@ -1572,6 +1544,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       if (states.containsKey(filter) && e['state'] != filter) return false;
       return term.isEmpty ||
           channels[e]!.any((channel) => channel.toLowerCase().contains(term)) ||
+          snsOf[e]!.any((name) => name.toLowerCase().contains(term)) ||
           [
             'title',
             'host',
@@ -1654,33 +1627,25 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
+                      if (snsList.isNotEmpty)
+                        picker(
+                          tooltip: 'SNS 선택',
+                          icon: Icons.public,
+                          label: 'SNS',
+                          all: '모든 SNS',
+                          options: snsList,
+                          value: sns,
+                          onSelected: (next) => setState(() => sns = next),
+                        ),
                       if (platforms.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: PopupMenuButton<String>(
-                            tooltip: '플랫폼 선택',
-                            initialValue: platform,
-                            onSelected: (next) =>
-                                setState(() => platform = next),
-                            itemBuilder: (_) => [
-                              for (final name in ['', ...platforms])
-                                PopupMenuItem(
-                                  value: name,
-                                  child: Text(name.isEmpty ? '모든 플랫폼' : name),
-                                ),
-                            ],
-                            child: Chip(
-                              label: Text(platform.isEmpty ? '플랫폼' : platform),
-                              avatar: const Icon(Icons.tune, size: 17),
-                              backgroundColor: platform.isEmpty
-                                  ? Colors.white
-                                  : mint,
-                              labelStyle: const TextStyle(
-                                color: pine,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
+                        picker(
+                          tooltip: '응모 방식 선택',
+                          icon: Icons.tune,
+                          label: '응모 방식',
+                          all: '모든 방식',
+                          options: platforms,
+                          value: platform,
+                          onSelected: (next) => setState(() => platform = next),
                         ),
                       for (final k in [
                         '전체',
@@ -1794,6 +1759,9 @@ class Editor extends StatefulWidget {
   final VoidCallback onAnalysis, onSurvey, onComment;
   final VoidCallback? onAutoEntry, onCounts;
   final Estimate? estimate;
+
+  /// KakaoTalk channels to add, when the event asks for one.
+  final Widget? channels;
   const Editor({
     super.key,
     required this.event,
@@ -1803,6 +1771,7 @@ class Editor extends StatefulWidget {
     this.onAutoEntry,
     this.onCounts,
     this.estimate,
+    this.channels,
   });
   @override
   State<Editor> createState() => _EditorState();
@@ -1955,7 +1924,11 @@ class _EditorState extends State<Editor> {
                           runSpacing: 4,
                           children: [
                             if (method.isNotEmpty) Tag(method),
-                            if (platform.isNotEmpty && platform != method)
+                            for (final name in eventSns(e))
+                              Tag(name, color: snsInk, background: snsTint),
+                            if (platform.isNotEmpty &&
+                                platform != method &&
+                                snsName(platform) == null)
                               Tag(platform),
                             if (due != null)
                               Tag(
@@ -1977,6 +1950,12 @@ class _EditorState extends State<Editor> {
                       onCounts: widget.onCounts,
                     ),
                   InfoGrid(event: e),
+                  if (widget.channels != null)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: box,
+                      child: widget.channels,
+                    ),
                   FilledButton.icon(
                     onPressed: widget.onAnalysis,
                     icon: const Icon(Icons.auto_awesome),

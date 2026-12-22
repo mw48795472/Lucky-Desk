@@ -1,7 +1,7 @@
 name: luck_bunny
 description: Luck Bunny Android companion
 publish_to: none
-version: 0.5.13+24
+version: 0.5.18+29
 environment:
   sdk: ^3.8.0
 dependencies:
@@ -14,3 +14,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/bunny.png
+    - assets/usagi.webp

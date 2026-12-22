@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import collect
+import destinations
 from collect import HOUSE, KST, Listings
 from desk import Desk
 import event_agent
@@ -196,6 +197,65 @@ class TestPostSearch(unittest.TestCase):
         event = dict(self.event, source=collect.TICKET, title="커피 쿠폰", prize="커피 쿠폰",
                      details="참여 자격 · 누구나\n난이도 · 쉬움", steps="신호등 이름 짓기")
         self.assertEqual(post_search.terms(event)[:2], ["신호등", "이름"])
+
+    def kakao(self, steps="소화기 사진 촬영 소방청 카카오톡 채널 친구 추가 네이버폼 제출", **changes):
+        return dict(self.event, host="소방청", steps=steps, **changes)
+
+    @staticmethod
+    def channel_hit(key, name, path=""):
+        return dict(link=f"https://pf.kakao.com/{key}{path}", title=f"카카오톡채널 - {name}", description="")
+
+    def test_channel_named_in_the_notice(self):
+        cases = {
+            "소화기 사진 촬영 소방청 카카오톡 채널 친구 추가": "소방청",
+            "팔로우 예스24티켓 카카오톡 친구추가 댓글": "예스24티켓",
+            "응모번호 받기 → 서산시 공식 카카오톡 채널 친구 추가 후 캡처": "서산시",
+            "폼 제출 NH픽뱅크 카카오톡 친구추가": "NH픽뱅크",
+            "댓글 작성하고 카카오톡 채널 추가": "소방청",
+            "카카오톡 플러스친구 추가": "소방청",
+            "카카오톡 친구에게 공유하고 추가 응모": None,
+            "카카오페이 상품권 추첨, 채널 구독": None,
+        }
+        for steps, name in cases.items():
+            with self.subTest(steps):
+                self.assertEqual(post_search.channel_name(self.kakao(steps)), name)
+
+    def test_only_the_channel_with_exactly_that_name(self):
+        hit, add = self.channel_hit, "https://pf.kakao.com/_LxixfhC/friend"
+        own = hit("_LxixfhC", "소방청")
+        self.assertEqual(post_search.channel("소방청", [own, hit("_Other1", "소방청 고객센터")]), add)
+        self.assertEqual(post_search.channel("소방청", [own, hit("_LxixfhC", "소방청", "/friend")]), add)
+        self.assertEqual(post_search.channel("포천시청", [hit("_qTAxmxb", "포천시")]), "https://pf.kakao.com/_qTAxmxb/friend")
+        self.assertEqual(post_search.channel("NH저축은행", [hit("_pPAhd", "NH저축은행햇살론")]), "")
+        self.assertEqual(post_search.channel("소방청", [own, hit("_Copy12", "소방청")]), "")  # two of the same name
+        for link in ("https://pf.kakao.com.evil.example/_LxixfhC", "https://evil.example/pf.kakao.com/_LxixfhC"):
+            self.assertEqual(post_search.channel("소방청", [dict(own, link=link)]), "")
+
+    def test_channel_is_kept_and_shown_beside_the_entry_link(self):
+        calls = []
+        def search(text):
+            calls.append(text)
+            return [self.channel_hit("_LxixfhC", "소방청")]
+        first, second = self.kakao(directory={}, entryUrl="https://naver.me/x"), self.kakao(url="b", entryUrl="https://naver.me/y")
+        self.assertTrue(post_search.fill([first, second], {}, search))
+        self.assertEqual(calls, ["소방청 카카오톡 채널 pf.kakao.com"])  # one search per channel
+        self.assertEqual(first["kakaoLink"], second["kakaoLink"])
+        # A later run reuses it, also when the search API is down or missing.
+        def down(text):
+            raise OSError
+        for provider in (down, None):
+            again = self.kakao(entryUrl="https://naver.me/x")
+            post_search.fill([again], {first["url"]: first}, provider)
+            self.assertEqual(again["kakaoLink"], first["kakaoLink"])
+        fresh = self.kakao(entryUrl="https://naver.me/z", url="c")
+        self.assertFalse(post_search.fill([fresh], {}, down))
+        event = dict(first, id="x", closed=False)
+        destinations.attach(event, "https://form.naver.com/response/abc123")
+        self.assertEqual(event["directKind"], "saved")
+        self.assertIn(("카카오톡 채널 추가 · 소방청", "https://pf.kakao.com/_LxixfhC/friend"), event["relatedLinks"])
+        changed = dict(event, steps="댓글 작성", relatedLinks=[])
+        post_search.attach_channel(changed)
+        self.assertEqual(changed["relatedLinks"], [])
 
     def test_skip_events_with_a_link(self):
         for extra in (dict(entryUrl="https://form.naver.com/response/abc"), dict(end="2026-12-21"),
