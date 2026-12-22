@@ -216,6 +216,20 @@ void main() {
     expect(follow.value, isTrue);
   });
 
+  testWidgets('the entry sheet opens the post to check your own comment', (
+    t,
+  ) async {
+    final service = await open(t, FakeStore());
+    await t.ensureVisible(find.text('응모했어요'));
+    await t.tap(find.text('응모했어요'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('check-comment')));
+    await t.pumpAndSettle();
+    expect(service.opened, [post]);
+    // The sheet stays open to record the entry after checking.
+    expect(find.text('응모하셨나요?'), findsOneWidget);
+  });
+
   testWidgets('a remembered follow shows as done and can be cleared', (
     t,
   ) async {
