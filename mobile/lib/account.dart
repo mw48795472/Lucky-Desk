@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'cloud.dart';
 
-enum AccountOutcome { changed, recovered, expired, emailRequested }
+enum AccountOutcome { changed, recovered, expired, emailRequested, deleted }
 
 enum _Action {
   issue('복구 코드', '복구 코드 발급'),
@@ -12,7 +12,8 @@ enum _Action {
   verify('복구 이메일 등록', '인증번호 확인'),
   remove('복구 이메일 해제', '연결 해제'),
   request('복구 이메일로 인증', '인증번호 받기'),
-  reset('복구 이메일로 인증', '비밀번호 재설정');
+  reset('복구 이메일로 인증', '비밀번호 재설정'),
+  delete('계정 삭제', '계정 영구 삭제');
 
   const _Action(this.label, this.submit);
   final String label;
@@ -25,10 +26,14 @@ class AccountPage extends StatefulWidget {
     required this.cloud,
     this.account,
     this.loginId = '',
+    this.open,
   });
   final Cloud cloud;
   final Snapshot? account;
   final String loginId;
+
+  /// Opens a web page, such as the deletion request page.
+  final Future<void> Function(BuildContext, String)? open;
 
   @override
   State<AccountPage> createState() => _AccountPageState();
@@ -47,7 +52,14 @@ class _AccountPageState extends State<AccountPage> {
   final address = TextEditingController();
   final otp = TextEditingController();
   bool mailEnabled = false;
-  bool get mailMode => !actions.contains(action);
+  bool get mailMode => !actions.contains(action) && !deleting;
+  bool get deleting => action == _Action.delete;
+  bool get canDelete =>
+      signedIn && widget.account!.account.isNotEmpty && !widget.account!.owner;
+  bool understood = false;
+
+  /// The server has no deletion yet, so point to the request page.
+  bool noDeletion = false;
   bool busy = false;
 
   @override
@@ -63,6 +75,8 @@ class _AccountPageState extends State<AccountPage> {
       if (next == _Action.email && !id.text.contains('@')) id.clear();
       action = next;
       error = null;
+      understood = false;
+      noDeletion = false;
       address.clear();
       clearSecrets();
     });
@@ -158,10 +172,16 @@ class _AccountPageState extends State<AccountPage> {
         case _Action.email:
           await cloud.requestRecoveryEmail(id.text);
           if (mounted) Navigator.pop(context, AccountOutcome.emailRequested);
+        case _Action.delete:
+          await cloud.deleteAccount(widget.account!, secret.text);
+          if (mounted) Navigator.pop(context, AccountOutcome.deleted);
       }
     } on CloudError catch (e) {
       if (!mounted) return;
-      if (signedIn && e.status == 401) {
+      if (deleting && e.status == 404) {
+        noDeletion = true;
+        error = '아직 앱에서 바로 삭제할 수 없어요. 삭제 요청 페이지에서 요청해 주세요.';
+      } else if (signedIn && e.status == 401) {
         Navigator.pop(context, AccountOutcome.expired);
       } else {
         error = e.message;
@@ -233,7 +253,7 @@ class _AccountPageState extends State<AccountPage> {
                         child: const Text('보관했어요'),
                       ),
                     ] else ...[
-                      if (mailMode)
+                      if (mailMode || deleting)
                         Text(
                           action.label,
                           style: Theme.of(context).textTheme.titleLarge,
@@ -283,6 +303,8 @@ class _AccountPageState extends State<AccountPage> {
                           '계정 설정에서 미리 받은 복구 코드가 필요합니다. 복구 후 새 코드를 발급받으세요.',
                         _Action.email =>
                           '기존 소유자 이메일 계정 전용입니다. 메일의 링크에서 새 비밀번호를 설정한 뒤 앱에 로그인하세요.',
+                        _Action.delete =>
+                          '계정을 삭제하면 저장한 이벤트, 응모·당첨 기록, 메모, 댓글·설문 초안, 내 정보(이름·전화번호), 댓글 설정이 모두 지워지고 되돌릴 수 없어요. 인스타그램 등 다른 사이트에 직접 올린 글은 지워지지 않아요.',
                       }),
                       if (!signedIn)
                         field(
@@ -307,6 +329,17 @@ class _AccountPageState extends State<AccountPage> {
                         field(password, '새 비밀번호 (8~256자)'),
                         field(confirm, '새 비밀번호 확인'),
                       ],
+                      if (deleting)
+                        CheckboxListTile(
+                          key: const Key('delete-understood'),
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: understood,
+                          onChanged: busy
+                              ? null
+                              : (v) => setState(() => understood = v == true),
+                          title: const Text('되돌릴 수 없다는 것을 확인했어요'),
+                        ),
                       if (error != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
@@ -320,9 +353,48 @@ class _AccountPageState extends State<AccountPage> {
                       const SizedBox(height: 18),
                       if (busy) const LinearProgressIndicator(),
                       FilledButton(
-                        onPressed: busy ? null : submit,
+                        style: deleting
+                            ? FilledButton.styleFrom(
+                                backgroundColor: Theme.of(
+                                  context,
+                                ).colorScheme.error,
+                              )
+                            : null,
+                        onPressed: busy || (deleting && !understood)
+                            ? null
+                            : submit,
                         child: Text(action.submit),
                       ),
+                      if (deleting) ...[
+                        if (noDeletion && widget.open != null)
+                          OutlinedButton.icon(
+                            onPressed: () => widget.open!(context, deletionUrl),
+                            icon: const Icon(Icons.open_in_new),
+                            label: const Text('삭제 요청 페이지 열기'),
+                          ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => switchTo(actions.first),
+                          child: const Text('취소'),
+                        ),
+                      ] else if (canDelete && !mailMode) ...[
+                        const SizedBox(height: 28),
+                        const Divider(),
+                        TextButton.icon(
+                          key: const Key('delete-account'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: Theme.of(
+                              context,
+                            ).colorScheme.error,
+                          ),
+                          onPressed: busy
+                              ? null
+                              : () => switchTo(_Action.delete),
+                          icon: const Icon(Icons.person_remove_outlined),
+                          label: const Text('계정 삭제'),
+                        ),
+                      ],
                       if (mailEnabled) ...[
                         if (action == _Action.bind)
                           TextButton(

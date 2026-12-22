@@ -59,6 +59,10 @@
 
 회원의 이름, 전화번호, 이메일 원문, 댓글, 설문 답변과 비밀번호 정보는 응답에 넣지 않는다. 이메일 계정은 기존처럼 `em…` 식별자로만 보낸다.
 
+## 계정 삭제
+
+일반 회원은 Android **계정 설정 → 계정 삭제**에서 직접 삭제한다. 서버 명세는 [Google Play 등록 준비](../mobile/PLAY_RELEASE.md#서버-명세-계정-삭제)에 있다. 서버가 404를 돌려주면 앱은 [계정 삭제 안내](../docs/delete-account.html)를 연다.
+
 ## 서버 및 데이터베이스
 
 - 계정 및 설문 서비스 설치 후 `survey-release/comment_workspace.sql`을 한 번 적용한다. `POST /api/cloud?op=comment`는 `load`, `save`, `analyze`, `draft`, `prefs`, `savePrefs`를 지원한다. 댓글과 설정 저장에는 마지막으로 읽은 수정 번호가 필요하다. AI 초안은 기존 설문 서비스의 회원별 사용량 한도를 공유한다. 자동 게시 기능은 없다.

@@ -406,18 +406,21 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
           cloud: cloud,
           account: snapshot,
           loginId: user.text.trim(),
+          open: browse,
         ),
       ),
     );
     if (!mounted || outcome == null) return;
     if (outcome == AccountOutcome.expired ||
-        outcome == AccountOutcome.changed) {
+        outcome == AccountOutcome.changed ||
+        outcome == AccountOutcome.deleted) {
       setState(reset);
     }
     final message = switch (outcome) {
       AccountOutcome.expired => '세션이 만료됐습니다. 다시 로그인하세요.',
       AccountOutcome.recovered || AccountOutcome.changed => '새 비밀번호로 로그인하세요.',
       AccountOutcome.emailRequested => '등록된 소유자 이메일로만 복구 링크를 보냅니다. 메일함을 확인하세요.',
+      AccountOutcome.deleted => '계정과 저장한 기록을 삭제했어요. 그동안 이용해 주셔서 고마워요.',
     };
     ScaffoldMessenger.of(
       context,
@@ -489,10 +492,8 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     ),
   );
 
-  Future<void> openAdmin() => _openEventPage(
-    null,
-    (base, _) => AdminPage(account: base, cloud: cloud),
-  );
+  Future<void> openAdmin() =>
+      _openEventPage(null, (base, _) => AdminPage(account: base, cloud: cloud));
 
   Future<void> openSurvey(Json event, {BuildContext? sheet}) => _openEventPage(
     sheet,
@@ -991,6 +992,28 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                         ),
                       ],
                     ),
+                    if (joining)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 8),
+                        child: Text(
+                          '가입하면 개인정보처리방침에 따라 정보가 처리돼요. 만 14세 미만은 가입할 수 없어요.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: muted, fontSize: 13),
+                        ),
+                      ),
+                    Center(
+                      child: TextButton(
+                        key: const Key('privacy'),
+                        onPressed: () => browse(context, privacyUrl),
+                        child: const Text(
+                          '개인정보처리방침',
+                          style: TextStyle(
+                            color: muted,
+                            decoration: TextDecoration.underline,
+                          ),
+                        ),
+                      ),
+                    ),
                     if (!joining) Center(child: updateButton()),
                   ],
                 ),
@@ -1201,6 +1224,15 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                 icon: const Icon(Icons.logout),
                 onPressed: close(logout),
                 label: const Text('로그아웃'),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  padding: EdgeInsets.zero,
+                ),
+                icon: const Icon(Icons.privacy_tip_outlined),
+                onPressed: () => browse(context, privacyUrl),
+                label: const Text('개인정보처리방침'),
               ),
             ],
           ),
