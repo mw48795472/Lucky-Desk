@@ -19,6 +19,7 @@ from collect import HOUSE, SOURCES, TICKET, TicketDetails, now
 import entry_directory
 import entry_forms
 import discovery
+import llm
 import mcp_agent
 import post_search
 import rag
@@ -60,7 +61,8 @@ def fingerprint(event):
     fields = [event.get(k) for k in PUBLIC]
     if event["source"] == HOUSE:
         fields.extend([event.get("details"), event.get("announcement")])
-    return sha256(json.dumps([1, ai.MODEL, fields]).encode()).hexdigest()
+    # A new classifier, such as a custom model, analyzes notices again.
+    return sha256(json.dumps([1, llm.classifier(), fields]).encode()).hexdigest()
 
 
 def link_fingerprint(event):
@@ -463,7 +465,7 @@ def status(db, connection=None):
             remaining = max(0, average * (state["total"] - state["done"]) - min(average, spent))
         state.update(averageSeconds=average, remainingSeconds=remaining, elapsedSeconds=elapsed,
                      modelAverageSeconds=model / state["done"] if state["done"] else None)
-    state.update(enabled=bool(state["enabled"]), naver=settings(db)[2], limit=LIMIT, model=ai.MODEL)
+    state.update(enabled=bool(state["enabled"]), naver=settings(db)[2], limit=LIMIT, model=llm.classifier())
     state["webProvider"] = web_provider(state["naver"])
     return state
 
@@ -560,7 +562,7 @@ def run(db, key="", *, scheduled=False, background=False, budget=180, mode=""):
             # Without a search provider, fast mode only reads public source links.
             online = (not fast or batch is not None) and rag.ready()
             if mode == "web" and not online:
-                message = f"Ollama 연결 대기 · {ai.MODEL}을 확인하세요."
+                message = f"Ollama 연결 대기 · {llm.classifier()}을 확인하세요."
                 return
             todo = worklist(db, key, config, online, mode)
             details = TicketDetails()
