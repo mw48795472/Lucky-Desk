@@ -96,7 +96,7 @@ void main() {
     await tester.enterText(field('아이디 또는 이메일'), 'demo');
     await tester.enterText(field('비밀번호'), 'test');
     await tap(tester, find.text('로그인'));
-    await tap(tester, find.byTooltip('플랫폼 선택'));
+    await tap(tester, find.byTooltip('응모 방식 선택'));
     await tap(tester, find.text('네이버폼'));
     expect(find.text('우리 동네 소식'), findsOneWidget);
     expect(find.text('소식지'), findsNothing);

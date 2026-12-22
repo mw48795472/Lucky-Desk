@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'account.dart';
 import 'account_sheet.dart';
+import 'sns.dart';
 import 'comment_links.dart';
 import 'comment_page.dart';
 import 'event_analysis_page.dart';
@@ -92,6 +93,12 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   String error = '', filter = '전체';
   String platform = '';
   final channels = <Json, Set<String>>{};
+
+  /// The SNS each event involves, picked separately from how it is entered,
+  /// so a Google Form entry that also needs an Instagram comment is in both.
+  String sns = '';
+  List<String> snsList = const [];
+  final snsOf = <Json, Set<String>>{};
   List<String> platforms = const [];
   int page = 0;
   DateTime? synced;
@@ -260,6 +267,9 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     platform = '';
     channels.clear();
     platforms = const [];
+    sns = '';
+    snsOf.clear();
+    snsList = const [];
     synced = null;
     stale = false;
     counts = {};
@@ -296,11 +306,20 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
   void accept(Snapshot value) {
     snapshot = value;
     channels.clear();
+    snsOf.clear();
     for (final e in value.events) {
-      channels[e] = eventPlatforms(e);
+      snsOf[e] = eventSns(e);
+      channels[e] = eventPlatforms(e)
+        ..removeWhere((name) => snsName(name) != null);
       if (isCommentEvent(e)) channels[e]!.add('댓글형');
       if (isProofEvent(e)) channels[e]!.add('구독 인증');
     }
+    final social = snsOf.values.expand((values) => values).toSet();
+    snsList = [
+      for (final name in [...snsNames, otherSns])
+        if (social.contains(name)) name,
+    ];
+    if (!snsList.contains(sns)) sns = '';
     final available = channels.values.expand((values) => values).toSet();
     platforms = [
       for (final name in ['구독 인증', '댓글형', '네이버폼', '구글폼'])
@@ -1316,10 +1335,39 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     });
   }
 
+  /// A filter chip that opens a menu: SNS or how to enter.
+  Widget picker({
+    required String tooltip,
+    required IconData icon,
+    required String label,
+    required String all,
+    required List<String> options,
+    required String value,
+    required ValueChanged<String> onSelected,
+  }) => Padding(
+    padding: const EdgeInsets.only(right: 8),
+    child: PopupMenuButton<String>(
+      tooltip: tooltip,
+      initialValue: value,
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        for (final name in ['', ...options])
+          PopupMenuItem(value: name, child: Text(name.isEmpty ? all : name)),
+      ],
+      child: Chip(
+        label: Text(value.isEmpty ? label : value),
+        avatar: Icon(icon, size: 17),
+        backgroundColor: value.isEmpty ? Colors.white : mint,
+        labelStyle: const TextStyle(color: pine, fontWeight: FontWeight.w600),
+      ),
+    ),
+  );
+
   void openPage(int i) => setState(() {
     page = i;
     filter = '전체';
     platform = '';
+    sns = '';
     query.clear();
   });
 
@@ -1476,6 +1524,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
           page == 2 && e['state'] == 'open')
         return false;
       if (platform.isNotEmpty && !channels[e]!.contains(platform)) return false;
+      if (sns.isNotEmpty && !snsOf[e]!.contains(sns)) return false;
       if (filter == '진행 중' && e['closed'] == true) return false;
       if (filter == '오늘 마감' && (e['closed'] == true || e['days'] != 0))
         return false;
@@ -1483,6 +1532,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       if (states.containsKey(filter) && e['state'] != filter) return false;
       return term.isEmpty ||
           channels[e]!.any((channel) => channel.toLowerCase().contains(term)) ||
+          snsOf[e]!.any((name) => name.toLowerCase().contains(term)) ||
           [
             'title',
             'host',
@@ -1565,33 +1615,25 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
+                      if (snsList.isNotEmpty)
+                        picker(
+                          tooltip: 'SNS 선택',
+                          icon: Icons.public,
+                          label: 'SNS',
+                          all: '모든 SNS',
+                          options: snsList,
+                          value: sns,
+                          onSelected: (next) => setState(() => sns = next),
+                        ),
                       if (platforms.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: PopupMenuButton<String>(
-                            tooltip: '플랫폼 선택',
-                            initialValue: platform,
-                            onSelected: (next) =>
-                                setState(() => platform = next),
-                            itemBuilder: (_) => [
-                              for (final name in ['', ...platforms])
-                                PopupMenuItem(
-                                  value: name,
-                                  child: Text(name.isEmpty ? '모든 플랫폼' : name),
-                                ),
-                            ],
-                            child: Chip(
-                              label: Text(platform.isEmpty ? '플랫폼' : platform),
-                              avatar: const Icon(Icons.tune, size: 17),
-                              backgroundColor: platform.isEmpty
-                                  ? Colors.white
-                                  : mint,
-                              labelStyle: const TextStyle(
-                                color: pine,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
+                        picker(
+                          tooltip: '응모 방식 선택',
+                          icon: Icons.tune,
+                          label: '응모 방식',
+                          all: '모든 방식',
+                          options: platforms,
+                          value: platform,
+                          onSelected: (next) => setState(() => platform = next),
                         ),
                       for (final k in [
                         '전체',
@@ -1866,7 +1908,11 @@ class _EditorState extends State<Editor> {
                           runSpacing: 4,
                           children: [
                             if (method.isNotEmpty) Tag(method),
-                            if (platform.isNotEmpty && platform != method)
+                            for (final name in eventSns(e))
+                              Tag(name, color: snsInk, background: snsTint),
+                            if (platform.isNotEmpty &&
+                                platform != method &&
+                                snsName(platform) == null)
                               Tag(platform),
                             if (due != null)
                               Tag(

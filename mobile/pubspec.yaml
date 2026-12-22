@@ -1,7 +1,7 @@
 name: luck_bunny
 description: Luck Bunny Android companion
 publish_to: none
-version: 0.5.16+27
+version: 0.5.17+28
 environment:
   sdk: ^3.8.0
 dependencies:

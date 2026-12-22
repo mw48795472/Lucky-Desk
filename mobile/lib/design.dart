@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'cloud.dart' show Json, states;
 import 'insights.dart';
+import 'sns.dart';
 
 /// The web's palette, shared by every screen.
 const pine = Color(0xff00694e);
@@ -14,6 +15,10 @@ const deep = Color(0xff0d4f3c);
 const glow = Color(0xff7be0b4);
 const muted = Color(0xff4d6b60);
 const alarm = Color(0xffb3261e);
+
+/// SNS tags (인스타그램, 유튜브…), told apart from how-to-enter tags.
+const snsInk = Color(0xff3456b8);
+const snsTint = Color(0xffe3ebff);
 
 const _week = '월화수목금토일';
 
@@ -370,6 +375,8 @@ class EventCard extends StatelessWidget {
                 runSpacing: 4,
                 children: [
                   if (method.isNotEmpty) Tag(method),
+                  for (final name in eventSns(e).take(2))
+                    Tag(name, color: snsInk, background: snsTint),
                   if (due != null)
                     Tag(
                       due.$1,
