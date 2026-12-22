@@ -1,7 +1,7 @@
 {
   "static/app.js": {
     "before": "bb84d5750629473392fdb342290fd9901364dd2c76ebe92e143cbb52c425fbc8",
-    "after": "9c8e26fff575a262d6deb31d8e12ff4869c4d3580b5171aa7d5d5d6b60373735",
+    "after": "08052780d60943a68988de1b5c5faf0261d2e882a527b07dd395638136e3c54f",
     "edits": [
       [
         3,
@@ -14,7 +14,7 @@
         126,
         127,
         [
-          "  const origin={pc:'연결한 PC에서 확인',saved:'내가 저장한 링크',listing:e.source==='티핑'?'티핑 상세 화면의 응모 링크':'',detail:'공식 참여 버튼에서 확인',agent:'AI가 공식 경로와 대조',directory:'딸깍 공개 목록과 대조한 링크'}[e.directKind];\n"
+          "  const origin={pc:'연결한 PC에서 확인',saved:'내가 저장한 링크',listing:e.source==='티핑'?'티핑 상세 화면의 응모 링크':'',detail:'공식 참여 버튼에서 확인',agent:'AI가 공식 경로와 대조',post:'웹 검색으로 찾은 주최사 게시물',directory:'딸깍 공개 목록과 대조한 링크'}[e.directKind];\n"
         ]
       ],
       [
@@ -183,13 +183,13 @@
   },
   "prepare_auth.py": {
     "before": "ed0b87b0cb744acfdc302812d17d7b05a3d64fd4ec146ec4a93c0937e50d9ead",
-    "after": "8d324c84fb59185bd8afcd7dcef2a52424cfb24a99960f0c0305f2c7c0108267",
+    "after": "d6593d5afee7cc2c028bf5e0fcc1f19ebf896097ae4d456f6514f6a96cf523e8",
     "edits": [
       [
         46,
         47,
         [
-          "    lines[i] = lines[i].replace('*BASIC', \"'pc', 'survey', 'profile', 'comment', *account_recovery.OPS, *BASIC\")\n"
+          "    lines[i] = lines[i].replace('*BASIC', \"'pc', 'survey', 'profile', 'comment', 'web-handoff', *account_recovery.OPS, *BASIC\")\n"
         ]
       ],
       [
@@ -207,7 +207,10 @@
           "        space + '    status, value = profile_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
           "        space + \"elif op == 'survey':\\n\",\n",
           "        space + '    from survey_service import handle as survey_request\\n',\n",
-          "        space + '    status, value = survey_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n"
+          "        space + '    status, value = survey_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
+          "        space + \"elif op == 'web-handoff':\\n\",\n",
+          "        space + '    from handoff_login import handle as handoff_request\\n',\n",
+          "        space + '    status, value = handoff_request(env, fields, COOKIE, headers, authenticate, db_client, cookie)\\n',\n"
         ]
       ],
       [
@@ -227,7 +230,7 @@
   },
   "build.mjs": {
     "before": "ae5059e0a0ae23f16c642130e4baca99442d062b7b2ba4aa2d109dca13231233",
-    "after": "39d3c2615f08d1f1b7d3d77a6eccee9d2263f722696c0d6fef9b80f722ccafa5",
+    "after": "05e9265e9f84b3718af6ca400bbe91baa4afb86125817dde7fce48c5a3b7ab5e",
     "edits": [
       [
         4,
@@ -243,13 +246,38 @@
         [
           "for(const file of ['inbox.js','pc-links.js','pc-links.css','profile.js','profile.css','comment.js','comment.css','proof.js','proof.css','proof-events.js','cloud.js','talk.js','cloud.css','manifest.webmanifest','sw.js']){\n"
         ]
+      ],
+      [
+        18,
+        18,
+        [
+          "// The Android app opens /handoff with a one-time sign-in code.\n",
+          "for(const dir of ['public/handoff','public/web'])mkdirSync(dir,{recursive:true});\n",
+          "copyFileSync('web/handoff.html','public/handoff/index.html');\n",
+          "copyFileSync('web/handoff.js','public/web/handoff.js');\n"
+        ]
       ]
     ]
   },
   "vercel.json": {
     "before": "8b2fd307b7be665609e4261cda020684d5adb02d8127c5c2d89c9e7a14cf8680",
-    "after": "74441cd2945aa8cbd070a580f164091ec45181aa4369f1c4a57c710c04d7d83f",
+    "after": "1e19c4343ae79ab7fb1d9e614ecae2fb0508cc04788d588a6144a201f5e8039b",
     "edits": [
+      [
+        17,
+        17,
+        [
+          "    {\n",
+          "      \"source\": \"/handoff\",\n",
+          "      \"headers\": [\n",
+          "        {\n",
+          "          \"key\": \"Cache-Control\",\n",
+          "          \"value\": \"no-store\"\n",
+          "        }\n",
+          "      ]\n",
+          "    },\n"
+        ]
+      ],
       [
         30,
         31,
@@ -261,7 +289,7 @@
   },
   "web/cloud.js": {
     "before": "4f4b70d8634a25fbb4a28388e692ec414c817d6d0786f862cbe37f4ef30b94ec",
-    "after": "a5428ba4a544571030a07a826afe51af1bfcc3572b2883efa616c227337e9b4d",
+    "after": "2505072652437f7837f6c3de0360997b99dee4269bbe919eb172749d7d738416",
     "edits": [
       [
         14,
@@ -345,6 +373,14 @@
         ]
       ],
       [
+        244,
+        244,
+        [
+          "  // The session cookie identifies the account; drop the name left by /handoff.\n",
+          "  try{sessionStorage.removeItem('luckyHandoffAccount')}catch{}\n"
+        ]
+      ],
+      [
         248,
         249,
         [
@@ -383,6 +419,87 @@
           "        </div>\n",
           "        <p>입력하면 내 계정에 저장되고 웹과 앱에서 함께 사용할 수 있어요. 설문이나 AI에 자동으로 보내지 않으며 언제든 수정하거나 지울 수 있어요.</p>\n",
           "      </fieldset>\n"
+        ]
+      ]
+    ]
+  },
+  "collect.py": {
+    "before": "7439bbcc131b1e5441ccefa9396fbfc1082a0d3c8a9e4f5658d1dbe97e7541e4",
+    "after": "d69ebd1378a056a42ced2e4669518aee56ff1c47c342bcadbdc583a499aca469",
+    "edits": [
+      [
+        335,
+        335,
+        [
+          "def house_day(row, node, label):\n",
+          "    \"\"\"The schedule used numbered nodes until 2026-12-19, then labelled dates.\"\"\"\n",
+          "    return (match(rf\"eh-node-{node}\\b.*?<strong>(.*?)</strong>\", row)\n",
+          "            or match(rf\"<span>\\s*{label}\\s*</span>\\s*<strong>(.*?)</strong>\", row))\n",
+          "\n",
+          "\n"
+        ]
+      ],
+      [
+        346,
+        347,
+        [
+          "        end = near_date(house_day(row, 1, \"마감일\"), today)\n"
+        ]
+      ],
+      [
+        349,
+        350,
+        [
+          "        announce = house_day(row, 2, \"발표일\")\n"
+        ]
+      ]
+    ]
+  },
+  "desk.py": {
+    "before": "ca6198dd6bf2a71ebb9e113882ed0a22725d82fb9f6287fcaf0ae5d7960bce6e",
+    "after": "f341ffe24b7187e499d08c9a444d362f4e0124c039f1bd90e5227285cb742914",
+    "edits": [
+      [
+        17,
+        17,
+        [
+          "import post_search\n"
+        ]
+      ],
+      [
+        305,
+        305,
+        [
+          "                        if not post_search.fill(items, previous, post_search.provider(event_agent.settings(self)[0])):\n",
+          "                            note = \"주최사 게시물 검색에 실패했습니다. 검색 키와 한도를 확인하세요.\"\n",
+          "                            items.warning = \" \".join(filter(None, (items.warning, note)))\n"
+        ]
+      ]
+    ]
+  },
+  "destinations.py": {
+    "before": "4f2d8c44db2e6a8509f4ca3214baae9b530908261c56b4b0b96221b0a9d641c0",
+    "after": "00af53772b58aba53e5231fb7a1a277c93367d283e4ead646d6b2f6bf94fd94e",
+    "edits": [
+      [
+        5,
+        5,
+        [
+          "import post_search\n"
+        ]
+      ],
+      [
+        149,
+        149,
+        [
+          "    post_search.attach_channel(event)\n"
+        ]
+      ],
+      [
+        168,
+        168,
+        [
+          "    post_search.attach(event)\n"
         ]
       ]
     ]

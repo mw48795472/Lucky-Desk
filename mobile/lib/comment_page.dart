@@ -124,6 +124,15 @@ class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
     },
   );
 
+  late final channels = channelTargets(widget.event);
+
+  /// Adding a KakaoTalk channel also counts as a follow task, so an event may
+  /// have that task without any account to follow.
+  bool get asksFollow =>
+      tasks.containsKey('follow') &&
+      (!needsChannel(widget.event) ||
+          RegExp(r'팔로|맞팔|구독|follow', caseSensitive: false).hasMatch(source.text));
+
   Future<void> setFollowed(FollowTarget target, bool yes) async {
     setState(() {
       if (yes) {
@@ -135,7 +144,7 @@ class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
     await widget.store.saveFollows(widget.account.key, followed);
   }
 
-  /// Opens the profile in Instagram or Facebook; the person follows there.
+  /// Opens the profile or KakaoTalk channel; the person follows or adds it there.
   Future<void> openProfile(FollowTarget target) async {
     if (busy) return;
     opened = target;
@@ -145,24 +154,8 @@ class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
   /// Back from a profile: remember the follow if the person says so.
   Future<void> askFollowed(FollowTarget target) async {
     if (followed.contains(target.key)) return;
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('${target.label} 팔로우했어요?'),
-        content: const Text('팔로우했다면 이 휴대폰에 기억해 둘게요. 다음 이벤트에서는 이 계정을 건너뛰어요.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('아직이에요'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('팔로우했어요'),
-          ),
-        ],
-      ),
-    );
-    if (yes == true && mounted) await setFollowed(target, true);
+    final yes = await askFollow(context, target);
+    if (yes && mounted) await setFollowed(target, true);
   }
 
   @override
@@ -453,9 +446,13 @@ class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
     };
     final picks = {...checked};
     final targets = followTargetsNow();
+    final all = [...targets, ...channels];
+    // An account still to be found means the step is not known to be done.
     if (rows.containsKey('follow') &&
-        targets.isNotEmpty &&
-        targets.every((t) => followed.contains(t.key))) {
+        all.isNotEmpty &&
+        (targets.isNotEmpty || !asksFollow) &&
+        (channels.isNotEmpty || !needsChannel(widget.event)) &&
+        all.every((t) => followed.contains(t.key))) {
       picks.add('follow');
     }
     final record = widget.onEntered != null;
@@ -618,9 +615,19 @@ class _CommentPageState extends State<CommentPage> with WidgetsBindingObserver {
             overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: 12),
-          if (tasks.containsKey('follow') || targets.isNotEmpty) ...[
+          if (asksFollow || targets.isNotEmpty) ...[
             FollowChecklist(
               targets: targets,
+              followed: followed,
+              onOpen: openProfile,
+              onChanged: setFollowed,
+            ),
+            const Divider(height: 24),
+          ],
+          if (needsChannel(widget.event)) ...[
+            FollowChecklist(
+              channels: true,
+              targets: channels,
               followed: followed,
               onOpen: openProfile,
               onChanged: setFollowed,

@@ -9,7 +9,6 @@ import sqlite3
 import sys
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
-from urllib.request import Request, build_opener
 
 import agent_tools as ai
 import collect
@@ -19,6 +18,7 @@ import discovery
 import event_agent
 import mcp_web as web
 import official_forms
+import post_search
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 FOCUS = ("campaign", "form", "post")
@@ -89,13 +89,7 @@ def search(provider, creds, query):
     if provider == "naver":
         return ai.naver_items(query, *creds, "webkr")
     if provider == "ollama":
-        req = Request("https://ollama.com/api/web_search",
-                      data=json.dumps(dict(query=query, max_results=5)).encode(),
-                      headers={"Content-Type": "application/json",
-                               "Authorization": "Bearer " + os.environ["LUCKY_OLLAMA_API_KEY"]})
-        with build_opener(collect.NoRedirect).open(req, timeout=10) as res:
-            results = json.loads(res.read(500_000))["results"]
-        return [dict(title=r["title"], link=r["url"], description=r.get("content", "")) for r in results[:5]]
+        return post_search.ollama_items(query, os.environ["LUCKY_OLLAMA_API_KEY"], 5)
     url = "https://" + web.SEARCH + "/html/?" + urlencode({"q": query, "kl": "kr-kr"})
     if not collect.robots(url, detail=True).can_fetch(collect.AGENT, url):
         raise ValueError("robots")
@@ -163,7 +157,7 @@ class Session:
             ref = len(hits)+1
             self.refs[ref] = link
             hits.append(dict(ref=ref, domain=host, title=ai.clean(item.get("title", ""), 100),
-                             description=ai.clean(item.get("description", ""), 140)))
+                             description=ai.clean(item.get("description", ""), 400)))
             if len(hits) == 5:
                 break
         return dict(provider=provider, status=status, original=original, scoped=self.scoped,

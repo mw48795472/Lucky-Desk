@@ -189,7 +189,7 @@ function entryPanel(e) {
         return '';
     const direct = directLink(e), saved = e.directKind === 'saved';
     const editable = ['프리티켓', '이벤트하우스', '딸깍'].includes(e.source);
-    const origin = e.directKind && { official: '공식 이벤트 페이지', checked: '확인된 응모 페이지', saved: '내가 저장한 링크', listing: '공개 목록의 응모 주소', catalog: '딸깍 개별 공지에서 응모 폼 확인', detail: '공식 참여 버튼에서 확인', web: 'MCP 웹 탐색으로 확인', agent: 'AI가 공식 경로와 대조', directory: '딸깍에서 주최사·마감일·당첨 인원·경품 확인' }[e.directKind];
+    const origin = e.directKind && { official: '공식 이벤트 페이지', checked: '확인된 응모 페이지', saved: '내가 저장한 링크', listing: '공개 목록의 응모 주소', catalog: '딸깍 개별 공지에서 응모 폼 확인', detail: '공식 참여 버튼에서 확인', web: 'MCP 웹 탐색으로 확인', post: '웹 검색으로 찾은 주최사 게시물', agent: 'AI가 공식 경로와 대조', directory: '딸깍에서 주최사·마감일·당첨 인원·경품 확인' }[e.directKind];
     const hint = direct ? [esc(new URL(direct).hostname), origin, '새 탭에서 열립니다.'].filter(Boolean).join(' · ') : '';
     const forward = e.source === '프리티켓' && !direct && e.until;
     if (!direct && !editable) {
