@@ -111,7 +111,7 @@ class PhoneStore(context: Context, messenger: BinaryMessenger) {
     }
 
     companion object {
-        private val PLAIN = listOf("keepLogin", "counts")
+        private val PLAIN = listOf("keepLogin", "counts", "follows")
         private const val LIMIT = 1_000_000
         private const val LOGIN = "login"
         private const val KEYSTORE = "AndroidKeyStore"
