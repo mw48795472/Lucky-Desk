@@ -48,6 +48,7 @@ def assemble(source, output):
         files[path] = (root / 'survey-release' / path).read_bytes()
     files['survey_korean.py'] = (root.parent / 'survey_korean.py').read_bytes()
     files['pc_link_rules.py'] = (root.parent / 'pc_link_rules.py').read_bytes()
+    files['post_search.py'] = (root.parent / 'post_search.py').read_bytes()
     files['public/luck-bunny-naver.zip'] = package_assist(root.parent / 'naver_assist')
     output.mkdir(exist_ok=False)
     for path, data in files.items():

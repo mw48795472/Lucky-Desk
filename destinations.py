@@ -4,6 +4,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from collect import DANAWA, FORM_FEED, HOUSE, TICKET, public_link
 from entry_forms import canonical_form
+import post_search
 from social import PLATFORMS, link_info
 
 
@@ -212,9 +213,7 @@ POST_ACTION = re.compile(r"댓글|덧글|태그|공유|좋아요|게시물|게�
 
 
 def requires_form(event):
-    steps = re.sub(r"\s+", "", event.get("steps", ""))
-    return bool(re.search(r"(?<!플랫)폼|설문(?:에|을)?(?:지|조사|참여|응답|작성|링크|제출|접속|투표|\d*문항)"
-                          r"|만족도조사|조사링크", steps))
+    return post_search.needs_form(event)
 
 
 def matches_form(steps, form):
@@ -319,3 +318,4 @@ def attach(event, saved):
                         continue
                     event["relatedLinks"] = [*event.get("relatedLinks", []), (label, related)]
         return
+    post_search.attach(event)

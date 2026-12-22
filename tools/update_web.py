@@ -35,7 +35,8 @@ MODULES = ['pc_link_service.py', 'web/pc-links.js', 'web/pc-links.css', 'event_a
            'survey_forms.py', 'survey_service.py', 'static/survey.css', 'static/survey.js',
            'static/survey-platforms.css', 'static/survey-platforms.js']
 FILES = {**{p: RELEASE + p for p in MODULES},
-         'survey_korean.py': 'survey_korean.py', 'pc_link_rules.py': 'pc_link_rules.py'}
+         'survey_korean.py': 'survey_korean.py', 'pc_link_rules.py': 'pc_link_rules.py',
+         'post_search.py': 'post_search.py'}
 # Hand-made deploys that intentionally differ from the module above.
 PINNED = {'web/pc-links.js': 'tools/web/pc-links.js'}
 ASSIST = ('manifest.json', 'background.js', 'bridge.js', 'target.js', 'fill.js')
