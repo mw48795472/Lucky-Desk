@@ -12,7 +12,7 @@ function watchMatch(e:DeskEvent){
 }
 
 function socialPanel(panel='link',note='') {
-  const tabs=[['link','링크 저장'],['watch','관심 키워드'],['setup','연동 설정']];
+  const tabs=[['link','링크 저장'],['watch','관심 키워드'],['discover','SNS 발굴'],['setup','연동 설정']];
   const shortcuts=channels.map(([label,mark,url],i)=>
     `<a href="${url}" rel="noopener noreferrer" target="_blank" class="ch${i}"><b>${mark}</b>${label}</a>`).join('');
   const active=data.events.filter(e=>!e.closed&&watchMatch(e));
@@ -34,6 +34,17 @@ function socialPanel(panel='link',note='') {
       <div class="bottom"><button class="primary">키워드 저장</button></div></form>
       <button class="watchResults" data-action="watchResults" ${!data.watch.length?'disabled':''}>진행 중인 관심 이벤트 ${active.length}건 ${icon('right',16)}</button>
       ${data.watch.length?`<h3>네이버에서 직접 찾기</h3><div class="watchSearch">${data.watch.map(t=>externalLink('https://search.naver.com/search.naver?query='+encodeURIComponent(t+' 이벤트'),t)).join('')}</div>`:''}`;
+  }else if(panel==='discover'){
+    const feed=data.feeds.find(f=>f.source==='SNS 발굴');
+    const found=data.events.filter(e=>e.source==='SNS 발굴'&&!e.closed).length;
+    content=`<h3>검색으로 찾은 SNS 이벤트</h3>
+      <p>네이버 검색 API로 인스타그램·페이스북 이벤트 게시물을 찾아 알림함에 넣어요. 인스타그램·페이스북 사이트에는 직접 접속하지 않고, 검색 결과의 공개 게시물 주소와 요약만 저장해요. 원문에서 기간·조건·주최사를 꼭 확인하세요.</p>
+      <p>${feed?(feed.fetched?'최근 수집 '+esc(feed.fetched.slice(0,16).replace('T',' '))+' · 진행 중 '+found+'건':'아직 수집 전이에요. 다음 예약 수집 때 실행돼요.')+(feed.error?' · '+esc(feed.error):''):
+        'runtime/naver.json에 네이버 검색 API 키가 있어야 켜져요. AI 링크 찾기와 같은 키를 사용해요.'}</p>
+      ${found?`<button class="watchResults" data-feed="SNS 발굴">SNS 발굴 이벤트 ${found}건 ${icon('right',16)}</button>`:''}
+      <h3>추천 계정</h3>
+      <p>지금까지 수집한 이벤트에 자주 나온 브랜드 계정이에요. 관심 키워드로 추가하면 해당 이름이 들어간 공지에 관심 표시가 붙어요.</p>
+      <div class="snsSuggest"><p>불러오는 중…</p></div>`;
   }else{
     content=`<h3>브라우저에서 바로 저장</h3>
       <p>Chrome·Edge에서 확장 프로그램을 설치한 뒤 게시물 페이지에서 Luck Bunny 버튼을 눌러 보세요. 선택한 글은 우클릭 메뉴로 함께 저장할 수 있어요.</p>
@@ -47,6 +58,50 @@ function socialPanel(panel='link',note='') {
   dialog('SNS 연결',`<div class="social"><div class="socialTabs">${tabs.map(([key,name])=>
     `<button data-social="${key}" aria-pressed="${key===panel}">${name}</button>`).join('')}</div>
     ${note?`<p role="status" class="summary">${esc(note)}</p>`:''}${content}</div>`,'wide greenDialog');
+  if(panel==='discover')void suggestAccounts();
+}
+
+interface SnsSuggestion {provider: 'instagram'|'facebook'; account: string; label: string; url: string; events: number; open: number; hosts: string[]}
+
+async function suggestAccounts(){
+  const box=modal.querySelector<HTMLElement>('.snsSuggest');
+  if(!box)return;
+  const post=async<T>(body:object):Promise<T>=>{
+    const res=await fetch('/api/sns',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});
+    const info=await res.json().catch(()=>null);
+    if(!res.ok||!info||info.error)throw new Error(info?.error||'요청을 처리할 수 없습니다.');
+    return info as T;
+  };
+  let result:{rows:SnsSuggestion[];follow:string[]};
+  try { result=await post({action:'suggest'}); }
+  catch(err) { box.innerHTML=`<p>${esc(errorMessage(err))}</p>`; return; }
+  if(!result.rows.length){box.innerHTML='<p>아직 추천할 계정이 없어요. 수집한 공지에 SNS 계정 링크가 쌓이면 보여 드릴게요.</p>';return;}
+  box.innerHTML=`<ul class="snsAccounts">${result.rows.map((r,i)=>`<li><div><b>${esc(r.label)} · @${esc(r.account)}</b>
+      <small>공지 ${r.events}건${r.open?' · 진행 중 '+r.open+'건':''}${r.hosts.length?' · '+esc(r.hosts.join(', ')):''}</small></div>
+      <div class="snsActions">${externalLink(r.url,'프로필 열기','outline')}
+      <button type="button" class="outline" data-sns-watch="${i}">관심 키워드 추가</button>
+      ${result.follow.includes(r.provider)?`<button type="button" class="primary" data-sns-follow="${i}">API로 구독</button>`:''}</div></li>`).join('')}</ul>
+    <p class="snsStatus" role="status"></p>`;
+  const status=$('.snsStatus',box);
+  box.addEventListener('click',async ev=>{
+    const btn=(ev.target as Element).closest<HTMLButtonElement>('[data-sns-watch],[data-sns-follow]');
+    if(!btn)return;
+    ev.stopPropagation();
+    const row=result.rows[Number(btn.dataset.snsWatch??btn.dataset.snsFollow)];
+    btn.disabled=true;
+    try {
+      if(btn.dataset.snsWatch!==undefined){
+        if(data.watch.length>=20)throw new Error('관심 키워드는 최대 20개예요.');
+        await api('watch',{terms:[...data.watch,row.account]});
+        status.textContent=`@${row.account}을 관심 키워드에 추가했어요.`;
+      }else{
+        const {feed}=await post<{feed:string}>({action:'follow',provider:row.provider,account:row.account});
+        status.textContent=`${feed} 구독을 추가했어요. 다음 예약 수집부터 새 게시물을 확인해요.`;
+      }
+      await load();
+      btn.closest('li')?.remove();
+    } catch(err) { status.textContent=errorMessage(err); btn.disabled=false; }
+  });
 }
 
 function checklist(e:DeskEvent){

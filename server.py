@@ -21,6 +21,7 @@ import event_agent
 import destinations
 import survey
 import auto_entry
+import sns_discovery
 
 ROOT = Path(__file__).resolve().parent
 TYPES = {"/": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
@@ -167,6 +168,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(auto_entry.handle(db, fields))
                 except auto_entry.Hold as exc:
                     return self.respond({"error": str(exc), "held": True}, 422)
+            if self.path == "/api/sns":
+                action = fields.get("action")
+                if action == "suggest":
+                    watched = [*db.watchlist(), *(n.split(" · ", 1)[-1] for n in db.social_feeds)]
+                    return self.respond(dict(rows=sns_discovery.suggest(db.events(), watched),
+                                             follow=sorted({f[1]["provider"] for f in db.social_feeds.values()})))
+                if action == "follow":
+                    name = sns_discovery.follow(social.CONFIG, fields.get("provider"), fields.get("account"))
+                    db.social_feeds = social.configured_feeds(social.settings())
+                    return self.respond(dict(feed=name))
+                raise ValueError("잘못된 요청입니다.")
             if self.path == "/api/agent":
                 if fields.get("action") == "run":
                     event_agent.run(db, fields.get("id", ""), background=True, mode=fields.get("mode", ""))
