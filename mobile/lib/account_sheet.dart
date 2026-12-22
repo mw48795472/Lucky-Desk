@@ -40,6 +40,38 @@ String winRate(int played, int won) {
   return '${text.endsWith('.0') ? text.substring(0, text.length - 2) : text}%';
 }
 
+/// The bunny grows with the entries made: entries needed for each level.
+const bunnyLevels = [
+  (0, '새싹 토끼'),
+  (5, '잎새 토끼'),
+  (15, '클로버 토끼'),
+  (30, '네잎클로버 토끼'),
+  (100, '황금 클로버 토끼'),
+];
+
+/// The level for [played] entries, counted from 1, with the next level's
+/// name and the entries still needed (null at the top level), and how far
+/// along the current level is, from 0 to 1.
+({int level, String name, (String, int)? next, double progress}) bunnyLevel(
+  int played,
+) {
+  var i = 0;
+  while (i + 1 < bunnyLevels.length && played >= bunnyLevels[i + 1].$1) {
+    i++;
+  }
+  final (from, name) = bunnyLevels[i];
+  if (i + 1 == bunnyLevels.length) {
+    return (level: i + 1, name: name, next: null, progress: 1);
+  }
+  final (to, upcoming) = bunnyLevels[i + 1];
+  return (
+    level: i + 1,
+    name: name,
+    next: (upcoming, to - played),
+    progress: (played - from) / (to - from),
+  );
+}
+
 /// The "name님" sheet: a profile card with the bunny, then grouped menus.
 /// A null callback shows its row disabled.
 class AccountSheet extends StatelessWidget {
@@ -200,126 +232,188 @@ class AccountSheet extends StatelessWidget {
     );
   }
 
-  Widget _hero(int played, int won) => Container(
-    key: const Key('account-hero'),
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
-      color: deep,
-      borderRadius: BorderRadius.circular(28),
-    ),
-    child: Stack(
-      children: [
-        Positioned(
-          right: -56,
-          top: -14,
-          child: Image.asset(
-            'assets/usagi.webp',
-            width: 200,
-            excludeFromSemantics: true,
+  Widget _hero(int played, int won) {
+    final grow = bunnyLevel(played);
+    return Container(
+      key: const Key('account-hero'),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: deep,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -56,
+            top: -14,
+            child: Image.asset(
+              'assets/usagi.webp',
+              width: 200,
+              excludeFromSemantics: true,
+            ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                // Keep the name clear of the gift-box bunny on the right.
-                padding: const EdgeInsets.only(right: 132),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 56,
-                      height: 56,
-                      alignment: Alignment.center,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  // Keep the name clear of the gift-box bunny on the right.
+                  padding: const EdgeInsets.only(right: 132),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 56,
+                        height: 56,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Image.asset(
+                          'assets/bunny.png',
+                          width: 50,
+                          semanticLabel: 'Luck Bunny 캐릭터',
+                        ),
                       ),
-                      child: Image.asset(
-                        'assets/bunny.png',
-                        width: 50,
-                        semanticLabel: 'Luck Bunny 캐릭터',
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.w800,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            synced,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: mint, fontSize: 13),
-                          ),
-                        ],
+                            const SizedBox(height: 4),
+                            Container(
+                              key: const Key('bunny-level'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: glow,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                'Lv.${grow.level} ${grow.name}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: deep,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 4),
-              Padding(
-                padding: const EdgeInsets.only(left: 22),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: CustomPaint(size: const Size(14, 8), painter: _Tail()),
-                ),
-              ),
-              Container(
-                key: const Key('bunny-tip'),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: mint,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  bunnyTip(events),
-                  style: const TextStyle(
-                    color: deep,
-                    fontSize: 14,
-                    height: 1.45,
-                    fontWeight: FontWeight.w500,
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(18),
+                const SizedBox(height: 4),
+                Padding(
+                  padding: const EdgeInsets.only(left: 22),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: CustomPaint(
+                      size: const Size(14, 8),
+                      painter: _Tail(),
+                    ),
+                  ),
                 ),
-                child: Row(
+                Container(
+                  key: const Key('bunny-tip'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: mint,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    bunnyTip(events),
+                    style: const TextStyle(
+                      color: deep,
+                      fontSize: 14,
+                      height: 1.45,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
                   children: [
-                    _Stat('응모', '$played', unit: '건'),
-                    _Stat('당첨', '$won', unit: '건'),
-                    _Stat('당첨률', winRate(played, won)),
+                    Expanded(
+                      child: Text(
+                        grow.next == null
+                            ? '최고 레벨이에요. 계속 행운을 모아요!'
+                            : '다음 레벨 ${grow.next!.$1}까지',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: mint, fontSize: 13),
+                      ),
+                    ),
+                    if (grow.next != null)
+                      Text(
+                        '응모 ${grow.next!.$2}건',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                   ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: grow.progress,
+                    minHeight: 8,
+                    color: glow,
+                    backgroundColor: Colors.white.withValues(alpha: 0.18),
+                    semanticsLabel: '레벨 진행',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(
+                    children: [
+                      _Stat('응모', '$played', unit: '건'),
+                      _Stat('당첨', '$won', unit: '건'),
+                      _Stat('당첨률', winRate(played, won)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  synced,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(color: mint, fontSize: 12),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class _Tail extends CustomPainter {

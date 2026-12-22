@@ -97,6 +97,36 @@ void main() {
     );
   });
 
+  test('the bunny levels up with entries', () {
+    final start = bunnyLevel(0);
+    expect((start.level, start.name, start.next), (1, '새싹 토끼', ('잎새 토끼', 5)));
+    expect(start.progress, 0);
+    final mid = bunnyLevel(26);
+    expect((mid.level, mid.name, mid.next), (3, '클로버 토끼', ('네잎클로버 토끼', 4)));
+    expect(mid.progress, closeTo(11 / 15, 1e-9));
+    expect(bunnyLevel(30).name, '네잎클로버 토끼');
+    final top = bunnyLevel(250);
+    expect((top.level, top.name, top.next), (5, '황금 클로버 토끼', null));
+    expect(top.progress, 1);
+  });
+
+  testWidgets('the level sits under the name, the sync time below the stats', (
+    t,
+  ) async {
+    await openSheet(t, [
+      for (var i = 0; i < 6; i++) event('e$i', state: 'entered'),
+    ]);
+    expect(find.text('Lv.2 잎새 토끼'), findsOneWidget);
+    expect(find.text('다음 레벨 클로버 토끼까지'), findsOneWidget);
+    expect(find.text('응모 9건'), findsOneWidget);
+    final name = t.getRect(find.text('bunny님').last);
+    final level = t.getRect(find.byKey(const Key('bunny-level')));
+    expect(level.top, greaterThan(name.bottom - 1));
+    final synced = t.getRect(find.textContaining('동기화'));
+    final stats = t.getRect(find.byKey(const Key('stat-응모')));
+    expect(synced.top, greaterThan(stats.bottom));
+  });
+
   test('the win rate drops a trailing .0 and shows - before any entry', () {
     expect(winRate(0, 0), '-');
     expect(winRate(4, 2), '50%');
