@@ -54,9 +54,6 @@
 #resultDue small{display:block;font-size:12px}
 .people b{display:block;font-size:16px;font-weight:800}
 .people small{display:block;font-size:12px;color:#5b6b63}
-.people .chance{color:#00694e;font-size:17px}
-.chanceBar{display:block;width:72px;height:5px;margin:3px auto;border-radius:3px}
-.chanceBar rect{fill:#d9f6e8}.chanceBar rect+rect{fill:#00694e}
 #results .row .type{align-items:center;gap:7px}
 #results .row.appRow{padding-block:10px}
 #results .rowTools{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:7px;padding:8px 0 4px 62px}
@@ -108,7 +105,6 @@
   #results .appRow .desc .byline{white-space:nowrap}
   #results .appRow .organizer{font-size:13px;font-weight:600}
   #results .appRow .people{display:block;grid-area:1/3;text-align:right;min-width:66px}
-  #results .appRow .chanceBar{margin:3px 0 3px auto;width:66px}
   #results .appRow .type{grid-area:2/1/3/3;flex-direction:row;flex-wrap:wrap;gap:6px}
   #results .appRow .deadline{grid-area:2/3;flex-direction:row;justify-content:flex-end;align-items:center;gap:5px}
   #results .appRow .deadline b{padding:3px 8px;border-radius:8px;background:#eef3f0;color:#4d6b60}

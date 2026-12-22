@@ -47,7 +47,6 @@ declare const WinInsights: {
   records(events: CloudEvent[], today: string, days: number): CloudEvent[];
   summary(rows: CloudEvent[]): CloudSummary; percent(value: number | null): string;
 };
-declare function predictDraw(event: CloudEvent): {probability: number | null; kind?: string} | null;
 declare function go(view: string): void;
 declare function dialog(title: string, body: string, className?: string): void;
 declare function mark(id: string, fields: object): Promise<void>;

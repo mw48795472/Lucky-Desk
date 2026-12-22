@@ -185,7 +185,7 @@ const AppLook = (() => {
     }
   }
 
-  /** Icons, the expected chance, and AI tools on their own line. */
+  /** Icons, how many win, and AI tools on their own line. */
   function row(line: HTMLElement, e: CloudEvent) {
     const type = line.querySelector('.type');
     if (!type || line.classList.contains('appRow')) return;
@@ -200,14 +200,9 @@ const AppLook = (() => {
     } else tools.forEach(tool => tool.remove());
     const people = line.querySelector('.people');
     const winners = e.winners ? count(e.winners) + '명' : '';
-    const estimate = e.closed ? null : predictDraw(e);
-    const chance = estimate?.probability ?? null;
-    if (people && estimate && chance !== null) {
-      const width = Math.max(4, Math.sqrt(chance) * 100).toFixed(0);
-      people.innerHTML = `<small>${estimate.kind === '추첨 기준' ? '추첨 확률' : '예상 확률'}</small><b class="chance">${esc(WinInsights.percent(chance))}</b>
-        <svg class="chanceBar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="6"/><rect width="${width}" height="6"/></svg>${winners ? `<small>${winners} 당첨</small>` : ''}`;
-      line.querySelector('.estimateMini')?.remove();
-    } else if (people) people.innerHTML = winners ? `<small>당첨</small><b>${winners}</b>` : '<small>인원 미정</small>';
+    if (people) people.innerHTML = winners ? `<small>당첨</small><b>${winners}</b>` : '<small>인원 미정</small>';
+    // The expected chance stays in the details and the win analysis.
+    line.querySelector('.estimateMini')?.remove();
   }
 
   function detail() {

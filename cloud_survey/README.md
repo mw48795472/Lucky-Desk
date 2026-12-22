@@ -104,7 +104,7 @@ SQL 테스트는 `@electric-sql/pglite`를 설치한 디렉터리를 사용한�
 
 ## 앱과 같은 웹 화면
 
-`static/survey-platforms.js`와 `static/survey-platforms.css`가 웹 목록을 Android 앱과 비슷하게 바꾼다. 비공개 `app.js`와 `index.html`은 고치지 않는다. `SurveyPlatforms.filter()`가 불린 직후 그려진 목록에 플랫폼 아이콘, 예상 확률, 저장한 이벤트의 도구 줄을 넣고, 대시보드에 **내 당첨률** 카드와 **발표가 지난 응모** 안내를 추가한다. 750px 이하에서는 메뉴가 화면 아래로 간다. 예전 화면으로 되돌리려면 두 파일만 이전 버전으로 배포한다.
+`static/survey-platforms.js`와 `static/survey-platforms.css`가 웹 목록을 Android 앱과 비슷하게 바꾼다. 비공개 `app.js`와 `index.html`은 고치지 않는다. `SurveyPlatforms.filter()`가 불린 직후 그려진 목록에 플랫폼 아이콘, 당첨 인원, 저장한 이벤트의 도구 줄을 넣고, 대시보드에 **내 당첨률** 카드와 **발표가 지난 응모** 안내를 추가한다. 예상 확률은 상세와 당첨 분석에서만 보여 준다. 750px 이하에서는 메뉴가 화면 아래로 간다. 예전 화면으로 되돌리려면 두 파일만 이전 버전으로 배포한다.
 
 ## 앱에서 웹 자동 로그인 (web-handoff)
 
