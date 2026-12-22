@@ -110,7 +110,7 @@ class NavigationTests(TestCase):
         with self.assertRaises(ValueError):
             mcp_server.duck_results('<form id="challenge-form">인증</form>')
         with patch.dict("os.environ", {"LUCKY_OLLAMA_API_KEY":"mock-key"}), \
-                patch("mcp_server.build_opener") as opener:
+                patch("post_search.build_opener") as opener:
             opener.return_value.open.return_value.__enter__.return_value.read.return_value = json.dumps(
                 dict(results=[dict(title="공식", url=FORM)])).encode()
             self.assertEqual(agent.web_provider("ready"), "ollama")

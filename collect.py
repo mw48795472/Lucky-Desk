@@ -329,6 +329,12 @@ def tickets(html, today):
                    details="\n".join(f"{k} · {v}" for k, v in facts.items() if k not in ("경품", "당첨 발표")))
 
 
+def house_day(row, node, label):
+    """The schedule used numbered nodes until 2026-12-19, then labelled dates."""
+    return (match(rf"eh-node-{node}\b.*?<strong>(.*?)</strong>", row)
+            or match(rf"<span>\s*{label}\s*</span>\s*<strong>(.*?)</strong>", row))
+
+
 def houses(html, today):
     import destinations
     for row in re.split(r"<div class=['\"]list_row\b", html)[1:]:
@@ -341,10 +347,10 @@ def houses(html, today):
         gifts = [clean(s) for s in re.findall(r"eh-gift-name['\"]>(.*?)</span>", row)]
         category = match(r"list_cates['\"]>(.*?)</div>", row)
         platform = match(r"eh-company-platform['\"]>(.*?)</span>", row)
-        end = near_date(match(r"eh-node-1.*?<strong>(.*?)</strong>", row), today)
+        end = near_date(house_day(row, 1, "마감일"), today)
         if not all((link, host, end, name)):
             continue
-        announce = match(r"eh-node-2.*?<strong>(.*?)</strong>", row)
+        announce = house_day(row, 2, "발표일")
         count = match(r"title=['\"]당첨자수['\"]>(.*?)</sup>", row).replace(",", "")
         # Only this row's participation instructions. Following sections contain other events.
         method = re.search(r"<ol\b[^>]*\bclass=['\"]eh-method-steps['\"][^>]*>(.*?)</ol>", row, re.S)

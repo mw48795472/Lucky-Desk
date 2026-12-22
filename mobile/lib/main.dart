@@ -10,6 +10,7 @@ import 'sns.dart';
 import 'comment_links.dart';
 import 'comment_page.dart';
 import 'event_analysis_page.dart';
+import 'follow_list.dart';
 import 'entry_links.dart';
 import 'pc_monitor.dart';
 import 'pc_status_page.dart';
@@ -825,7 +826,18 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
             },
           ),
           onSurvey: () => openSurvey(item, sheet: context),
-          onComment: () => openComments(item, sheet: context),
+          onComment: () async {
+            await openComments(item, sheet: context);
+            if (context.mounted) redraw(() {});
+          },
+          channels: item['closed'] != true && needsChannel(item)
+              ? ChannelCard(
+                  event: item,
+                  account: base.key,
+                  store: widget.store,
+                  open: browse,
+                )
+              : null,
           onAutoEntry: () => openAutoEntry(item, context),
         ),
       ),
@@ -1742,6 +1754,9 @@ class Editor extends StatefulWidget {
   final VoidCallback onAnalysis, onSurvey, onComment;
   final VoidCallback? onAutoEntry, onCounts;
   final Estimate? estimate;
+
+  /// KakaoTalk channels to add, when the event asks for one.
+  final Widget? channels;
   const Editor({
     super.key,
     required this.event,
@@ -1751,6 +1766,7 @@ class Editor extends StatefulWidget {
     this.onAutoEntry,
     this.onCounts,
     this.estimate,
+    this.channels,
   });
   @override
   State<Editor> createState() => _EditorState();
@@ -1929,6 +1945,12 @@ class _EditorState extends State<Editor> {
                       onCounts: widget.onCounts,
                     ),
                   InfoGrid(event: e),
+                  if (widget.channels != null)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: box,
+                      child: widget.channels,
+                    ),
                   FilledButton.icon(
                     onPressed: widget.onAnalysis,
                     icon: const Icon(Icons.auto_awesome),

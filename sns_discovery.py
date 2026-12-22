@@ -7,10 +7,10 @@ the post, checks the conditions and decides.
 """
 from hashlib import sha256
 import re
-from urllib.parse import urlsplit
 
 import agent_tools as ai
 from collect import classify, clean, listing, near_date, now
+from post_search import LABEL, RESERVED, post_link
 import social
 
 SNS_FEED = "SNS 발굴"
@@ -25,33 +25,6 @@ QUERIES = (
 KINDS = ("webkr", "blog")
 EVENT = re.compile(r"이벤트|경품|응모|추첨|증정|giveaway", re.I)
 CLOSED = re.compile(r"당첨자\s*발표|발표\s*명단|이벤트\s*(?:종료|마감됨)|종료된\s*이벤트")
-POST = {
-    "instagram": re.compile(r"^/(?:[A-Za-z0-9_.]{1,30}/)?(?:p|reel)/[A-Za-z0-9_-]{5,40}$"),
-    "facebook": re.compile(r"^/(?:[A-Za-z0-9.]{1,80}/(?:posts|videos)/[A-Za-z0-9_-]{5,80}|permalink\.php|share/p/[A-Za-z0-9]{5,40})$"),
-}
-LABEL = {"instagram": "인스타그램", "facebook": "페이스북"}
-# Paths under instagram.com and facebook.com that are not accounts.
-RESERVED = {"p", "reel", "reels", "explore", "stories", "accounts", "tv", "direct", "about", "legal",
-            "developer", "web", "share", "sharer", "sharer.php", "permalink.php", "groups", "events",
-            "watch", "pages", "profile.php", "login", "hashtag", "help", "policies", "privacy", "ads",
-            "business", "gaming", "marketplace", "photo", "photo.php", "plugins", "dialog", "story.php"}
-
-
-def post_link(url):
-    """Canonical public post URL on Instagram or Facebook, else ''."""
-    try:
-        provider, canonical = social.link_info(url)
-    except ValueError:
-        return ""
-    if provider not in POST:
-        return ""
-    parts = urlsplit(canonical)
-    path = parts.path.rstrip("/")
-    if not POST[provider].fullmatch(path):
-        return ""
-    if path == "/permalink.php" and not re.fullmatch(r"story_fbid=\d{1,30}&id=\d{1,30}", parts.query):
-        return ""
-    return canonical.split("?")[0] if path != "/permalink.php" else canonical
 
 
 def deadline(text, today):

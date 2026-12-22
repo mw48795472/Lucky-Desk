@@ -21,6 +21,7 @@ import entry_forms
 import discovery
 import llm
 import mcp_agent
+import post_search
 import rag
 
 SCHEMA = """
@@ -167,6 +168,11 @@ def settings(db):
 
 
 def trusted_match(event, url, text, trusted):
+    # Listing sites rewrite campaign titles, so an exact title rarely appears in the post.
+    # The author, topic and deadline or winner count together identify the same event.
+    if (post_search.PLATFORMS.get(event["platform"], "-") + ".com" in (urlsplit(url).hostname or "")
+            and post_search.post_link(url) and post_search.matches(event, text, text)):
+        return destinations.compatible(event, url)
     # Pin the organizer to an explicit account/domain prefix, never to a display name.
     if not any(url.startswith(p) and len(url) > len(p) for p in trusted.get(event["host"], [])):
         return False

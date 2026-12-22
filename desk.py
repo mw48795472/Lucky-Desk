@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 import social
 import destinations
 import entry_directory
+import post_search
 import event_agent
 import sns_discovery
 
@@ -330,6 +331,9 @@ class Desk:
                         except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
                             # The public listings are still useful if the optional link index is down.
                             note = "일부 응모 주소 대조에 실패했습니다. 다음 수집 때 다시 확인합니다."
+                            items.warning = " ".join(filter(None, (items.warning, note)))
+                        if not post_search.fill(items, previous, post_search.provider(event_agent.settings(self)[0])):
+                            note = "주최사 게시물 검색에 실패했습니다. 검색 키와 한도를 확인하세요."
                             items.warning = " ".join(filter(None, (items.warning, note)))
                     changes[source] = self.update_feed(source, items)
                 except (ValueError, OSError, SyntaxError, HTTPException) as e:

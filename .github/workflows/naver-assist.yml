@@ -37,10 +37,10 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify bounded Ollama choices, official notices and PC synchronization
-        run: python -B -m unittest -q test_llm test_discovery test_entry_directory test_event_agent test_mcp test_pc_worker test_account_sync test_official_forms test_cloud_ai test_custom_model
+        run: python -B -m unittest -q test_llm test_post_search test_discovery test_entry_directory test_event_agent test_mcp test_pc_worker test_account_sync test_official_forms test_cloud_ai test_custom_model
       - name: Verify survey matching and saved draft versions
         working-directory: cloud_survey
-        run: PYTHONPATH=survey-release:.. python -B -m unittest -q test_survey_v1_forms test_survey_v1_service test_profile_service test_web_handoff test_comment_service test_comment_ai test_comment_analysis test_event_analysis test_pc_link_service
+        run: PYTHONPATH=survey-release:.. python -B -m unittest -q test_survey_v1_forms test_survey_v1_service test_profile_service test_web_handoff test_handoff_login test_comment_service test_comment_ai test_comment_analysis test_event_analysis test_pc_link_service
       - name: Install Chromium for the isolated browser test
         run: |
           python -m pip install playwright==1.56.0
