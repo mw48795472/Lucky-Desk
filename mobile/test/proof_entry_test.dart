@@ -64,7 +64,7 @@ void main() {
       await t.pageBack();
       await t.pumpAndSettle();
       await tap(find.text('닫기'));
-      await tap(find.byTooltip('플랫폼 선택'));
+      await tap(find.byTooltip('응모 방식 선택'));
       await tap(find.text('구독 인증'));
       expect(find.text('기타 행사'), findsNothing);
       expect(find.byTooltip('설문 초안 열기'), findsOneWidget);
