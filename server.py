@@ -117,8 +117,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(event_agent.status(self.server.db))
         if self.path == "/api/data":
             db = self.server.db
-            return self.respond(dict(**db.dashboard(), feeds=db.feeds(), officialPages=destinations.PAGES,
-                                     watch=db.watchlist(), socialFeeds=list(db.social_feeds),
+            board, watch = db.dashboard(), db.watchlist()
+            ask = sns_discovery.ask(board["events"], [*watch, *(n.split(" · ", 1)[-1] for n in db.social_feeds)],
+                                    [pair[1] for pair in db.social_feeds.values()])
+            return self.respond(dict(**board, feeds=db.feeds(), officialPages=destinations.PAGES,
+                                     watch=watch, snsAsk=ask, socialFeeds=list(db.social_feeds),
                                      socialError=db.social_error, login=login.name if login else "",
                                      today=now().date().isoformat(), methods=METHODS,
                                      ai=llm.describe()))
