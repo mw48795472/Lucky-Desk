@@ -51,7 +51,7 @@ const SurveyDraft=(()=>{
       <label>질문<textarea class="sd-question" rows="2" maxlength="600" placeholder="불러오지 못한 문항은 여기에 붙여 넣으세요."></textarea></label>
       <label>참고할 공지 내용<textarea class="sd-context" rows="2" maxlength="350"></textarea></label>
       <label>내 의견<textarea class="sd-notes" maxlength="500" rows="2" placeholder="예) 모바일에서 휴관일을 찾기 어려웠어요. 달력에 표시해 주세요."></textarea></label>
-      <label class="sd-agree"><input type="checkbox"><span>질문, 참고 내용, 내 의견을 이 PC의 Ollama에 보냅니다. 개인정보를 제외했으며 초안 작성에 동의합니다.</span></label>
+      <label class="sd-agree"><input type="checkbox"><span>질문, 참고 내용, 내 의견을 ${aiTarget()}에 보냅니다. 개인정보를 제외했으며 초안 작성에 동의합니다.</span></label>
       <button class="primary sd-write" type="button">AI 초안 작성</button>
       <p class="sd-status" role="status"></p>
       <label>답변 초안<textarea class="sd-answer" rows="4" placeholder="초안을 검토하고 내 경험에 맞게 수정하세요."></textarea></label>

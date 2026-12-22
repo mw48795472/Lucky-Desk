@@ -218,7 +218,7 @@ def draft(body):
         rag.HTTPException,
     ) as exc:
         raise Problem(
-            f"Ollama 실행 상태와 {rag.MODEL} 설치 여부를 확인하세요."
+            f"AI에 연결하지 못했습니다. Ollama 실행 상태와 {rag.MODEL} 설치 여부를 확인하세요."
         ) from exc
 
 

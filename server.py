@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from collect import METHODS, now
 from desk import Desk, encode
+import llm
 import rag
 import signin
 import social
@@ -119,7 +120,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(dict(**db.dashboard(), feeds=db.feeds(), officialPages=destinations.PAGES,
                                      watch=db.watchlist(), socialFeeds=list(db.social_feeds),
                                      socialError=db.social_error, login=login.name if login else "",
-                                     today=now().date().isoformat(), methods=METHODS))
+                                     today=now().date().isoformat(), methods=METHODS,
+                                     ai=llm.describe()))
         if self.path == "/connect":
             guide = escape((ROOT / "SOCIAL.md").read_text(encoding="utf-8"))
             page = ('<!doctype html><html lang="ko"><meta charset="utf-8">'
@@ -137,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
                     page += f"<p>{line}</p>"
             return self.respond((page + "</main></html>").encode(), mime=HTML)
         if self.path == "/api/model":
-            return self.respond(dict(model=rag.MODEL, ready=rag.ready()))
+            return self.respond(dict(model=rag.MODEL, ready=rag.ready(), **llm.describe()))
         return self.respond({}, 404)
 
     def do_POST(self):
@@ -228,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
                 matches = rag.retrieve(q, db.events())
                 if self.path == "/api/search":
                     return self.respond(dict(ids=[e["id"] for e in matches]))
-                return self.respond(self.server.answers.generate(q, matches))
+                return self.respond({**self.server.answers.generate(q, matches), "model": llm.describe()["label"]})
             else:
                 return self.respond({}, 404)
             return self.respond({"ok": True})

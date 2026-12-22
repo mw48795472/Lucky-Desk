@@ -5,7 +5,9 @@ import json
 import re
 from urllib.parse import urlencode
 
-MODEL = "qwen3:4b"
+import llm
+
+MODEL = llm.MODEL
 STEP_TERMS = {
     "간편응모": r"간편\s*응모",
     "팔로우": r"팔로[우잉]|구독|채널\s*추가",
@@ -91,22 +93,10 @@ def assess(event, candidates, model=MODEL, *, timeout=120, terms=()):
 
 
 def chat(body, timeout):
-    import cloud_ai
-    if cloud_ai.configured():
-        return cloud_ai.chat(body, timeout)
-    conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=timeout)
-    try:
-        conn.request("POST", "/api/chat", json.dumps(body, ensure_ascii=False).encode(),
-                     {"Content-Type": "application/json"})
-        response = conn.getresponse()
-        if response.status != 200:
-            raise ValueError(f"Ollama HTTP {response.status}. ollama list로 모델 이름을 확인하세요.")
-        result = json.loads(response.read(500_000))
-        if result.get("done") is not True or result.get("done_reason") == "length":
-            raise ValueError("모델 응답이 완성되지 않았습니다.")
-        return result["message"]
-    finally:
-        conn.close()
+    result = llm.chat(body, timeout)
+    if result.get("done") is not True or result.get("done_reason") == "length":
+        raise ValueError("모델 응답이 완성되지 않았습니다.")
+    return result["message"]
 
 
 def validate(choice, count):
