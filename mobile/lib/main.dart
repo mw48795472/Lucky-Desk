@@ -431,6 +431,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       ),
     );
     if (!mounted || outcome == null) return;
+    // Forget what this phone kept for a deleted account.
+    final gone = snapshot?.key;
+    if (outcome == AccountOutcome.deleted && gone != null) {
+      widget.store.saveFollows(gone, {});
+    }
     if (outcome == AccountOutcome.expired ||
         outcome == AccountOutcome.changed ||
         outcome == AccountOutcome.deleted) {
@@ -663,6 +668,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
             cloud: cloud,
             account: data,
             open: browse,
+            store: widget.store,
             step: (i + 1, ids.length),
             onEntered: () async {
               await markEntered(event);
@@ -754,6 +760,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
           cloud: cloud,
           account: base,
           open: browse,
+          store: widget.store,
           onEntered: () async {
             await markEntered(event);
             entered = true;
