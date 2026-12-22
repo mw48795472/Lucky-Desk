@@ -35,7 +35,7 @@ const agentFilters={
   all:'전체',waiting:'분석 대기',review:'검토 필요',lookup:'링크 찾기',direct:'응모 바로가기',forms:'응모 폼'
 };
 type AgentTab=keyof typeof agentFilters;
-const agentView:{tab:AgentTab;keyword:string;limit:number;model:{ready:boolean}|null;polling:boolean}={
+const agentView:{tab:AgentTab;keyword:string;limit:number;model:{ready:boolean;label?:string}|null;polling:boolean}={
   tab:'all',keyword:'',limit:10,model:null,polling:false
 };
 function isLinkBatch(a:AgentStatus){
@@ -138,10 +138,10 @@ function agentAverage(seconds:number){
 function linkBreakdown(a:AgentStatus){
   if(a.modelAverageSeconds==null||a.averageSeconds==null)return '';
   const model=a.modelAverageSeconds, other=Math.max(0,a.averageSeconds-model);
-  const advice=model===0?'이번 분석에서는 Ollama를 사용하지 않았습니다.':
-    model>other?'Ollama 응답에 더 많은 시간이 걸렸습니다. GPU 사용 여부를 먼저 확인하세요.':
+  const advice=model===0?'이번 분석에서는 AI를 사용하지 않았습니다.':
+    model>other?(data.ai.backend==='local'?'Ollama 응답에 더 많은 시간이 걸렸습니다. GPU 사용 여부를 먼저 확인하세요.':'AI 응답에 더 많은 시간이 걸렸습니다. Cloudflare 연결 상태를 확인하세요.'):
     '원문 조회·검색 등이 전체 시간의 절반 이상입니다. 모델을 바꿔도 이 부분은 그대로 걸립니다.';
-  return `<p>완료 ${a.done}건 기준 · <b>Ollama ${agentAverage(model)}</b> · <b>원문 조회·검색 등 ${agentAverage(other)}</b><br>${advice}</p>`;
+  return `<p>완료 ${a.done}건 기준 · <b>AI ${agentAverage(model)}</b> · <b>원문 조회·검색 등 ${agentAverage(other)}</b><br>${advice}</p>`;
 }
 function updateLinkTimes(a:AgentStatus){
   if(!document.getElementById('linkTimes'))return;
@@ -205,8 +205,8 @@ function renderAgent(){
       <div class="agentTools">
         <button class="aiSwitch" data-agent="auto" role="switch" aria-checked="${!!a.enabled}">예약 수집 후 분석<span></span></button>
         <small>예약 분석은 회당 최대 ${a.limit}건 · 직접 실행하면 목록 전체를 순서대로 처리합니다.</small>
-        <div><button data-agent="model" title="Ollama 연결 다시 확인" class="agentService">
-          <i class="${agentView.model?.ready?'on':''}"></i>Ollama ${agentView.model?(agentView.model.ready?esc(a.model):'연결 대기'):'확인 중'} ${icon('refresh',13)}</button>
+        <div><button data-agent="model" title="AI 연결 다시 확인" class="agentService">
+          <i class="${agentView.model?.ready?'on':''}"></i>AI ${agentView.model?(agentView.model.ready?esc(agentView.model.label||a.model):'연결 대기'):'확인 중'} ${icon('refresh',13)}</button>
           <button data-agent="naver" class="agentService"><i class="${a.naver==='ready'?'on':''}"></i>네이버 검색 · ${a.naver==='ready'?'키 설정됨':a.naver==='invalid'?'설정 오류':'선택 사항'} ${icon('right',14)}</button></div>
       </div>
     </div>

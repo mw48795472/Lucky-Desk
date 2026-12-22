@@ -6,12 +6,12 @@ import json
 from math import log
 import re
 import threading
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPException
 
 from collect import now
-import cloud_ai
+import llm
 
-MODEL = "qwen3:4b"
+MODEL = llm.MODEL
 GROUPS = (
     ("커피", "아메리카노", "카페라떼", "카페라테", "스타벅스", "투썸", "이디야", "카페모카"),
     ("상품권", "금액권", "기프트카드", "네이버페이", "신세계상품권", "문화상품권"),
@@ -168,28 +168,11 @@ def passage(e, question):
 
 
 def ollama(path, data=None):
-    if path == "/api/chat" and data and cloud_ai.configured():
-        return {"message": cloud_ai.chat(data, 120), "done": True}
-    connection = HTTPConnection("127.0.0.1", 11434, timeout=300 if data else 2)
-    try:
-        connection.request("POST" if data else "GET", path,
-                           json.dumps(data, ensure_ascii=False).encode() if data else None,
-                           {"Content-Type": "application/json"})
-        result = connection.getresponse()
-        if result.status != 200:
-            raise OSError("Ollama unavailable")
-        return json.loads(result.read(1_000_000))
-    finally:
-        connection.close()
+    return llm.chat(data, 300) if path == "/api/chat" and data else llm.request(path)
 
 
 def ready():
-    if cloud_ai.configured():
-        return True
-    try:
-        return any(m.get("name") == MODEL for m in ollama("/api/tags")["models"])
-    except (OSError, ValueError, KeyError, HTTPException, TypeError, AttributeError):
-        return False
+    return llm.ready()
 
 
 def answer(question, evidence):

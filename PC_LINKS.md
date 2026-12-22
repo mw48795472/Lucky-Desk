@@ -46,7 +46,7 @@ python -X utf8 pc_worker.py --once
 
 ## 클라우드 AI (Cloudflare Workers AI)
 
-Ollama 대신 Cloudflare Workers AI를 쓸 수 있습니다. 설정이 있으면 PC 작업기, 대시보드 질문, 설문 초안이 모두 Workers AI를 사용하고, 없으면 지금처럼 Ollama를 씁니다. 보내는 내용은 Ollama에 보내던 짧은 공지 요약과 후보 제목뿐입니다.
+Ollama 대신 Cloudflare Workers AI를 쓸 수 있습니다. 설정이 있으면 PC 작업기, 대시보드 질문, 설문 초안이 모두 Workers AI를 사용하고, 없으면 지금처럼 Ollama를 씁니다. Workers AI 호출이 실패하면(한도 초과, 연결 오류 등) 남은 제한 시간이 5초 이상일 때 이 PC의 Ollama로 한 번 다시 시도하고, Ollama도 안 되면 Workers AI의 오류를 표시합니다. 화면에는 실제로 쓰는 모델이 표시됩니다. 모델 호출은 모두 [llm.py](llm.py)를 거치며, 이 PC의 Ollama 요청은 대시보드와 예약 작업이 한 번에 하나씩 차례로 실행합니다. 보내는 내용은 Ollama에 보내던 짧은 공지 요약과 후보 제목뿐입니다.
 
 - PC: `runtime/cloudflare.json`에 `{"account_id": "...", "api_token": "...", "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast"}`를 저장합니다. `model`은 생략할 수 있습니다. 또는 환경 변수 `LUCKY_CF_ACCOUNT_ID`, `LUCKY_CF_API_TOKEN`, `LUCKY_CF_MODEL`을 씁니다.
 - PC가 꺼져 있을 때: GitHub Actions의 **Luck Bunny cloud AI worker**가 10분마다 8분 동안 **모든 사용자**의 대기 요청을 처리합니다. 본인 PC가 연결된 계정의 요청은 그 PC에 맡깁니다. 서버에 `pc_cloud.sql`을 적용하고 Vercel 환경 변수 `LUCKY_CLOUD_WORKER_KEY`를 추가한 뒤, 저장소 Secrets에 같은 값의 `LUCKY_CLOUD_WORKER_KEY`와 `LUCKY_CF_ACCOUNT_ID`, `LUCKY_CF_API_TOKEN`을 등록합니다. GitHub 서버에서는 DuckDuckGo 검색이 막히는 경우가 많으므로 [Ollama](https://ollama.com/settings/keys) API 키를 `LUCKY_OLLAMA_API_KEY`로 등록해 Ollama 웹 검색을 쓰는 것을 권장합니다. 네이버 개발자센터 검색 API는 2026년 7월부터 신규 발급이 중단되었으며, 기존 키가 있으면 `LUCKY_NAVER_ID`, `LUCKY_NAVER_SECRET`으로 쓸 수 있습니다. Secrets가 없으면 실행을 건너뜁니다. 계정 아이디나 비밀번호는 필요하지 않습니다.
