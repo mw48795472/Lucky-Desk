@@ -316,11 +316,12 @@ const WinInsights = (() => {
             const counts = draft || { winners: e?.drawWinners ?? (e?.winners || ''), applicants: e?.applicants ?? '' };
             const field = (name, title, example) => `<label>${title}<span class="wi-input"><input name="${name}" type="number" min="1" max="999999999" step="1" inputmode="numeric" value="${escape(counts[name])}" placeholder="예) ${example}">명</span></label>`;
             return `<section class="wi-card" id="winCalc"><div class="wi-head"><h3>${icon('calc')}이벤트별 당첨 가능성</h3>
-        ${e?.applicants ? '<button type="button" data-wi="clear">저장값 삭제</button>' : ''}</div>
+        ${e?.applicants && !e.applicantsEstimate ? '<button type="button" data-wi="clear">저장값 삭제</button>' : ''}</div>
         <select aria-label="확률 계산할 이벤트" id="wi-event"><option value="">직접 계산</option>${selected}</select>
         <div class="wi-fields">${field('winners', '당첨 인원', '10')}${field('applicants', '전체 응모자 수', '500')}</div>
         <div class="wi-result"><div role="status" id="wi-odds"></div>${e ? '<button type="button" data-wi="save">인원 저장</button>' : ''}</div>
         <div id="wi-estimate" aria-live="polite"></div>
+        ${e?.applicantsEstimate && !draft ? `<p class="wi-sub">응모자 수는 ${escape(e.applicantsEstimate)} ${num(e.applicants ?? 0)}로 추정했어요. 실제 인원을 알면 입력해 저장하세요.</p>` : ''}
         <p class="wi-sub">1인 1회 균등 추첨을 가정합니다. 예상 인원을 넣으면 결과도 추정치입니다.</p></section>`;
         }
         function liveOdds() {

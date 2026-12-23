@@ -5,10 +5,17 @@ from pathlib import Path
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from collect import classify, listing, public_link
+from datetime import date
+from collections import Counter
+
+from collect import classify, listing, now, public_link
+import insta_notice
 
 CONFIG = Path(__file__).resolve().parent / "runtime" / "social.json"
 GRAPH = "v27.0"
+MAX_FEEDS = 30  # Read in turns: a scheduled run reads at most desk.SOCIAL_PER_RUN of them.
+# Fields read again from an unchanged caption instead of parsing it twice.
+KEPT = ("end", "announcement", "winners", "prize", "method", "steps", "actions", "filled", "title")
 PLATFORMS = {
     "instagram": ("인스타그램", ("instagram.com",)),
     "facebook": ("페이스북", ("facebook.com", "fb.watch", "fb.me")),
@@ -100,7 +107,7 @@ def settings(path=None):
         config = json.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(config, dict) or set(config) - {"login", "feeds"}:
             raise ValueError
-        if not isinstance(config.get("feeds", []), list) or len(config.get("feeds", [])) > 10:
+        if not isinstance(config.get("feeds", []), list) or len(config.get("feeds", [])) > MAX_FEEDS:
             raise ValueError
         if not isinstance(config.get("login", {}), dict):
             raise ValueError
@@ -143,7 +150,8 @@ def get_posts(f):
         if result.get("meta", {}).get("result_count") == 0:
             return []
     elif p == "instagram":
-        fields = "business_discovery.username(" + account + "){media.limit(10){id,caption,permalink,timestamp}}"
+        fields = ("business_discovery.username(" + account + ")"
+                  "{media.limit(10){id,caption,permalink,timestamp,comments_count}}")
         path = f"/{GRAPH}/{f['ig_user_id']}?" + urlencode({"fields": fields})
         result = request_json("graph.facebook.com", path, bearer=f["token"])["business_discovery"]["media"]
     else:
@@ -152,17 +160,30 @@ def get_posts(f):
     return result["data"]
 
 
-def download_feed(name, f):
-    """Keep a link and discovery metadata. Do not archive third-party posts."""
+def _posted(post, today):
+    try:
+        return date.fromisoformat((post.get("timestamp") or post.get("created_time") or post.get("created_at") or "")[:10])
+    except ValueError:
+        return today
+
+
+def download_feed(name, f, previous=None, known=frozenset(), ask=None, today=None):
+    """Keep a link and the conditions read from the caption. Do not archive third-party posts.
+
+    ``previous`` maps a link to the event already saved from it, so an unchanged
+    caption is not read again. A post in ``known`` is already listed by another
+    source and is left to it. ``ask`` may read a caption the rules cannot date.
+    """
     p = f["provider"]
-    items = []
+    today = today or now().date()
+    items, skipped = [], Counter()
     try:
         posts = get_posts(f)
         if not isinstance(posts, list):
             raise ValueError
         for post in posts[:10]:
             body = post.get("caption") or post.get("message") or post.get("text") or ""
-            if not re.search(r"이벤트|경품|응모|추첨|증정|giveaway", body, re.I):
+            if not isinstance(body, str) or not insta_notice.EVENT.search(body):
                 continue
             ident = str(post["id"])
             if not re.fullmatch(r"[0-9_]{1,80}", ident):
@@ -172,11 +193,42 @@ def download_feed(name, f):
             provider, url = link_info(link)
             if provider != p:
                 continue
-            day = (post.get("timestamp") or post.get("created_time") or post.get("created_at") or "")[:10]
-            item = listing(name, ident, f"{name} · 이벤트 후보 {day} #{ident[-5:]}", "",
-                           link=url, steps="원문에서 응모 기간과 참여 조건을 확인하세요.")
-            item.update(source=name, platform=PLATFORMS[p][0], sns=True)
+            if insta_notice.post_key(url) in known:
+                skipped["merged"] += 1
+                continue
+            posted = _posted(post, today)
+            key = insta_notice.digest(body)
+            old = (previous or {}).get(url)
+            if old and old.get("captionKey") == key:
+                fields = {k: old[k] for k in KEPT if k in old}
+            else:
+                kind, fields = insta_notice.read(body, posted)
+                if kind != "event":
+                    skipped[kind] += 1
+                    continue
+                fields = insta_notice.fill(fields, body, posted, ask)
+                label = (fields["prize"] + " 이벤트" if fields["prize"]
+                         else "이벤트" if fields["method"] == "기타" else fields["method"] + " 이벤트")
+                # The account is the event's host and source; the title says what it is.
+                fields.update(steps=insta_notice.steps(fields), title=f"{label} · {posted.month}/{posted.day} 게시")
+            if fields.get("end") and fields["end"] < today.isoformat():
+                skipped["past"] += 1
+                continue
+            item = listing(name, ident, fields["title"], fields.get("end", ""), link=url, steps=fields["steps"],
+                           method=fields["method"], prize=fields.get("prize", ""),
+                           winners=fields.get("winners", 0), announcement=fields.get("announcement", ""))
+            item.update(source=name, platform=PLATFORMS[p][0], sns=True, captionKey=key,
+                        actions=fields.get("actions", []), filled=fields.get("filled", ""))
+            comments = post.get("comments_count")
+            if type(comments) is int and comments >= 0:
+                item["comments"] = comments
             items.append(item)
     except (TypeError, KeyError, AttributeError, ValueError):
         raise ValueError("SNS 응답을 확인할 수 없습니다. 계정, API 권한과 한도를 확인하세요.") from None
+    items = Feed(items)
+    items.skipped = dict(skipped)  # merged, closed, sale, past
     return items
+
+
+class Feed(list):
+    """Collected items, with how many posts were left out and why."""

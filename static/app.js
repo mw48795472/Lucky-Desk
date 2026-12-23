@@ -259,6 +259,26 @@ function estimateMini(e) {
     const label = WinInsights.estimateLabel(predictDraw(e));
     return label ? `<span class="estimateMini">${label}</span>` : '';
 }
+const askKey = () => (data.snsAsk || []).map(r => r.account).join(',');
+// Brands seen in several notices: offer to subscribe until the user says later.
+function snsAsk() {
+    const box = $('#snsAsk'), rows = data.snsAsk || [];
+    let later = false;
+    try {
+        later = localStorage.getItem('luckyDesk.snsAsk') === askKey();
+    }
+    catch {
+        later = false;
+    }
+    box.hidden = !rows.length || later;
+    if (box.hidden)
+        return;
+    box.innerHTML = `<p><b>공지에 자주 나오는 인스타그램 계정이 있어요. 구독할까요?</b>
+    <span>${rows.map(r => `@${esc(r.account)} <small>공지 ${r.events}건</small>`).join(' · ')}</span>
+    <small>구독하면 새 이벤트 글을 예약 수집 때 차례로 확인해요.</small></p>
+    <div><button type="button" class="primary" data-social="discover">계정 보고 구독하기</button>
+    <button type="button" class="outline" data-action="snsAskLater">나중에</button></div>`;
+}
 function row(e) {
     const duplicate = group(e).some(other => other.state !== 'open');
     const entered = e.state !== 'open';
@@ -561,6 +581,7 @@ function render() {
     const errors = data.feeds.filter(f => f.error);
     $('#warning').hidden = !errors.length && !data.socialError;
     $('#warning').textContent = [data.socialError, ...errors.map(f => f.source + ' · ' + f.error)].filter(Boolean).join(' ');
+    snsAsk();
     counters();
     list();
 }
@@ -682,8 +703,9 @@ function details(e) {
     ${entryPanel(e)}
     <button type="button" class="drawShortcut" data-action="draw" data-id="${e.id}">${icon('chart')} 당첨 확률 계산${e.applicants ? ' · ' + WinInsights.percent(WinInsights.chance(e)) : ''}</button>
     ${WinInsights.explanation(predictDraw(e))}
+    ${e.applicantsEstimate && e.applicants ? `<p class="drawNote">응모자 수는 ${esc(e.applicantsEstimate)} ${e.applicants.toLocaleString()}로 추정했어요. 실제 인원을 알면 당첨 확률 계산에서 고쳐 주세요.</p>` : ''}
     ${e.analysis ? agentSummary(e) : ''}
-    ${similar.length ? `<section class="notice">주최사와 마감일, 인원이 같은 공지가 있습니다. 중복 응모 여부를 확인하세요.
+    ${similar.length ? `<section class="notice">${e.samePost ? '같은 인스타그램 게시물을 가리키는 공지가 있습니다.' : '주최사와 마감일, 인원이 같은 공지가 있습니다.'} 중복 응모 여부를 확인하세요.
     ${similar.map(s => `<button data-action="detail" data-id="${s.id}">${esc(s.title)} · ${labels[s.state]} ${icon('right', 14)}</button>`).join('')}</section>` : ''}
     ${steps.length ? `<section class="entrySteps"><h3>응모 방법</h3><ol>${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></section>` : ''}
     <dl>${info('경품', e.prize)}${info('참여 방식', e.platform + ' · ' + e.method)}${info('발표일', byDate(e.announcement, true))}
@@ -850,6 +872,13 @@ async function click(event) {
         await saveDestination(btn.form, '');
     else if (d.social)
         socialPanel(d.social);
+    else if (d.action === 'snsAskLater') {
+        try {
+            localStorage.setItem('luckyDesk.snsAsk', askKey());
+        }
+        catch { /* Shown again next time. */ }
+        $('#snsAsk').hidden = true;
+    }
     else if (d.action === 'logout') {
         await api('logout', {});
         history.replaceState(null, '', '/');

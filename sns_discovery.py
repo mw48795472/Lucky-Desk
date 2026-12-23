@@ -10,6 +10,7 @@ import re
 
 import agent_tools as ai
 from collect import classify, clean, listing, near_date, now
+import insta_notice
 from post_search import LABEL, RESERVED, post_link
 import social
 
@@ -34,8 +35,11 @@ def deadline(text, today):
     return near_date(m[1], today) if m else ""
 
 
-def discover(creds, search=ai.naver_items, today=None):
-    """One collection run. Returns listing items for Desk.update_feed."""
+def discover(creds, search=ai.naver_items, today=None, known=frozenset()):
+    """One collection run. Returns listing items for Desk.update_feed.
+
+    Posts in ``known`` are already listed elsewhere and are left out.
+    """
     today = today or now().date()
     items, seen, errors = [], set(), 0
     for query in QUERIES:
@@ -50,7 +54,9 @@ def discover(creds, search=ai.naver_items, today=None):
                 title = clean(str(hit.get("title", "")))[:120]
                 desc = clean(str(hit.get("description", "")))[:300]
                 text = title + " " + desc
-                if not url or url in seen or not EVENT.search(text) or CLOSED.search(text):
+                if (not url or url in seen or not EVENT.search(text) or CLOSED.search(text)
+                        or insta_notice.closed(text) or insta_notice.sale(text)
+                        or insta_notice.post_key(url) in known):
                     continue
                 end = deadline(text, today)
                 if end and end < today.isoformat():
@@ -102,6 +108,18 @@ def suggest(events, watched=(), limit=20):
                  url=f"https://www.{r['provider']}.com/{r['account']}/") for r in rows]
 
 
+def ask(events, watched, feeds, limit=3):
+    """Instagram brands worth subscribing to: in two or more notices, one still open.
+
+    Asked only when an Instagram feed is set up to lend its token and there is room.
+    """
+    if not any(f.get("provider") == "instagram" for f in feeds) or len(feeds) >= social.MAX_FEEDS:
+        return []
+    rows = [r for r in suggest(events, watched, limit=50)
+            if r["provider"] == "instagram" and r["events"] >= 2 and r["open"]]
+    return [dict(account=r["account"], events=r["events"], open=r["open"]) for r in rows[:limit]]
+
+
 def follow(config_path, provider, account):
     """Subscribe to a suggested account using the token of an enabled feed of the same provider."""
     import json
@@ -119,8 +137,8 @@ def follow(config_path, provider, account):
         raise ValueError(f"runtime/social.json에 사용 중인 {LABEL[provider]} API 계정이 없어요. 관심 키워드로 추가해 주세요.")
     if any(f.get("provider") == provider and str(f.get("account", "")).lower() == account.lower() for f in feeds):
         raise ValueError("이미 구독 중인 계정이에요.")
-    if len(feeds) >= 10:
-        raise ValueError("SNS 수집 계정은 최대 10개예요. 사용하지 않는 계정을 먼저 정리하세요.")
+    if len(feeds) >= social.MAX_FEEDS:
+        raise ValueError(f"SNS 수집 계정은 최대 {social.MAX_FEEDS}개예요. 사용하지 않는 계정을 먼저 정리하세요.")
     entry = {k: v for k, v in base.items() if k in ("provider", "token", "ig_user_id")}
     entry.update(enabled=True, account=account)
     config["feeds"] = [*feeds, entry]

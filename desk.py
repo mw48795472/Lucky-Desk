@@ -16,10 +16,13 @@ import entry_directory
 import post_search
 import event_agent
 import sns_discovery
+import insta_notice
 
 from collect import FORM_FEED, HOUSE, MANUAL, METHODS, SOURCES, TICKET, Listings, download, now, public_link
 
 STATES = ("open", "entered", "won", "lost")
+# Subscribed SNS accounts read per scheduled run, the longest unread first.
+SOCIAL_PER_RUN = 10
 DEFAULT_DB = Path(__file__).resolve().parent / "runtime" / "desk.sqlite3"
 
 
@@ -64,6 +67,10 @@ def enrich(row, at):
     obj = json.loads(row["info"])
     if row["applicants"] is not None:
         obj.update(applicants=row["applicants"], drawWinners=row["draw_winners"])
+    elif (obj.get("method") == "댓글" and type(obj.get("comments")) is int
+          and type(obj.get("winners")) is int and 0 < obj["winners"] <= obj["comments"]):
+        # A comment event: one comment is roughly one entry. Typed counts replace it.
+        obj.update(applicants=obj["comments"], drawWinners=obj["winners"], applicantsEstimate="댓글 수")
     obj.update(id=row["id"], saved=bool(row["saved"]), state=row["state"], memo=row["memo"],
                created=row["created"], applied=row["applied"],
                alert=row["alert"], unread=bool(row["unread"]))
@@ -77,6 +84,27 @@ def enrich(row, at):
     if obj["end"] and obj["winners"] and obj["source"] != MANUAL:
         obj["group"] = "|".join([host, obj["end"], str(obj["winners"]), obj["platform"]])
     return obj
+
+
+def posts_of(events):
+    return {key for e in events for key in insta_notice.post_keys(e)}
+
+
+def link_posts(events):
+    """Events that point at the same Instagram post share one group, a listing's first."""
+    owner, linked = {}, set()
+    for e in sorted(events, key=lambda e: (e.get("sns") is True, e.get("created") or "")):
+        keys = insta_notice.post_keys(e)
+        group = next((owner[k] for k in keys if k in owner), None)
+        if group is not None and group != e["group"]:
+            e["group"] = group
+            linked.add(group)
+        for k in keys:
+            owner.setdefault(k, e["group"])
+    for e in events:
+        if e["group"] in linked:
+            e["samePost"] = True
+    return events
 
 
 class Desk:
@@ -143,7 +171,7 @@ class Desk:
 
     def events(self, key=None, connection=None):
         at = now()
-        return [enrich(row, at) for row in self._event_rows(key, connection)]
+        return link_posts([enrich(row, at) for row in self._event_rows(key, connection)])
 
     def _event_rows(self, key=None, connection=None):
         with (nullcontext(connection) if connection is not None else self.connect()) as db:
@@ -169,7 +197,7 @@ class Desk:
             agent = event_agent.status(self, connection=conn)
             rows = self._event_rows(connection=conn)
         at = now()
-        return dict(status=status, agent=agent, events=[enrich(row, at) for row in rows])
+        return dict(status=status, agent=agent, events=link_posts([enrich(row, at) for row in rows]))
 
     def save_draw(self, fields):
         """Keep the user's draw assumptions separate from the published listing."""
@@ -304,16 +332,23 @@ class Desk:
         changes = {}
         failed = []
         with self.collecting():
-            for feed in self.feeds():
+            feeds = self.feeds()
+            # Up to SOCIAL_PER_RUN subscribed accounts per run, in turns.
+            turn = {f["source"] for f in sorted((f for f in feeds if f["source"] in self.social_feeds),
+                                                key=lambda f: f.get("attempted") or "")[:SOCIAL_PER_RUN]}
+            ask, saved = insta_notice.Asker(), None
+            for feed in feeds:
                 last = feed.get("attempted")
                 if last and (now() - datetime.fromisoformat(last)).total_seconds() < (3600 if auto else 60):
                     continue
                 source = feed["source"]
                 social_feed = self.social_feeds.get(source)
                 # A web refresh never triggers a paid or authenticated API request.
-                if social_feed and (not scheduled or
+                if social_feed and (not scheduled or source not in turn or
                                     (last and (now() - datetime.fromisoformat(last)).total_seconds() < 3540)):
                     continue
+                if social_feed or source == sns_discovery.SNS_FEED:
+                    saved = self.events() if saved is None else saved
                 try:
                     if source == FORM_FEED:
                         items = download(source, existing=self.events())
@@ -321,9 +356,15 @@ class Desk:
                         creds, _, state = event_agent.settings(self)
                         if state != "ready":
                             continue
-                        items = sns_discovery.discover(creds)
+                        items = sns_discovery.discover(creds, known=posts_of(e for e in saved if e["source"] != source))
+                    elif social_feed:
+                        # Posts a listing already names stay with that listing.
+                        listed = posts_of(e for e in saved if e["source"] not in self.social_feeds
+                                          and e["source"] != sns_discovery.SNS_FEED)
+                        items = social.download_feed(source, social_feed[1], known=listed, ask=ask,
+                                                     previous={e["url"]: e for e in saved if e["source"] == source})
                     else:
-                        items = social.download_feed(source, social_feed[1]) if social_feed else download(source)
+                        items = download(source)
                     if source in (TICKET, HOUSE) and isinstance(items, Listings) and items:
                         previous = {e["url"]: e for e in self.events() if e["source"] == source}
                         try:

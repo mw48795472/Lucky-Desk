@@ -109,7 +109,7 @@ class SnsDiscoveryTests(unittest.TestCase):
             item.update(source=s.SNS_FEED, platform="인스타그램", sns=True, host="인스타그램")
             with patch("desk.download", return_value=[]), patch.object(s, "discover", return_value=[item]) as run:
                 result = db.refresh()
-            run.assert_called_once_with(("abcd", "efgh"))
+            run.assert_called_once_with(("abcd", "efgh"), known=set())
             self.assertEqual(result["changes"][s.SNS_FEED], 1)
             self.assertIn("https://www.instagram.com/p/AbC123xyz", [e["url"] for e in db.events()])
 
