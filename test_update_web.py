@@ -76,6 +76,20 @@ class UpdateWebTests(unittest.TestCase):
         self.assertEqual(u.main([str(self.live), str(self.deploy)]), 1)
         self.assertFalse(self.deploy.exists())
 
+    def test_edits_in_steps_upgrade_every_recorded_version(self):
+        newest = b'line1\nnew\nline2\nmore\n'
+        first = json.loads(self.repo['cloud_survey/web-edits.json'])['vercel.json']
+        second = {'before': h(self.after), 'after': h(newest), 'edits': [[3, 3, ['more\n']]]}
+        self.repo['cloud_survey/web-edits.json'] = json.dumps({'vercel.json': [first, second]}).encode()
+        for live in (self.before, self.after):
+            self.assertEqual(u.edited('x', 'vercel.json', live), ('update', newest))
+        self.assertEqual(u.edited('x', 'vercel.json', newest), ('same', newest))
+        self.assertEqual(u.edited('x', 'vercel.json', b'other'), ('unknown', None))
+        # A gap between two steps is refused.
+        second['before'] = h(b'gap')
+        self.repo['cloud_survey/web-edits.json'] = json.dumps({'vercel.json': [first, second]}).encode()
+        self.assertEqual(u.edited('x', 'vercel.json', self.before), ('unknown', None))
+
     def test_check_only_and_existing_folder(self):
         self.write('vercel.json', self.after)
         self.assertEqual(u.main([str(self.live), str(self.deploy), '--check']), 0)

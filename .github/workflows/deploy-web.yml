@@ -1,0 +1,128 @@
+name: Deploy web
+# Publishes lucky-desk.vercel.app when web files change on main, without the PC.
+# The web source is private: it is downloaded from Vercel for each run, and these
+# logs are public, so only file names and statuses are printed. Repository secret:
+#   VERCEL_TOKEN   https://vercel.com/account/tokens, limited to the project's team
+# Run it by hand to preview the changes (check) or to publish them (deploy).
+on:
+  push:
+    branches: [main]
+    paths:
+      - cloud_survey/survey-release/**
+      - cloud_survey/web-edits.json
+      - naver_assist/**
+      - tools/web/**
+      - survey_korean.py
+      - pc_link_rules.py
+      - post_search.py
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: check = 바뀔 파일만 보기, deploy = 배포
+        type: choice
+        options: [check, deploy]
+        default: check
+permissions:
+  contents: read
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+env:
+  VERCEL_CLI: vercel@69.10.0
+jobs:
+  web:
+    if: github.repository == 'mw48795472/Lucky-Desk' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: web-production
+      url: https://lucky-desk.vercel.app
+    steps:
+      - name: Check the token
+        id: ready
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [[ -z "$VERCEL_TOKEN" ]]; then
+            echo "::notice::배포를 건너뜀: 저장소 Secret VERCEL_TOKEN을 추가하세요."
+          else
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ok
+        with:
+          # Full history: live files are matched with earlier committed versions.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.ready.outputs.ok
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        if: steps.ready.outputs.ok
+        with:
+          python-version: '3.12'
+      - name: Hold when the push changes the database
+        if: steps.ready.outputs.ok && github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          sql=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- 'cloud_survey/survey-release/*.sql')
+          if [[ -n "$sql" ]]; then
+            echo "::error::SQL 변경이 있어 배포하지 않았습니다. Supabase에 적용한 뒤 deploy로 직접 실행하세요: ${sql//$'\n'/, }"
+            exit 1
+          fi
+      - name: Prepare the new version from the live source
+        id: plan
+        if: steps.ready.outputs.ok
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          live="$RUNNER_TEMP/live" deploy="$RUNNER_TEMP/deploy"
+          node tools/vercel-source.mjs lucky-desk "$live"
+          unset VERCEL_TOKEN
+          status=0
+          python -X utf8 tools/update_web.py "$live" "$deploy" --ref HEAD > "$RUNNER_TEMP/plan.txt" || status=$?
+          cat "$RUNNER_TEMP/plan.txt"
+          { echo '```'; cat "$RUNNER_TEMP/plan.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if (( status )); then exit "$status"; fi
+          if diff -rq "$live" "$deploy" > /dev/null; then
+            echo "::notice::웹이 이미 최신입니다."
+          else
+            echo "changed=1" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install the Vercel CLI
+        if: steps.plan.outputs.changed && (github.event_name == 'push' || inputs.mode == 'deploy')
+        run: npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund "$VERCEL_CLI"
+      - name: Deploy
+        id: deploy
+        if: steps.plan.outputs.changed && (github.event_name == 'push' || inputs.mode == 'deploy')
+        working-directory: ${{ runner.temp }}/deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A failed build can quote private source, so its output stays out of the log.
+          if ! "$RUNNER_TEMP/cli/node_modules/.bin/vercel" deploy --prod --yes > "$RUNNER_TEMP/deploy.log" 2>&1; then
+            echo "::error::Vercel 배포에 실패했습니다. 기존 웹은 그대로입니다. 자세한 오류는 Vercel 대시보드에서 확인하세요."
+            exit 1
+          fi
+      - name: Check the live site
+        id: live
+        if: steps.deploy.outcome == 'success'
+        run: python -X utf8 tools/check_web.py "$RUNNER_TEMP/deploy"
+      - name: Roll back
+        if: failure() && steps.live.outcome == 'failure'
+        working-directory: ${{ runner.temp }}/deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          if "$RUNNER_TEMP/cli/node_modules/.bin/vercel" rollback "$(cat .vercel/previous)" --yes > "$RUNNER_TEMP/rollback.log" 2>&1; then
+            echo "::warning::확인에 실패해 직전 배포로 되돌렸습니다."
+          else
+            echo "::error::되돌리기에 실패했습니다. Vercel 대시보드에서 직전 배포로 Rollback 하세요."
+            exit 1
+          fi

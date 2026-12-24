@@ -66,26 +66,39 @@ def assist_zip(ref):
     content = io.BytesIO()
     with zipfile.ZipFile(content, 'w') as bundle:
         for name in ASSIST:
-            bundle.writestr(zipfile.ZipInfo(name), blob(ref, 'naver_assist/' + name))
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 0  # same bytes on Windows and Linux
+            bundle.writestr(entry, blob(ref, 'naver_assist/' + name))
     return content.getvalue()
 
 
 def edited(ref, path, live):
-    """Apply a recorded in-place edit, or report why not."""
-    change = json.loads(blob(ref, 'cloud_survey/web-edits.json'))[path]
+    """Apply recorded in-place edits, or report why not.
+
+    An entry is one change, or a list of changes in order. A list lets every
+    version deployed along the way move up to the newest one.
+    """
+    changes = json.loads(blob(ref, 'cloud_survey/web-edits.json'))[path]
+    if isinstance(changes, dict):
+        changes = [changes]
     if live is None:
         return 'unknown', None
     digest = sha256(live).hexdigest()
-    if digest == change['after']:
+    if digest == changes[-1]['after']:
         return 'same', live
-    if digest != change['before']:
+    start = next((n for n, change in enumerate(changes) if change['before'] == digest), None)
+    if start is None:
         return 'unknown', None
-    lines = live.decode('utf8').splitlines(keepends=True)
-    for start, end, content in reversed(change['edits']):
-        lines[start:end] = content
-    data = ''.join(lines).encode('utf8')
-    if sha256(data).hexdigest() != change['after']:
-        return 'unknown', None
+    data = live
+    for change in changes[start:]:
+        if sha256(data).hexdigest() != change['before']:
+            return 'unknown', None
+        lines = data.decode('utf8').splitlines(keepends=True)
+        for first, last, content in reversed(change['edits']):
+            lines[first:last] = content
+        data = ''.join(lines).encode('utf8')
+        if sha256(data).hexdigest() != change['after']:
+            return 'unknown', None
     return 'update', data
 
 
