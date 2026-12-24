@@ -44,6 +44,14 @@ async function findDeployment() {
     const teams = await (await api('/v2/teams?limit=50')).json()
     for (const t of teams.teams || []) scopes.push(t.id)
   } catch {}
+  // The deployment behind the live address. After a rollback it is not the newest one.
+  for (const team of scopes) {
+    const q = team ? '?teamId=' + team : ''
+    try {
+      const live = await (await api(`/v13/deployments/${project}.vercel.app${q}`)).json()
+      if (live.id && live.target === 'production') return { id: live.id, team, created: live.createdAt }
+    } catch {}
+  }
   for (const team of scopes) {
     const q = new URLSearchParams({ app: project, target: 'production', state: 'READY', limit: '1' })
     if (team) q.set('teamId', team)
@@ -86,4 +94,11 @@ const src = tree.find(n => n.name === 'src' && n.type === 'directory')
 if (!src) throw new Error('이 배포에는 업로드된 원본이 없습니다 (Git 배포이거나 빌드 결과만 있음).')
 mkdirSync(out, { recursive: true })
 await walk(src.children || [], out)
+// Link the copy to the same project, so the CLI deploys there without asking.
+// The CLI never uploads .vercel. "previous" is the rollback target.
+const { id: projectId, accountId: orgId } = await (await api(`/v9/projects/${project}${scope}`)).json()
+if (!projectId || !orgId) throw new Error('Vercel 프로젝트 정보를 확인하지 못했습니다.')
+mkdirSync(join(out, '.vercel'), { recursive: true })
+writeFileSync(join(out, '.vercel', 'project.json'), JSON.stringify({ projectId, orgId }))
+writeFileSync(join(out, '.vercel', 'previous'), id)
 console.log(`원본 파일 ${count}개를 ${out} 에 저장했습니다.`)

@@ -225,6 +225,16 @@ python -X utf8 custom_model.py use base   # qwen3:4b로 되돌리기
 4. **Y**를 입력해야 배포 폴더를 만들고 `vercel deploy --prod`로 배포합니다. 다른 입력은 취소입니다.
 5. 배포된 네이버폼 도우미 ZIP의 버전을 확인합니다.
 
+### 자동 배포
+
+웹 파일을 고친 PR을 main에 병합하면 [deploy-web.yml](.github/workflows/deploy-web.yml)이 같은 순서로 배포합니다. PC가 꺼져 있어도 됩니다. 비공개 웹 원본은 실행할 때 Vercel에서 받아 쓰고 지우며, 이 저장소나 실행 기록에 남기지 않습니다.
+
+- **준비(한 번)**: [Vercel 토큰](https://vercel.com/account/tokens)을 만들어 저장소 Secret `VERCEL_TOKEN`에 넣습니다. 토큰이 없으면 배포를 건너뜁니다.
+- **직접 실행**: GitHub **Actions → Deploy web → Run workflow**. `check`는 바뀔 파일만 보여 주고 `deploy`는 배포합니다.
+- **멈추는 경우**: 운영 파일이 저장소의 어떤 버전과도 맞지 않거나, 병합한 내용에 `.sql` 변경이 있을 때입니다. SQL을 먼저 적용한 뒤 `deploy`로 직접 실행하세요.
+- 배포 후 첫 화면, 로그인 연결 화면, 서버 응답과 배포한 파일을 확인합니다([tools/check_web.py](tools/check_web.py)). 실패하면 직전 배포로 되돌립니다.
+- `web-edits.json`의 항목은 변경 하나 또는 순서대로 적은 변경 목록입니다. 이미 배포한 변경은 고치지 말고 목록 끝에 추가해야 운영 버전에서 이어서 업데이트됩니다.
+
 DB 변경(`.sql`)은 자동으로 실행하지 않습니다. 새 SQL이 있으면 Supabase SQL 편집기에서 직접 실행하세요. 작업 폴더는 `%TEMP%\luckbunny-web-날짜`에 남으며 확인 후 지워도 됩니다.
 
 ## 데이터 보관과 점검
