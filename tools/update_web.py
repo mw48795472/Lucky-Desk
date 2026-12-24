@@ -66,7 +66,9 @@ def assist_zip(ref):
     content = io.BytesIO()
     with zipfile.ZipFile(content, 'w') as bundle:
         for name in ASSIST:
-            bundle.writestr(zipfile.ZipInfo(name), blob(ref, 'naver_assist/' + name))
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 0  # same bytes on Windows and Linux
+            bundle.writestr(entry, blob(ref, 'naver_assist/' + name))
     return content.getvalue()
 
 

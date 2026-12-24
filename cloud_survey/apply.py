@@ -17,7 +17,9 @@ def package_assist(directory):
     content = io.BytesIO()
     with zipfile.ZipFile(content, 'w') as bundle:
         for name in ('manifest.json', 'background.js', 'bridge.js', 'target.js', 'fill.js'):
-            bundle.writestr(zipfile.ZipInfo(name), (directory / name).read_bytes())
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 0  # same bytes on Windows and Linux
+            bundle.writestr(entry, (directory / name).read_bytes())
     return content.getvalue()
 
 
