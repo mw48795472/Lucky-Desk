@@ -23,6 +23,7 @@ import destinations
 import survey
 import auto_entry
 import sns_discovery
+import hashtags
 
 ROOT = Path(__file__).resolve().parent
 TYPES = {"/": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
@@ -183,6 +184,12 @@ class Handler(BaseHTTPRequestHandler):
                     name = sns_discovery.follow(social.CONFIG, fields.get("provider"), fields.get("account"))
                     db.social_feeds = social.configured_feeds(social.settings())
                     return self.respond(dict(feed=name))
+                if action == "hashtagSettings":
+                    db.hashtags = hashtags.update(social.CONFIG, {k: v for k, v in fields.items()
+                                                                  if k in ("enabled", "auto", "pinned")})
+                    action = "hashtags"
+                if action == "hashtags":
+                    return self.respond(hashtags.status(db.hashtags, db.hashtag_state, db.events()))
                 raise ValueError("잘못된 요청입니다.")
             if self.path == "/api/agent":
                 if fields.get("action") == "run":

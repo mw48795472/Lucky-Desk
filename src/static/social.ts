@@ -12,7 +12,7 @@ function watchMatch(e:DeskEvent){
 }
 
 function socialPanel(panel='link',note='') {
-  const tabs=[['link','링크 저장'],['watch','관심 키워드'],['discover','SNS 발굴'],['setup','연동 설정']];
+  const tabs=[['link','링크 저장'],['watch','관심 키워드'],['discover','SNS 발굴'],['tags','해시태그'],['setup','연동 설정']];
   const shortcuts=channels.map(([label,mark,url])=>
     `<a href="${url}" rel="noopener noreferrer" target="_blank">${PlatformIcons.badge(mark,39)}${label}</a>`).join('');
   const active=data.events.filter(e=>!e.closed&&watchMatch(e));
@@ -45,6 +45,10 @@ function socialPanel(panel='link',note='') {
       <h3>추천 계정</h3>
       <p>지금까지 수집한 이벤트에 자주 나온 브랜드 계정이에요. 관심 키워드로 추가하면 해당 이름이 들어간 공지에 관심 표시가 붙어요.</p>
       <div class="snsSuggest"><p>불러오는 중…</p></div>`;
+  }else if(panel==='tags'){
+    content=`<h3>인스타그램 해시태그 수집</h3>
+      <p>공식 해시태그 API로 최근 24시간의 이벤트 게시물을 2시간마다 찾아요. Meta 앱 심사에서 <b>Instagram Public Content Access</b> 승인을 받은 토큰이 있어야 하고, 7일 동안 해시태그 30개까지만 조회할 수 있어요. 게시글 본문과 참여자 게시물은 저장하지 않아요.</p>
+      <div class="snsTags"><p>불러오는 중…</p></div>`;
   }else{
     content=`<h3>브라우저에서 바로 저장</h3>
       <p>Chrome·Edge에서 확장 프로그램을 설치한 뒤 게시물 페이지에서 Luck Bunny 버튼을 눌러 보세요. 선택한 글은 우클릭 메뉴로 함께 저장할 수 있어요.</p>
@@ -59,6 +63,72 @@ function socialPanel(panel='link',note='') {
     `<button data-social="${key}" aria-pressed="${key===panel}">${name}</button>`).join('')}</div>
     ${note?`<p role="status" class="summary">${esc(note)}</p>`:''}${content}</div>`,'wide greenDialog');
   if(panel==='discover')void suggestAccounts();
+  if(panel==='tags')void hashtagPanel();
+}
+
+interface TagRow {tag: string; posts: number; events: number; weak: boolean; frees: string; peak?: string; hits?: number; pinned?: boolean}
+interface TagStatus {configured: boolean; enabled?: boolean; ready?: boolean; auto?: boolean; limit: number; used?: number;
+  foreign?: number; next?: string; fixed?: TagRow[]; season?: TagRow[]}
+
+async function snsPost<T>(body:object):Promise<T>{
+  const res=await fetch('/api/sns',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});
+  const info=await res.json().catch(()=>null);
+  if(!res.ok||!info||info.error)throw new Error(info?.error||'요청을 처리할 수 없습니다.');
+  return info as T;
+}
+
+// 을 after a final consonant, 를 after a vowel or a non-Korean letter.
+const objectMark=(word:string)=>{const c=word.charCodeAt(word.length-1)-0xAC00;return c>=0&&c<11172&&c%28?'을':'를'};
+const monthDay=(iso:string)=>iso?`${Number(iso.slice(5,7))}/${Number(iso.slice(8,10))}`:'';
+
+// Fixed tags keep their slots; the seasonal five change each Monday unless pinned.
+async function hashtagPanel(status?:TagStatus,note=''){
+  const box=modal.querySelector<HTMLElement>('.snsTags');
+  if(!box)return;
+  let s:TagStatus;
+  try { s=status||await snsPost<TagStatus>({action:'hashtags'}); }
+  catch(err) { box.innerHTML=`<p>${esc(errorMessage(err))}</p>`; return; }
+  if(!s.configured){
+    box.innerHTML=`<p>runtime/social.json에 <code>"hashtags": {"enabled": false}</code>를 넣으면 이 화면에서 켜고 끌 수 있어요. 인스타그램 API 계정(feeds)의 토큰을 함께 사용해요.</p>`;
+    return;
+  }
+  const chip=(r:TagRow,season:boolean)=>`<li class="${r.weak?'weak':''}"><b>#${esc(r.tag)}</b>
+    <small>${season?(r.pinned?'고정':r.peak?monthDay(r.peak)+(r.hits?' · 공지 '+r.hits+'건':''):'후보')+' · ':''}${r.posts||r.events||r.frees?`게시물 ${r.posts} · 이벤트 ${r.events}`:'조회 전'}${r.weak?' · 성과 낮음':''}</small>
+    ${season?`<button type="button" class="outline" data-tag-pin="${esc(r.tag)}" aria-pressed="${!!r.pinned}">${r.pinned?'고정 해제':'고정'}</button>`:''}</li>`;
+  const weakFixed=(s.fixed||[]).filter(r=>r.weak).length;
+  box.innerHTML=`<label class="checkbox"><input type="checkbox" data-tag-set="enabled" ${s.enabled?'checked':''} ${s.ready?'':'disabled'}>해시태그 수집 켜기</label>
+    ${s.ready?'':'<p class="tagNote">사용 중인 인스타그램 API 계정이 없어요. 연동 설정 안내에 따라 feeds에 프로페셔널 계정을 먼저 넣어 주세요.</p>'}
+    <p class="tagSlots"><b>이번 주 사용한 자리 ${s.used}/${s.limit}</b>${s.foreign?` · 다른 앱에서 ${s.foreign}개 사용 중`:''}</p>
+    <h4>계절 태그 ${(s.season||[]).length}개 <small>다음 교체 ${monthDay(s.next||'')} (월)</small></h4>
+    <label class="checkbox"><input type="checkbox" data-tag-set="auto" ${s.auto?'checked':''}>기념일과 수집한 공지를 보고 자동으로 고르기</label>
+    <ul class="tagChips">${(s.season||[]).map(r=>chip(r,true)).join('')||'<li>계절 태그가 없어요.</li>'}</ul>
+    <form class="tagPin"><input name="tag" maxlength="41" placeholder="직접 고정할 태그, 예) 기대평이벤트" aria-label="직접 고정할 해시태그"><button class="outline">고정 추가</button></form>
+    <h4>고정 태그 ${(s.fixed||[]).length}개${weakFixed?` <small>성과 낮은 태그 ${weakFixed}개는 social.json의 fixed에서 바꿔 보세요.</small>`:''}</h4>
+    <ul class="tagChips">${(s.fixed||[]).map(r=>chip(r,false)).join('')}</ul>
+    <p class="snsStatus" role="status">${esc(note)}</p>`;
+  const pins=(s.season||[]).filter(r=>r.pinned).map(r=>r.tag);
+  const change=async(body:object,done:string)=>{
+    try { await hashtagPanel(await snsPost<TagStatus>({action:'hashtagSettings',...body}),done); await load(); }
+    catch(err) { $('.snsStatus',box).textContent=errorMessage(err); }
+  };
+  box.onchange=ev=>{
+    const input=(ev.target as Element).closest<HTMLInputElement>('[data-tag-set]');
+    if(!input)return;
+    const key=input.dataset.tagSet as string;
+    void change({[key]:input.checked},key==='enabled'?(input.checked?'다음 예약 수집부터 해시태그를 확인해요.':'해시태그 수집을 껐어요.'):'계절 태그를 다시 골랐어요.');
+  };
+  box.onclick=ev=>{
+    const btn=(ev.target as Element).closest<HTMLButtonElement>('[data-tag-pin]');
+    if(!btn)return;
+    ev.stopPropagation();
+    const tag=btn.dataset.tagPin as string;
+    void change({pinned:pins.includes(tag)?pins.filter(t=>t!==tag):[...pins,tag]},pins.includes(tag)?`#${tag} 고정을 풀었어요.`:`#${tag}${objectMark(tag)} 고정했어요.`);
+  };
+  $<HTMLFormElement>('.tagPin',box).onsubmit=ev=>{
+    ev.preventDefault();
+    const tag=String(new FormData(ev.target as HTMLFormElement).get('tag')||'').trim().replace(/^#/,'');
+    if(tag)void change({pinned:[...pins,tag]},`#${tag}${objectMark(tag)} 계절 자리에 고정했어요.`);
+  };
 }
 
 interface SnsSuggestion {provider: 'instagram'|'facebook'; account: string; label: string; url: string; events: number; open: number; hosts: string[]}

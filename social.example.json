@@ -6,6 +6,11 @@
     "client_secret": "",
     "owner_id": ""
   },
+  "hashtags": {
+    "enabled": false,
+    "auto_season": true,
+    "pinned": []
+  },
   "feeds": [
     {
       "enabled": false,

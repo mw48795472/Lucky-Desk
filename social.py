@@ -105,7 +105,7 @@ def settings(path=None):
         return {}
     try:
         config = json.loads(path.read_text(encoding="utf-8-sig"))
-        if not isinstance(config, dict) or set(config) - {"login", "feeds"}:
+        if not isinstance(config, dict) or set(config) - {"login", "feeds", "hashtags"}:
             raise ValueError
         if not isinstance(config.get("feeds", []), list) or len(config.get("feeds", [])) > MAX_FEEDS:
             raise ValueError
