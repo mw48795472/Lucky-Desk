@@ -103,7 +103,7 @@ h1{font-size:clamp(24px,2.3vw,32px);font-weight:760;color:#113c2a;letter-spacing
 .siteBtn svg{width:15px}
 .social{padding:18px 24px 24px}
 .socialTabs,.channels{display:grid;align-items:center}
-.socialTabs{grid-template-columns:repeat(3,1fr);background:#eef5f1;border-radius:12px;padding:4px}
+.socialTabs{grid-template-columns:repeat(auto-fit,minmax(84px,1fr));background:#eef5f1;border-radius:12px;padding:4px}
 .socialTabs button{height:36px;color:#496558;font-size:14px;border-radius:9px}
 .socialTabs button[aria-pressed=true]{color:#066c47;background:white;box-shadow:0 2px 6px #16412e14;font-weight:bold}
 .channels{grid-template-columns:repeat(5,1fr);margin:20px 0}
@@ -445,6 +445,18 @@ html[data-ticket-forward="ready"] .ticketForward{display:grid}
 .rc-links a{font-size:13px;padding:6px 10px}
 .rc-bulk label{display:flex;gap:6px;align-items:center;margin-right:auto;font-weight:600}
 .rc-status:empty{display:none}
+.snsTags h4{margin:18px 0 6px;font-size:14px;color:#17402e;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.snsTags h4 small,.tagNote,.tagSlots{color:var(--muted);font-size:12px;font-weight:normal}
+.tagSlots b{color:#0d5a3c}
+.tagChips{list-style:none;padding:0;margin:6px 0;display:flex;flex-wrap:wrap;gap:6px}
+.tagChips li{display:flex;align-items:center;gap:6px;border:1px solid #d7ebe0;background:#f5fbf8;border-radius:999px;padding:5px 6px 5px 12px;font-size:13px}
+.tagChips li b{color:#0d5a3c;font-weight:650}
+.tagChips li small{color:var(--muted);font-size:11px}
+.tagChips li.weak{background:#fff7ec;border-color:#f3dcc0}
+.tagChips li button{height:26px;padding:0 10px;font-size:12px;border-radius:999px}
+.tagChips li button[aria-pressed=true]{background:#0e8a5a;color:white;border-color:#0e8a5a}
+.tagPin{display:flex;gap:8px;margin:8px 0}
+.tagPin input{flex:1;height:36px;border:1px solid var(--line);border-radius:10px;padding:0 12px}
 .snsAccounts{list-style:none;padding:0;margin:8px 0;display:grid;gap:8px}
 .snsAccounts li{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:8px}
 .snsAccounts small{display:block;color:#5b6b63}

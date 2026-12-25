@@ -710,6 +710,7 @@ function details(e) {
     ${steps.length ? `<section class="entrySteps"><h3>응모 방법</h3><ol>${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></section>` : ''}
     <dl>${info('경품', e.prize)}${info('참여 방식', e.platform + ' · ' + e.method)}${info('발표일', byDate(e.announcement, true))}
     ${info('공지 내용', e.details)}${info('발표 안내', e.result !== e.announcement ? e.result : '')}
+    ${info('해시태그', e.foundTags?.length ? e.foundTags.map(t => '#' + t).join(' ') + '에서 발견' + (e.hostCheck === 'verified' ? ' · 공식 계정 게시물 확인' : e.hostCheck === 'guess' ? ' · 주최 계정은 본문으로 추정' : '') + (e.regrams ? ` · 참여 글 ${e.regrams}개` : '') : '')}
     <dt>출처</dt><dd>${e.url ? externalLink(e.url, e.source + ' · ' + new URL(e.url).hostname) : esc(e.source)}</dd>
     ${info('응모 기록', e.applied ? byDate(e.applied.slice(0, 10), true) + ' ' + e.applied.slice(11, 16) : '')}</dl>
     ${checklist(e)}

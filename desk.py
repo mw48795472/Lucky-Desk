@@ -17,6 +17,7 @@ import post_search
 import event_agent
 import sns_discovery
 import insta_notice
+import hashtags
 
 from collect import FORM_FEED, HOUSE, MANUAL, METHODS, SOURCES, TICKET, Listings, download, now, public_link
 
@@ -113,9 +114,13 @@ class Desk:
         self.lock = threading.Lock()
         self.social_feeds = {}
         self.social_error = ""
+        self.hashtags = None  # hashtags.configured(...): on or off, tags and the token it borrows
+        self.hashtag_state = Path(path).parent / "hashtags.json"
         if path == DEFAULT_DB:
             try:
-                self.social_feeds = social.configured_feeds(social.settings())
+                config = social.settings()
+                self.social_feeds = social.configured_feeds(config)
+                self.hashtags = hashtags.configured(config)
             except ValueError as error:
                 self.social_error = str(error)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -262,6 +267,9 @@ class Desk:
         # Search-based SNS discovery needs the same Naver Search API key as link discovery.
         if event_agent.settings(self)[2] == "ready":
             urls[sns_discovery.SNS_FEED] = sns_discovery.SEARCH_URL
+        # Hashtag Search needs Meta App Review; it stays off until the user turns it on.
+        if self.hashtags and self.hashtags["enabled"] and self.hashtags["base"]:
+            urls[hashtags.HASHTAG_FEED] = hashtags.URL
         return [{**stats.get(k, {"source": k}), "url": u} for k, u in urls.items()]
 
     def watchlist(self):
@@ -347,7 +355,10 @@ class Desk:
                 if social_feed and (not scheduled or source not in turn or
                                     (last and (now() - datetime.fromisoformat(last)).total_seconds() < 3540)):
                     continue
-                if social_feed or source == sns_discovery.SNS_FEED:
+                if source == hashtags.HASHTAG_FEED and (not scheduled or (
+                        last and (now() - datetime.fromisoformat(last)).total_seconds() < hashtags.EVERY)):
+                    continue
+                if social_feed or source in (sns_discovery.SNS_FEED, hashtags.HASHTAG_FEED):
                     saved = self.events() if saved is None else saved
                 try:
                     if source == FORM_FEED:
@@ -360,9 +371,17 @@ class Desk:
                     elif social_feed:
                         # Posts a listing already names stay with that listing.
                         listed = posts_of(e for e in saved if e["source"] not in self.social_feeds
-                                          and e["source"] != sns_discovery.SNS_FEED)
+                                          and e["source"] not in (sns_discovery.SNS_FEED, hashtags.HASHTAG_FEED))
                         items = social.download_feed(source, social_feed[1], known=listed, ask=ask,
                                                      previous={e["url"]: e for e in saved if e["source"] == source})
+                    elif source == hashtags.HASHTAG_FEED:
+                        # Subscribed accounts and listings keep their own posts.
+                        items = hashtags.collect(
+                            self.hashtags, self.hashtag_state, ask=ask, notices=saved,
+                            known=posts_of(e for e in saved if e["source"] != source),
+                            previous={e["url"]: e for e in saved if e["source"] == source},
+                            subscribed={pair[1]["account"] for pair in self.social_feeds.values()
+                                        if pair[1]["provider"] == "instagram"})
                     else:
                         items = download(source)
                     if source in (TICKET, HOUSE) and isinstance(items, Listings) and items:
