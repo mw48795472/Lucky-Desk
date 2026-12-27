@@ -50,7 +50,9 @@ function socialPanel(panel='link',note='') {
       <p>공식 해시태그 API로 최근 24시간의 이벤트 게시물을 2시간마다 찾아요. Meta 앱 심사에서 <b>Instagram Public Content Access</b> 승인을 받은 토큰이 있어야 하고, 7일 동안 해시태그 30개까지만 조회할 수 있어요. 게시글 본문과 참여자 게시물은 저장하지 않아요.</p>
       <div class="snsTags"><p>불러오는 중…</p></div>`;
   }else{
-    content=`<h3>브라우저에서 바로 저장</h3>
+    content=`<h3>인스타그램 계정 연결</h3>
+      <div class="metaLink"><p>불러오는 중…</p></div>
+      <h3>브라우저에서 바로 저장</h3>
       <p>Chrome·Edge에서 확장 프로그램을 설치한 뒤 게시물 페이지에서 Luck Bunny 버튼을 눌러 보세요. 선택한 글은 우클릭 메뉴로 함께 저장할 수 있어요.</p>
       ${guide}
       <h3>계정과 수집 범위</h3>
@@ -64,6 +66,81 @@ function socialPanel(panel='link',note='') {
     ${note?`<p role="status" class="summary">${esc(note)}</p>`:''}${content}</div>`,'wide greenDialog');
   if(panel==='discover')void suggestAccounts();
   if(panel==='tags')void hashtagPanel();
+  if(panel==='setup')void metaPanel();
+}
+
+interface MetaAccount {id: string; username: string; page: string}
+interface MetaStatus {app: boolean; appId: string; configId: string; redirect: string; manual: boolean; feeds: number;
+  connected: null|{username: string; page: string; expires: string; days: number|null; since: string};
+  choices: MetaAccount[]; notice: string}
+
+const facebookMark='<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M13.6 24v-9.1h3.1l.6-3.8h-3.7V8.7c0-1 .5-2 2.1-2h1.7V3.4s-1.5-.3-3-.3c-3.1 0-5.1 1.9-5.1 5.3v2.7H5.8v3.8h3.5V24z"/></svg>';
+
+// Facebook Login runs in this tab and comes back to #sns/setup; the secret and the token never reach the page.
+async function metaPanel(status?:MetaStatus,note='',editing=false){
+  const box=modal.querySelector<HTMLElement>('.metaLink');
+  if(!box)return;
+  let s:MetaStatus;
+  try { s=status||await snsPost<MetaStatus>({action:'meta'}); }
+  catch(err) { box.innerHTML=`<p>${esc(errorMessage(err))}</p>`; return; }
+  const said=note||s.notice;
+  const c=s.connected;
+  let body;
+  if(!s.app||editing){
+    body=`<form class="metaApp form">
+      <p>Meta 개발자 사이트에서 만든 <b>비즈니스 유형 앱</b>의 정보를 넣어 주세요. 이 PC의 runtime/social.json에만 저장되고, 앱 시크릿은 화면에 다시 보이지 않아요.</p>
+      <label>앱 ID<input name="appId" inputmode="numeric" maxlength="30" value="${esc(s.appId)}" placeholder="앱 설정 > 기본의 앱 ID" required></label>
+      <label>앱 시크릿 코드<input name="appSecret" type="password" maxlength="64" autocomplete="off" spellcheck="false" placeholder="${s.app?'저장됨 · 바꿀 때만 입력':'앱 설정 > 기본의 앱 시크릿 코드'}" ${s.app?'':'required'}></label>
+      <label>로그인 구성 ID (선택)<input name="configId" inputmode="numeric" maxlength="30" value="${esc(s.configId)}" placeholder="Facebook 로그인 for Business 구성을 쓸 때만"></label>
+      <p class="metaRedirect">Facebook 로그인 설정의 <b>유효한 OAuth 리디렉션 URI</b>에 아래 주소를 넣어 주세요.<code>${esc(s.redirect)}</code>
+        <button type="button" class="outline" data-meta="copy">주소 복사</button></p>
+      <div class="bottom">${s.app?'<button type="button" data-meta="back">취소</button>':''}<button class="primary">앱 정보 저장</button></div></form>`;
+  }else if(s.choices.length){
+    body=`<p>Facebook에서 허용한 페이지에 인스타그램 계정이 여러 개 있어요. Luck Bunny가 읽을 때 쓸 계정을 골라 주세요.</p>
+      <ul class="metaChoices">${s.choices.map(a=>`<li><button type="button" class="outline" data-meta-pick="${esc(a.id)}">
+        <b>@${esc(a.username)}</b><small>${esc(a.page||'페이스북 페이지')}</small></button></li>`).join('')}</ul>`;
+  }else if(c){
+    const soon=c.days!==null&&c.days<=7;
+    body=`<div class="metaCard${soon?' soon':''}">${facebookMark}<div><b>@${esc(c.username)} 연결됨</b>
+        <small>${esc(c.page||'페이스북 페이지')}${c.expires?` · 토큰 만료 ${monthDay(c.expires)}${c.days!==null?` (${c.days<0?'만료됨':'D-'+c.days})`:''}`:''}</small></div></div>
+      <p>${soon?'토큰이 곧 만료돼요. <b>다시 연결</b>을 누르면 새 토큰으로 바뀌어요. ':''}구독 계정 ${s.feeds}개와 해시태그 수집이 이 연결을 함께 써요. 비밀번호는 저장하지 않고, 팔로우·좋아요·댓글은 누르지 않아요.</p>
+      <div class="bottom"><button type="button" data-meta="edit">앱 정보</button><button type="button" data-meta="forget">연결 끊기</button>
+        <button type="button" class="facebookLogin" data-meta="start">${facebookMark}다시 연결</button></div>`;
+  }else{
+    body=`<p>Facebook으로 로그인해 인스타그램 프로페셔널 계정이 연결된 페이지를 허용하면, 토큰을 직접 복사하지 않아도 구독 수집과 해시태그 수집에 쓸 수 있어요.</p>
+      ${s.manual?'<p class="tagNote">지금은 social.json에 직접 넣은 토큰을 쓰고 있어요. 연결하면 구독 계정이 이 연결로 바뀌고 직접 넣은 토큰은 지워져요.</p>':''}
+      <button type="button" class="facebookLogin" data-meta="start">${facebookMark}Facebook으로 계속하기</button>
+      <p class="metaScopes">요청 권한 · 인스타그램 기본 정보와 인사이트, 페이지 목록과 참여 정보, 비즈니스 자산 · 앱이 개발 모드면 앱 역할이 있는 계정만 로그인할 수 있어요.</p>
+      <div class="bottom"><button type="button" data-meta="edit">앱 정보 바꾸기</button></div>`;
+  }
+  box.innerHTML=body+`<p class="snsStatus" role="status">${esc(said)}</p>`;
+  const show=(text:string)=>{$('.snsStatus',box).textContent=text};
+  const act=async(body:object,done='')=>{
+    try { await metaPanel(await snsPost<MetaStatus>(body),done); await load(); }
+    catch(err) { show(errorMessage(err)); }
+  };
+  box.onclick=ev=>{
+    const btn=(ev.target as Element).closest<HTMLButtonElement>('[data-meta],[data-meta-pick]');
+    if(!btn)return;
+    ev.stopPropagation();
+    if(btn.dataset.metaPick)return void act({action:'metaPick',account:btn.dataset.metaPick});
+    const what=btn.dataset.meta;
+    if(what==='copy')void navigator.clipboard.writeText(s.redirect).then(()=>show('리디렉션 주소를 복사했어요.'),()=>show(s.redirect));
+    else if(what==='edit')void metaPanel(s,'',true);
+    else if(what==='back')void metaPanel(s);
+    else if(what==='forget'){if(confirm('이 PC에서 Facebook 연결 토큰을 지울까요? 구독 수집과 해시태그 수집이 멈춰요.'))void act({action:'metaForget'})}
+    else if(what==='start'){
+      btn.disabled=true;
+      snsPost<{url:string}>({action:'metaStart'}).then(r=>location.assign(r.url),err=>{btn.disabled=false;show(errorMessage(err))});
+    }
+  };
+  const form=box.querySelector<HTMLFormElement>('.metaApp');
+  if(form)form.onsubmit=ev=>{
+    ev.preventDefault();
+    const f=new FormData(form);
+    void act({action:'metaApp',appId:String(f.get('appId')||''),appSecret:String(f.get('appSecret')||''),
+      configId:String(f.get('configId')||'')},'앱 정보를 저장했어요. 이제 Facebook으로 연결해 보세요.');
+  };
 }
 
 interface TagRow {tag: string; posts: number; events: number; weak: boolean; frees: string; peak?: string; hits?: number; pinned?: boolean}
@@ -89,7 +166,7 @@ async function hashtagPanel(status?:TagStatus,note=''){
   try { s=status||await snsPost<TagStatus>({action:'hashtags'}); }
   catch(err) { box.innerHTML=`<p>${esc(errorMessage(err))}</p>`; return; }
   if(!s.configured){
-    box.innerHTML=`<p>runtime/social.json에 <code>"hashtags": {"enabled": false}</code>를 넣으면 이 화면에서 켜고 끌 수 있어요. 인스타그램 API 계정(feeds)의 토큰을 함께 사용해요.</p>`;
+    box.innerHTML=`<p>runtime/social.json에 <code>"hashtags": {"enabled": false}</code>를 넣으면 이 화면에서 켜고 끌 수 있어요. 연동 설정에서 Facebook으로 연결한 인스타그램 계정의 토큰을 함께 사용해요.</p>`;
     return;
   }
   const chip=(r:TagRow,season:boolean)=>`<li class="${r.weak?'weak':''}"><b>#${esc(r.tag)}</b>
@@ -97,7 +174,7 @@ async function hashtagPanel(status?:TagStatus,note=''){
     ${season?`<button type="button" class="outline" data-tag-pin="${esc(r.tag)}" aria-pressed="${!!r.pinned}">${r.pinned?'고정 해제':'고정'}</button>`:''}</li>`;
   const weakFixed=(s.fixed||[]).filter(r=>r.weak).length;
   box.innerHTML=`<label class="checkbox"><input type="checkbox" data-tag-set="enabled" ${s.enabled?'checked':''} ${s.ready?'':'disabled'}>해시태그 수집 켜기</label>
-    ${s.ready?'':'<p class="tagNote">사용 중인 인스타그램 API 계정이 없어요. 연동 설정 안내에 따라 feeds에 프로페셔널 계정을 먼저 넣어 주세요.</p>'}
+    ${s.ready?'':'<p class="tagNote">연결된 인스타그램 계정이 없어요. 연동 설정에서 Facebook으로 먼저 연결해 주세요. <button type="button" class="outline" data-social="setup">연동 설정 열기</button></p>'}
     <p class="tagSlots"><b>이번 주 사용한 자리 ${s.used}/${s.limit}</b>${s.foreign?` · 다른 앱에서 ${s.foreign}개 사용 중`:''}</p>
     <h4>계절 태그 ${(s.season||[]).length}개 <small>다음 교체 ${monthDay(s.next||'')} (월)</small></h4>
     <label class="checkbox"><input type="checkbox" data-tag-set="auto" ${s.auto?'checked':''}>기념일과 수집한 공지를 보고 자동으로 고르기</label>

@@ -1,6 +1,7 @@
 """User-selected SNS links and opt-in, read-only provider feeds."""
 from http.client import HTTPSConnection
 import json
+import os
 from pathlib import Path
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -105,15 +106,42 @@ def settings(path=None):
         return {}
     try:
         config = json.loads(path.read_text(encoding="utf-8-sig"))
-        if not isinstance(config, dict) or set(config) - {"login", "feeds", "hashtags"}:
+        if not isinstance(config, dict) or set(config) - {"login", "feeds", "hashtags", "meta"}:
             raise ValueError
         if not isinstance(config.get("feeds", []), list) or len(config.get("feeds", [])) > MAX_FEEDS:
             raise ValueError
-        if not isinstance(config.get("login", {}), dict):
+        if not isinstance(config.get("login", {}), dict) or not isinstance(config.get("meta", {}), dict):
             raise ValueError
         return config
     except (OSError, ValueError):
         raise ValueError("runtime/social.json 설정을 확인하세요.") from None
+
+
+def write_settings(path, config):
+    """Replace runtime/social.json in one step, so a crash never leaves half a file with tokens."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temp, path)
+
+
+def meta_base(config):
+    """The Instagram account connected with Facebook Login, as (ig_user_id, token), or None."""
+    m = config.get("meta") or {}
+    ig, token = str(m.get("ig_user_id", "")), m.get("token")
+    if re.fullmatch(r"[0-9]{1,30}", ig) and isinstance(token, str) and re.fullmatch(r"[\x21-\x7e]{8,4096}", token):
+        return ig, token
+    return None
+
+
+def instagram_base(config):
+    """The account whose token Business Discovery and hashtag search use: the connection, else a feed's."""
+    base = meta_base(config)
+    if base:
+        return base
+    f = next((f for f in config.get("feeds", []) if isinstance(f, dict) and f.get("enabled") is True
+              and f.get("provider") == "instagram" and f.get("token") and f.get("ig_user_id")), None)
+    return (str(f["ig_user_id"]), f["token"]) if f else None
 
 
 def configured_feeds(config):
@@ -123,6 +151,12 @@ def configured_feeds(config):
             raise ValueError("SNS 수집 설정의 enabled를 확인하세요.")
         if not f["enabled"]:
             continue
+        if f.get("provider") == "instagram" and not f.get("token") and not f.get("ig_user_id"):
+            base = meta_base(config)  # Follows the account connected with Facebook Login.
+            if base:
+                f = {**f, "ig_user_id": base[0], "token": base[1]}
+            elif "meta" in config:
+                continue  # Disconnected: waits for the next connection instead of failing every feed.
         p, account, token = f.get("provider"), f.get("account"), f.get("token")
         patterns = {"facebook": r"[0-9]{1,30}", "instagram": r"[A-Za-z0-9_.]{1,30}", "x": r"[0-9]{1,30}"}
         if (not isinstance(p, str) or p not in patterns or not isinstance(account, str)

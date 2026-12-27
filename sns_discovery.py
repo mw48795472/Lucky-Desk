@@ -108,12 +108,14 @@ def suggest(events, watched=(), limit=20):
                  url=f"https://www.{r['provider']}.com/{r['account']}/") for r in rows]
 
 
-def ask(events, watched, feeds, limit=3):
+def ask(events, watched, feeds, limit=3, instagram=None):
     """Instagram brands worth subscribing to: in two or more notices, one still open.
 
-    Asked only when an Instagram feed is set up to lend its token and there is room.
+    Asked only when an Instagram token is there (a connection or a feed) and there is room.
     """
-    if not any(f.get("provider") == "instagram" for f in feeds) or len(feeds) >= social.MAX_FEEDS:
+    if instagram is None:
+        instagram = any(f.get("provider") == "instagram" for f in feeds)
+    if not instagram or len(feeds) >= social.MAX_FEEDS:
         return []
     rows = [r for r in suggest(events, watched, limit=50)
             if r["provider"] == "instagram" and r["events"] >= 2 and r["open"]]
@@ -122,7 +124,6 @@ def ask(events, watched, feeds, limit=3):
 
 def follow(config_path, provider, account):
     """Subscribe to a suggested account using the token of an enabled feed of the same provider."""
-    import json
     if provider not in ("instagram", "facebook") or not isinstance(account, str):
         raise ValueError("계정을 확인하세요.")
     pattern = {"instagram": r"[A-Za-z0-9_.]{1,30}", "facebook": r"[0-9]{1,30}"}[provider]
@@ -133,16 +134,19 @@ def follow(config_path, provider, account):
     feeds = config.get("feeds", [])
     base = next((f for f in feeds if isinstance(f, dict) and f.get("enabled") is True
                  and f.get("provider") == provider), None)
-    if base is None:
+    linked = provider == "instagram" and social.meta_base(config)
+    if base is None and not linked:
         raise ValueError(f"runtime/social.json에 사용 중인 {LABEL[provider]} API 계정이 없어요. 관심 키워드로 추가해 주세요.")
     if any(f.get("provider") == provider and str(f.get("account", "")).lower() == account.lower() for f in feeds):
         raise ValueError("이미 구독 중인 계정이에요.")
     if len(feeds) >= social.MAX_FEEDS:
         raise ValueError(f"SNS 수집 계정은 최대 {social.MAX_FEEDS}개예요. 사용하지 않는 계정을 먼저 정리하세요.")
-    entry = {k: v for k, v in base.items() if k in ("provider", "token", "ig_user_id")}
+    # With a Facebook Login connection the feed keeps no token of its own and follows the connection.
+    entry = {"provider": provider} if linked else {k: v for k, v in base.items()
+                                                    if k in ("provider", "token", "ig_user_id")}
     entry.update(enabled=True, account=account)
     config["feeds"] = [*feeds, entry]
     social.configured_feeds(config)  # validate before writing
-    config_path.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
+    social.write_settings(config_path, config)
     return social.PLATFORMS[provider][0] + " · " + account
 

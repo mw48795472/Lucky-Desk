@@ -70,10 +70,8 @@ def configured(config):
         raise ValueError("runtime/social.json의 hashtags 설정을 확인하세요.")
     fixed = list(dict.fromkeys(tag_name(t) for t in h.get("fixed") or FIXED))
     pinned = [t for t in dict.fromkeys(tag_name(t) for t in h.get("pinned", [])) if t not in fixed]
-    base = next((f for f in config.get("feeds", []) if isinstance(f, dict) and f.get("enabled") is True
-                 and f.get("provider") == "instagram"), None)
     return dict(enabled=h.get("enabled", False), auto=h.get("auto_season", True), pinned=pinned, fixed=fixed,
-                base=(str(base["ig_user_id"]), base["token"]) if base else None)
+                base=social.instagram_base(config))
 
 
 def update(config_path, fields):

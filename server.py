@@ -24,6 +24,7 @@ import survey
 import auto_entry
 import sns_discovery
 import hashtags
+import meta_connect
 
 ROOT = Path(__file__).resolve().parent
 TYPES = {"/": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
@@ -68,9 +69,9 @@ class Handler(BaseHTTPRequestHandler):
         if host not in {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}:
             return False
         login = getattr(self.server, "login", None)
-        if self.command == "GET" and (self.path == "/" or
+        if self.command == "GET" and (self.path == "/" or self.path.partition("?")[0] == meta_connect.CALLBACK or
                 (login and self.path.partition("?")[0] == login.callback)):
-            return True
+            return True  # Facebook's return carries the state that only the dashboard could start.
         return (self.headers.get("Origin", "http://" + host) == "http://" + host
                 and self.headers.get("Sec-Fetch-Site") in (None, "none", "same-origin"))
 
@@ -87,6 +88,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.respond({}, 403)
         login = getattr(self.server, "login", None)
+        if self.path.partition("?")[0] == meta_connect.CALLBACK:
+            port = self.server.server_port
+            back = meta_connect.CONNECT.finish(self.path, port, login.origin if login else f"http://127.0.0.1:{port}")
+            self.server.db.load_social()
+            return self.respond(b"", 303, location=back + "/#sns/setup")
         if login:
             if self.headers["Host"] != urlsplit(login.origin).netloc:
                 if self.path == "/":
@@ -120,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
             db = self.server.db
             board, watch = db.dashboard(), db.watchlist()
             ask = sns_discovery.ask(board["events"], [*watch, *(n.split(" · ", 1)[-1] for n in db.social_feeds)],
-                                    [pair[1] for pair in db.social_feeds.values()])
+                                    [pair[1] for pair in db.social_feeds.values()], instagram=db.instagram)
             return self.respond(dict(**board, feeds=db.feeds(), officialPages=destinations.PAGES,
                                      watch=watch, snsAsk=ask, socialFeeds=list(db.social_feeds),
                                      socialError=db.social_error, login=login.name if login else "",
@@ -178,12 +184,26 @@ class Handler(BaseHTTPRequestHandler):
                 action = fields.get("action")
                 if action == "suggest":
                     watched = [*db.watchlist(), *(n.split(" · ", 1)[-1] for n in db.social_feeds)]
-                    return self.respond(dict(rows=sns_discovery.suggest(db.events(), watched),
-                                             follow=sorted({f[1]["provider"] for f in db.social_feeds.values()})))
+                    follow = {f[1]["provider"] for f in db.social_feeds.values()} | ({"instagram"} if db.instagram else set())
+                    return self.respond(dict(rows=sns_discovery.suggest(db.events(), watched), follow=sorted(follow)))
                 if action == "follow":
                     name = sns_discovery.follow(social.CONFIG, fields.get("provider"), fields.get("account"))
-                    db.social_feeds = social.configured_feeds(social.settings())
+                    db.load_social()
                     return self.respond(dict(feed=name))
+                meta, port = meta_connect.CONNECT, self.server.server_port
+                if action == "metaStart":
+                    return self.respond(dict(url=meta.start(port, "http://" + self.headers["Host"])))
+                if action in ("metaApp", "metaPick", "metaForget"):
+                    if action == "metaApp":
+                        meta.save_app(fields)
+                    elif action == "metaPick":
+                        meta.pick(fields.get("account"))
+                    else:
+                        meta.forget()
+                    db.load_social()
+                    action = "meta"
+                if action == "meta":
+                    return self.respond(meta.status(port))
                 if action == "hashtagSettings":
                     db.hashtags = hashtags.update(social.CONFIG, {k: v for k, v in fields.items()
                                                                   if k in ("enabled", "auto", "pinned")})
