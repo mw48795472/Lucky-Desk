@@ -1024,11 +1024,12 @@ async function start() {
     if(location.hash==='#sites')sites();
     if(location.hash==='#alerts')alerts();
     if(location.hash==='#sns')socialPanel();
+    if(location.hash==='#sns/setup')socialPanel('setup');
   }
   openPanel();
   window.addEventListener('hashchange',()=>{if(!modal.open)openPanel()});
   modal.addEventListener('close',()=>{
-    if(['#sites','#alerts','#sns'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search);
+    if(['#sites','#alerts','#sns','#sns/setup'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search);
     checkUpdates().catch(error);
   });
   setInterval(()=>checkUpdates().catch(error),30000);

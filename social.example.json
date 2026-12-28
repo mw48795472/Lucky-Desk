@@ -6,6 +6,10 @@
     "client_secret": "",
     "owner_id": ""
   },
+  "meta": {
+    "app_id": "",
+    "app_secret": ""
+  },
   "hashtags": {
     "enabled": false,
     "auto_season": true,

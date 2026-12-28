@@ -114,6 +114,28 @@ login에 아래 공급자 중 하나를 지정하고, 해당 앱 콘솔에서 �
 설정의 ‘Luck Bunny 로그아웃’은 SNS 사이트 자체의 로그인 상태를 바꾸지 않습니다.
 인스타그램 개인 계정을 Luck Bunny 로그인 수단으로 쓰는 기능은 제공하지 않습니다.
 
+## Facebook으로 인스타그램 연결
+
+토큰을 직접 복사하지 않고 대시보드 **SNS 연결 → 연동 설정 → Facebook으로 계속하기**로 인스타그램
+프로페셔널 계정을 연결합니다. 연결한 계정의 토큰은 계정 구독(Business Discovery)과 해시태그 수집이 함께 씁니다.
+
+1. Meta 개발자 사이트에서 **비즈니스** 유형 앱을 만들고 Instagram 제품의 **Facebook 로그인을 통한 API 설정**과
+   Facebook 로그인(또는 Facebook 로그인 for Business)을 추가합니다.
+2. 대시보드에 앱 ID와 앱 시크릿 코드를 넣습니다. Facebook 로그인 for Business 구성을 만들었다면 구성 ID도 넣습니다.
+   구성 ID가 있으면 그 구성의 권한을, 없으면 아래 권한을 요청합니다.
+   `instagram_basic`, `instagram_manage_insights`, `pages_show_list`, `pages_read_engagement`, `business_management`
+3. 화면에 나오는 주소(`http://localhost:포트/oauth/meta/callback`)를 Facebook 로그인 설정의
+   **유효한 OAuth 리디렉션 URI**에 넣습니다. Facebook은 개발 모드 앱에만 HTTPS가 아닌 localhost 주소를 허용합니다.
+4. **Facebook으로 계속하기**를 누르고, 인스타그램 계정이 연결된 페이지를 허용합니다. 계정이 여러 개면 하나를 고릅니다.
+   개발 모드 앱에는 앱 역할(관리자·개발자·테스터)이 있는 Facebook 계정만 로그인할 수 있습니다.
+
+- 연결 요청은 대시보드에서만 시작할 수 있고, 10분 안에 한 번만 돌아올 수 있습니다. 다른 사이트에서 연 주소는 거절합니다.
+- 받은 단기 토큰은 바로 장기 토큰(약 60일)으로 바꿔 `runtime/social.json`의 `meta`에만 둡니다. 앱 시크릿과 토큰은
+  화면이나 브라우저로 보내지 않습니다. 만료 7일 전부터 **다시 연결**을 안내합니다.
+- 연결하면 `feeds`의 인스타그램 계정들은 각자의 토큰을 지우고 이 연결을 따릅니다. **연결 끊기**는 이 PC에서 토큰을 지우고,
+  인스타그램 구독은 다시 연결할 때까지 쉽니다. Facebook 쪽 앱 권한은 Facebook 설정 → 비즈니스 통합에서 지웁니다.
+- 비밀번호는 저장하지 않으며, 팔로우·좋아요·댓글을 대신 누르지 않습니다.
+
 ## SNS 본문을 확인하는 추가 예약 수집 (선택 사항)
 
 지원 대상을 feeds 배열에 계정당 하나씩 등록합니다. 최대 30개이며 웹 새로고침은
@@ -141,10 +163,10 @@ login에 아래 공급자 중 하나를 지정하고, 해당 앱 콘솔에서 �
 본문의 해시만 남겨 변경 여부를 확인합니다. 이미지에만 공지가 있으면 누락될 수 있으니 원문을 확인하세요.
 오류 시 기존 기록을 유지합니다.
 
-- Instagram → provider는 instagram. Facebook 로그인 연동이 가능한 Instagram 프로페셔널
-  계정과 연결된 Facebook 페이지가 필요합니다. ig_user_id에는 본인 IG 숫자 ID,
-  account에는 대상 프로페셔널 계정 사용자 이름(@ 제외), token에는 Business Discovery
-  권한을 받은 사용자 액세스 토큰을 넣습니다. 일반 개인 계정이나 비공개 피드는 지원하지 않습니다.
+- Instagram → provider는 instagram, account에는 대상 프로페셔널 계정 사용자 이름(@ 제외)을 넣습니다.
+  위의 **Facebook으로 인스타그램 연결**을 했다면 ig_user_id와 token은 비워 두면 연결을 따릅니다. 직접 넣을 때는
+  ig_user_id에 본인 IG 숫자 ID, token에 Business Discovery 권한을 받은 사용자 액세스 토큰을 넣습니다.
+  일반 개인 계정이나 비공개 피드는 지원하지 않습니다.
   https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-facebook-login/business-discovery
 - Facebook → provider는 facebook. account에는 페이지 숫자 ID를 넣고 token에는 페이지
   게시물 읽기 권한이 있는 액세스 토큰을 넣습니다. 다른 페이지는 Page Public Content Access
@@ -163,7 +185,7 @@ login에 아래 공급자 중 하나를 지정하고, 해당 앱 콘솔에서 �
 
 구독하지 않은 브랜드의 이벤트도 공식 [해시태그 검색 API](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-facebook-login/hashtag-search)로
 찾습니다. Meta 앱 심사에서 **Instagram Public Content Access** 기능과 `instagram_basic` 권한을 승인받은 토큰이 있어야 하며,
-`feeds`에 켜 둔 인스타그램 계정의 `ig_user_id`와 토큰을 함께 사용합니다. 설정은 `runtime/social.json`의 `hashtags`에 두고
+**Facebook으로 연결**한 인스타그램 계정(없으면 `feeds`에 켜 둔 인스타그램 계정)의 `ig_user_id`와 토큰을 함께 사용합니다. 설정은 `runtime/social.json`의 `hashtags`에 두고
 ([예제](social.example.json)), 켜기·자동 선택·고정은 대시보드 **SNS 연결 → 해시태그**에서 바꿉니다.
 
 - **조회 한도**: 한 계정은 7일 동안 서로 다른 해시태그 30개까지 조회할 수 있습니다. 태그는 처음 조회한 때부터 7일 동안 자리를
@@ -205,6 +227,7 @@ login에 아래 공급자 중 하나를 지정하고, 해당 앱 콘솔에서 �
 3. 개인정보처리방침 주소에는 Luck Bunny 정책 페이지를 씁니다.
 4. 사용 목적 예시: “본인이 직접 응모할 공개 경품 이벤트 게시물을 해시태그로 찾아, 개인 대시보드에 게시물 링크와 마감일·경품 등
    공지 조건만 정리합니다. 게시물 본문·이미지·사용자 정보는 저장하지 않고, 댓글·좋아요·팔로우를 자동으로 하지 않습니다.”
-5. 화면 녹화 순서: SNS 연결 → 해시태그에서 수집 켜기 → 예약 수집 실행 → 알림함의 해시태그 이벤트 열기 →
+5. 화면 녹화 순서: SNS 연결 → 연동 설정에서 **Facebook으로 계속하기** → 권한 허용 화면 → 해시태그에서 수집 켜기 →
+   예약 수집 실행 → 알림함의 해시태그 이벤트 열기 →
    출처 링크로 인스타그램 원문 열기 → 이 문서의 저장 범위 설명.
 6. 개인용 도구는 반려되거나 비즈니스 인증을 요구받을 수 있습니다. 승인 전에는 계정 구독과 SNS 발굴만 사용하세요.

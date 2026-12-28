@@ -457,6 +457,21 @@ html[data-ticket-forward="ready"] .ticketForward{display:grid}
 .tagChips li button[aria-pressed=true]{background:#0e8a5a;color:white;border-color:#0e8a5a}
 .tagPin{display:flex;gap:8px;margin:8px 0}
 .tagPin input{flex:1;height:36px;border:1px solid var(--line);border-radius:10px;padding:0 12px}
+.facebookLogin{height:44px;padding:0 18px;border-radius:10px;background:#0866ff;color:#fff;font-size:15px;font-weight:650}
+.facebookLogin:hover{background:#0758d6;color:#fff}
+.facebookLogin:disabled{background:#0866ff}
+.metaLink>.facebookLogin{width:100%;margin:4px 0 2px}
+.social .bottom button.facebookLogin{margin-left:auto;height:38px;font-size:14px;color:#fff}
+.metaScopes{font-size:12px!important;color:var(--muted)!important}
+.metaRedirect code{display:block;margin:6px 0;padding:8px 10px;border-radius:8px;background:#f2f7f4;color:#17402e;font-size:13px;word-break:break-all;white-space:normal}
+.metaRedirect button{height:30px;padding:0 12px;font-size:12px}
+.metaCard{display:flex;align-items:center;gap:12px;margin:8px 0 4px;padding:12px 14px;border:1px solid #cfe0ff;background:#f3f7ff;border-radius:12px}
+.metaCard>svg{flex:none;width:34px;height:34px;padding:7px;border-radius:50%;background:#0866ff;color:#fff}
+.metaCard div{display:grid;gap:2px}.metaCard b{color:#0b2f73}
+.metaCard.soon{border-color:#f3dcc0;background:#fff7ec}
+.metaChoices{list-style:none;padding:0;margin:8px 0;display:grid;gap:8px}
+.metaChoices button{width:100%;justify-content:space-between;height:auto;padding:10px 14px;border-radius:10px}
+.metaChoices small{color:var(--muted)}
 .snsAccounts{list-style:none;padding:0;margin:8px 0;display:grid;gap:8px}
 .snsAccounts li{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:8px}
 .snsAccounts small{display:block;color:#5b6b63}

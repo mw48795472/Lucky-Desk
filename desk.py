@@ -116,13 +116,9 @@ class Desk:
         self.social_error = ""
         self.hashtags = None  # hashtags.configured(...): on or off, tags and the token it borrows
         self.hashtag_state = Path(path).parent / "hashtags.json"
+        self.instagram = False  # An Instagram token is there: a Facebook Login connection or a feed's.
         if path == DEFAULT_DB:
-            try:
-                config = social.settings()
-                self.social_feeds = social.configured_feeds(config)
-                self.hashtags = hashtags.configured(config)
-            except ValueError as error:
-                self.social_error = str(error)
+            self.load_social()
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             db.executescript("""
@@ -163,6 +159,17 @@ class Desk:
                                ("processed_seconds", "REAL DEFAULT 0"), ("model_seconds", "REAL DEFAULT 0")):
                 if name not in columns:
                     db.execute(f"ALTER TABLE agent_state ADD COLUMN {name} {spec}")
+
+    def load_social(self, path=None):
+        """Feeds, hashtag settings and the Instagram connection, from runtime/social.json."""
+        try:
+            config = social.settings(path)
+            self.social_feeds = social.configured_feeds(config)
+            self.hashtags = hashtags.configured(config)
+            self.instagram = social.instagram_base(config) is not None
+            self.social_error = ""
+        except ValueError as error:
+            self.social_error = str(error)
 
     @contextmanager
     def connect(self):
