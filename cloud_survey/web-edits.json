@@ -503,5 +503,195 @@
         ]
       ]
     ]
+  },
+  "kakao_memo.py": {
+    "before": "1c2932981be7ea064289a8c9776ce01eed2c15e9f8d55acb50bb33d95b2687ea",
+    "after": "ec34094c9cece6501e8b5796afd8adcc6e6dda41dabfab2cdc1a1281e6314f8f",
+    "edits": [
+      [
+        13,
+        13,
+        [
+          "import alert_rules\n"
+        ]
+      ],
+      [
+        19,
+        20,
+        [
+          "OPTIONS = alert_rules.OPTIONS\n"
+        ]
+      ],
+      [
+        34,
+        35,
+        [
+          "                last=c.get(\"last\", \"\"), notice=c.get(\"notice\", \"\"), redirect=REDIRECT,\n",
+          "                labels=alert_rules.LABELS, **alert_rules.view(c))\n"
+        ]
+      ],
+      [
+        111,
+        131,
+        [
+          "digest = alert_rules.digest\n"
+        ]
+      ],
+      [
+        147,
+        148,
+        [
+          "        if not c.get(\"enabled\") or not alert_rules.due(c, at):\n"
+        ]
+      ],
+      [
+        201,
+        201,
+        [
+          "    if action == \"chat\":\n",
+          "        # A proposal only. The person's confirmation comes back as options, pause, resume or test.\n",
+          "        return dict(public_status(c), answer=alert_rules.understand(fields.get(\"text\", \"\"), c, bool(c.get(\"refresh\"))))\n"
+        ]
+      ],
+      [
+        215,
+        216,
+        [
+          "        schedule = alert_rules.chosen(fields)\n",
+          "        c.update(schedule, choices=selected)\n"
+        ]
+      ],
+      [
+        226,
+        227,
+        [
+          "                c = dict(client=client, secret=secret, choices=selected, **alert_rules.view(c))\n"
+        ]
+      ],
+      [
+        242,
+        243,
+        [
+          "            if fields.get(\"enable\") is True and not c.get(\"enabled\"):\n",
+          "                c.update(cursor=watermark(vault(\"summary\")), enabled=True)\n",
+          "            c[\"notice\"] = \"알림 설정을 저장했어요.\"\n"
+        ]
+      ]
+    ]
+  },
+  "web/talk.js": {
+    "before": "8d0afe4a477bb97a7e34fed15ee071d2ced71cdd7ea1713837f0397e8ea5e636",
+    "after": "fa88b1c8ce9cefb22b112906553af08ee669133aa44acdb71ae37779847000e2",
+    "edits": [
+      [
+        1,
+        2,
+        [
+          "const talkPlans={hourly:['매시간','9,10,11,12,13,14,15,16,17,18,19,20,21'], one:['하루 1번','9'], two:['하루 2번','9,18'], three:['하루 3번','9,13,19']};\n",
+          "function talkHour(h){\n",
+          "  return h===0?'자정':h===12?'낮 12시':h<12?`오전 ${h}시`:`오후 ${h-12}시`;\n",
+          "}\n",
+          "function talkSchedule(s,button){\n",
+          "  const boxes=Array.from({length:24},(_,h)=>`<label class=\"checkbox\"><input type=\"checkbox\" name=\"hour\" value=\"${h}\" ${s.hours.includes(h)?'checked':''}> ${talkHour(h)}</label>`).join('');\n",
+          "  return `<fieldset><legend>알림 시각</legend>\n",
+          "      <div class=\"shareButtons\">${Object.entries(talkPlans).map(([id,[label]])=>button('plan-'+id,label)).join('')}</div>\n",
+          "      <details><summary>시각 직접 고르기</summary>${boxes}</details>\n",
+          "      <label class=\"checkbox\"><input type=\"checkbox\" name=\"weekend\" value=\"1\" ${s.weekend?'checked':''}> 주말에도 받기</label></fieldset>`;\n",
+          "}\n",
+          "function talkChat(s,button){\n",
+          "  if(!s.connected)return '';\n",
+          "  const {kind='',reply='',change={}}=s.answer||{};\n",
+          "  const confirm=kind==='options'?button('chat-options','이대로 적용'):kind==='pause'?button('pause','모두 끄기'):\n",
+          "    kind==='resume'?button('resume','켜기'):kind==='test'?button('test','테스트 보내기'):'';\n",
+          "  return `<fieldset><legend>말로 설정하기</legend>\n",
+          "      <label>알림 도우미<input name=\"chat\" maxlength=\"300\" placeholder=\"예: 아침 9시와 저녁 6시에만 알림 보내줘\"></label>\n",
+          "      ${reply?`<p class=\"incomingNote\" role=\"status\" data-change=\"${esc(JSON.stringify(change))}\">${esc(reply).replaceAll('\\n','<br>')}</p>`:''}\n",
+          "      <div class=\"shareButtons\">${button('chat','물어보기')}${confirm}</div></fieldset>`;\n",
+          "}\n"
+        ]
+      ],
+      [
+        6,
+        7,
+        [
+          "  const choices=Object.entries(s.labels).map(([name,label])=>\n"
+        ]
+      ],
+      [
+        16,
+        17,
+        [
+          "    <p>고른 시각의 5분 무렵, 새 소식이 있을 때만 한 번에 보내요. 마감·발표·결과 확인은 그날 첫 알림에만 넣고, 쉬는 동안의 신규 건은 다음 알림에 합쳐요.</p>\n"
+        ]
+      ],
+      [
+        24,
+        24,
+        [
+          "      ${talkChat(s,button)}\n"
+        ]
+      ],
+      [
+        25,
+        25,
+        [
+          "      ${talkSchedule(s,button)}\n"
+        ]
+      ],
+      [
+        27,
+        28,
+        [
+          "      <button class=\"primary\">${s.connected?'설정 저장':'동의하고 자동 알림 켜기'}</button></div>\n"
+        ]
+      ],
+      [
+        33,
+        35,
+        [
+          "function talkFields(form){\n",
+          "  const data=new FormData(form);\n",
+          "  return {choices:data.getAll('choice'),hours:data.getAll('hour').map(Number),weekend:data.has('weekend')};\n"
+        ]
+      ],
+      [
+        37,
+        37,
+        [
+          "  // Enter in the sentence box asks, it does not save the ticked boxes.\n",
+          "  if(form.elements.chat?.value.trim())return talkAction('chat',form.querySelector('[data-talk=\"chat\"]'));\n"
+        ]
+      ],
+      [
+        41,
+        42,
+        [
+          "      client:fields.client||'',secret:fields.secret||'',...talkFields(form)});\n"
+        ]
+      ],
+      [
+        49,
+        49,
+        [
+          "  if(action.startsWith('plan-')){\n",
+          "    const hours=talkPlans[action.slice(5)][1].split(',');\n",
+          "    for(const box of btn.form.querySelectorAll('[name=\"hour\"]'))box.checked=hours.includes(box.value);\n",
+          "    toast('시각을 골랐어요. 설정 저장을 눌러 주세요.');\n",
+          "    return;\n",
+          "  }\n"
+        ]
+      ],
+      [
+        51,
+        52,
+        [
+          "    // Pausing, resuming and testing must not also save boxes that were only ticked.\n",
+          "    const body=action==='chat'?{action,text:btn.form.elements.chat.value}:\n",
+          "      action==='chat-options'?{action:'options',enable:true,...JSON.parse(btn.form.querySelector('[data-change]').dataset.change)}:\n",
+          "      action==='connect'?{action,...talkFields(btn.form)}:{action};\n",
+          "    const result=await api('kakao',body);\n"
+        ]
+      ]
+    ]
   }
 }

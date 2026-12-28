@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'account.dart';
 import 'account_sheet.dart';
+import 'alert_page.dart';
 import 'sns.dart';
 import 'comment_links.dart';
 import 'comment_page.dart';
@@ -1236,6 +1237,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
           admin: data.admin,
           onProfile: close(openProfile),
           onSettings: close(accountSettings),
+          onAlerts: data.owner && !stale ? close(openAlerts) : null,
           onPc: stale ? null : close(openPcStatus),
           onAdmin: stale ? null : close(openAdmin),
           onWeb: close(openWeb),
@@ -1246,6 +1248,18 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
       },
     );
   }
+
+  Future<void> openAlerts([String request = '']) => Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => AlertPage(
+        cloud: cloud,
+        account: snapshot!,
+        open: browse,
+        request: request,
+      ),
+    ),
+  );
 
   /// Home hero: the bunny picture and a question box, like the web home.
   Widget askHero(Snapshot data) => Column(
@@ -1323,6 +1337,11 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     final text = ask.text.trim();
     if (text.isEmpty || asking) return;
     FocusScope.of(context).unfocus();
+    // Alerts belong to the owner's account, others always search events.
+    if (data.owner && !stale && isAlertRequest(text)) {
+      ask.clear();
+      return openAlerts(text);
+    }
     setState(() => asking = true);
     List<Json> rows;
     try {

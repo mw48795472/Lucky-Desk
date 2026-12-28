@@ -15,6 +15,7 @@ on:
       - survey_korean.py
       - pc_link_rules.py
       - post_search.py
+      - alert_rules.py
   workflow_dispatch:
     inputs:
       mode:
