@@ -8,7 +8,7 @@ source with the Luck Bunny files from git <ref> (blob contents, no CRLF changes)
 
 Each file is classified before anything is written:
   same     the live file already equals <ref>
-  update   the live file equals an earlier committed version, so it is replaced
+  update   the live file equals a committed version (line endings aside), so it is replaced
   new      the file is not deployed yet
   kept     the live file is the pinned hand-made deploy in tools/web
   unknown  the live file matches no committed version: stop, nothing is written
@@ -48,6 +48,11 @@ def git(*args):
 
 def blob(ref, path):
     return git('show', f'{ref}:{path}')
+
+
+def unix(data):
+    """A copy made from a Windows checkout differs from git in line endings only."""
+    return data.replace(b'\r\n', b'\n')
 
 
 def history(path):
@@ -114,7 +119,7 @@ def plan(live_dir, ref):
             rows.append((target, 'kept', None))
         elif live is None:
             rows.append((target, 'new', want))
-        elif sha256(live).hexdigest() in history(source):
+        elif {sha256(live).hexdigest(), sha256(unix(live)).hexdigest()} & history(source):
             rows.append((target, 'update', want))
         else:
             rows.append((target, 'unknown', None))
@@ -150,6 +155,12 @@ def main(argv=None):
         print(f'  {labels[state]:<12} {target}')
     unknown = [t for t, s, _ in rows if s == 'unknown']
     if unknown:
+        print()
+        for target in unknown:
+            path = args.live / target
+            data = path.read_bytes() if path.is_file() else b''
+            print(f'  {target}: {len(data)}바이트, CRLF {data.count(bytes([13, 10]))}줄, '
+                  f'sha256 {sha256(data).hexdigest()[:12]}, LF 기준 {sha256(unix(data)).hexdigest()[:12]}')
         print('\n예상과 다른 파일이 있어 중단합니다. 아무것도 바꾸지 않았어요. 이 화면을 Claude에게 보여 주세요.')
         return 1
     changes = [(t, d) for t, s, d in rows if d is not None]
