@@ -43,7 +43,7 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          if [[ -z "$VERCEL_TOKEN" ]]; then
+          if [[ -z "${VERCEL_TOKEN//[[:space:]]/}" ]]; then
             echo "::notice::배포를 건너뜀: 저장소 Secret VERCEL_TOKEN을 추가하세요."
           else
             echo "ok=1" >> "$GITHUB_OUTPUT"
@@ -80,6 +80,8 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           set -euo pipefail
+          # A pasted secret can end with a line break, which the CLI refuses.
+          VERCEL_TOKEN=${VERCEL_TOKEN//[[:space:]]/}
           live="$RUNNER_TEMP/live" deploy="$RUNNER_TEMP/deploy"
           node tools/vercel-source.mjs lucky-desk "$live"
           unset VERCEL_TOKEN
@@ -104,6 +106,8 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           set -euo pipefail
+          # A pasted secret can end with a line break, which the CLI refuses.
+          VERCEL_TOKEN=${VERCEL_TOKEN//[[:space:]]/}
           # A failed build can quote private source, so its output stays out of the log.
           if ! "$RUNNER_TEMP/cli/node_modules/.bin/vercel" deploy --prod --yes > "$RUNNER_TEMP/deploy.log" 2>&1; then
             why=$(python -X utf8 "$GITHUB_WORKSPACE/tools/deploy_error.py" "$RUNNER_TEMP/deploy.log")
@@ -121,6 +125,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           set -euo pipefail
+          VERCEL_TOKEN=${VERCEL_TOKEN//[[:space:]]/}
           if "$RUNNER_TEMP/cli/node_modules/.bin/vercel" rollback "$(cat .vercel/previous)" --yes > "$RUNNER_TEMP/rollback.log" 2>&1; then
             echo "::warning::확인에 실패해 직전 배포로 되돌렸습니다."
           else
