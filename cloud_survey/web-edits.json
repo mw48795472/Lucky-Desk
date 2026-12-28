@@ -1,136 +1,151 @@
 {
-  "static/app.js": {
-    "before": "bb84d5750629473392fdb342290fd9901364dd2c76ebe92e143cbb52c425fbc8",
-    "after": "08052780d60943a68988de1b5c5faf0261d2e882a527b07dd395638136e3c54f",
-    "edits": [
-      [
-        3,
-        3,
+  "static/app.js": [
+    {
+      "before": "bb84d5750629473392fdb342290fd9901364dd2c76ebe92e143cbb52c425fbc8",
+      "after": "08052780d60943a68988de1b5c5faf0261d2e882a527b07dd395638136e3c54f",
+      "edits": [
         [
-          "  camera:'<path d=\"M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z\"/><circle cx=\"12\" cy=\"13\" r=\"4\"/>',\n"
-        ]
-      ],
-      [
-        126,
-        127,
+          3,
+          3,
+          [
+            "  camera:'<path d=\"M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z\"/><circle cx=\"12\" cy=\"13\" r=\"4\"/>',\n"
+          ]
+        ],
         [
-          "  const origin={pc:'연결한 PC에서 확인',saved:'내가 저장한 링크',listing:e.source==='티핑'?'티핑 상세 화면의 응모 링크':'',detail:'공식 참여 버튼에서 확인',agent:'AI가 공식 경로와 대조',post:'웹 검색으로 찾은 주최사 게시물',directory:'딸깍 공개 목록과 대조한 링크'}[e.directKind];\n"
-        ]
-      ],
-      [
-        285,
-        286,
+          126,
+          127,
+          [
+            "  const origin={pc:'연결한 PC에서 확인',saved:'내가 저장한 링크',listing:e.source==='티핑'?'티핑 상세 화면의 응모 링크':'',detail:'공식 참여 버튼에서 확인',agent:'AI가 공식 경로와 대조',post:'웹 검색으로 찾은 주최사 게시물',directory:'딸깍 공개 목록과 대조한 링크'}[e.directKind];\n"
+          ]
+        ],
         [
-          "    <div class=\"type\"><span class=\"tag m${data.methods.indexOf(e.method)}\">${esc(e.method)}</span>\n",
-          "      ${ProofEvents.eligible(e)?ProofEvents.launch(e):''}\n",
-          "      ${CommentDraft.eligible(e)?CommentDraft.launch(e):''}\n",
-          "      <button type=\"button\" class=\"surveyLaunch\" data-id=\"${esc(e.id)}\" data-action=\"survey\" aria-haspopup=\"dialog\" aria-label=\"${esc(e.title)} 설문 AI 초안\">${icon('sparkles',15)}AI 초안</button>\n",
-          "    </div>\n"
-        ]
-      ],
-      [
-        359,
-        360,
+          285,
+          286,
+          [
+            "    <div class=\"type\"><span class=\"tag m${data.methods.indexOf(e.method)}\">${esc(e.method)}</span>\n",
+            "      ${ProofEvents.eligible(e)?ProofEvents.launch(e):''}\n",
+            "      ${CommentDraft.eligible(e)?CommentDraft.launch(e):''}\n",
+            "      <button type=\"button\" class=\"surveyLaunch\" data-id=\"${esc(e.id)}\" data-action=\"survey\" aria-haspopup=\"dialog\" aria-label=\"${esc(e.title)} 설문 AI 초안\">${icon('sparkles',15)}AI 초안</button>\n",
+            "    </div>\n"
+          ]
+        ],
         [
-          "  const items=SurveyPlatforms.filter(filtered(),()=>{ui.page=1;list()});\n"
-        ]
-      ],
-      [
-        544,
-        544,
+          359,
+          360,
+          [
+            "  const items=SurveyPlatforms.filter(filtered(),()=>{ui.page=1;list()});\n"
+          ]
+        ],
         [
-          "  SurveyPlatforms.clear();\n"
-        ]
-      ],
-      [
-        557,
-        557,
+          544,
+          544,
+          [
+            "  SurveyPlatforms.clear();\n"
+          ]
+        ],
         [
-          "  if(data.account!==next.account)MemberProfile.close();\n"
-        ]
-      ],
-      [
-        630,
-        630,
+          557,
+          557,
+          [
+            "  if(data.account!==next.account)MemberProfile.close();\n"
+          ]
+        ],
         [
-          "    ${ProofEvents.launch(e,true)}\n",
-          "    ${CommentDraft.launch(e,true)}\n",
-          "    ${SurveyDraft.panel()}\n"
-        ]
-      ],
-      [
-        645,
-        645,
+          630,
+          630,
+          [
+            "    ${ProofEvents.launch(e,true)}\n",
+            "    ${CommentDraft.launch(e,true)}\n",
+            "    ${SurveyDraft.panel()}\n"
+          ]
+        ],
         [
-          "  SurveyDraft.bind(e);\n",
-          "  PcLinks.bind(e);\n"
-        ]
-      ],
-      [
-        759,
-        759,
+          645,
+          645,
+          [
+            "  SurveyDraft.bind(e);\n",
+            "  PcLinks.bind(e);\n"
+          ]
+        ],
         [
-          "  if(['close','detail','survey','draw','editLink','edit','delete'].includes(d.action)&&!SurveyDraft.mayLeave())return;\n"
-        ]
-      ],
-      [
-        760,
-        760,
+          759,
+          759,
+          [
+            "  if(['close','detail','survey','draw','editLink','edit','delete'].includes(d.action)&&!SurveyDraft.mayLeave())return;\n"
+          ]
+        ],
         [
-          "  else if(d.action==='proof')ProofEvents.open(e);\n"
-        ]
-      ],
-      [
-        774,
-        775,
+          760,
+          760,
+          [
+            "  else if(d.action==='proof')ProofEvents.open(e);\n"
+          ]
+        ],
         [
-          "  else if(d.action==='logout'){MemberProfile.close();await api('logout',{});history.replaceState(null,'','/');location.reload()}\n"
-        ]
-      ],
-      [
-        818,
-        819,
+          774,
+          775,
+          [
+            "  else if(d.action==='logout'){MemberProfile.close();await api('logout',{});history.replaceState(null,'','/');location.reload()}\n"
+          ]
+        ],
         [
-          "  } else if(d.action==='detail'||d.action==='survey'||d.row){\n"
-        ]
-      ],
-      [
-        820,
-        820,
+          818,
+          819,
+          [
+            "  } else if(d.action==='detail'||d.action==='survey'||d.row){\n"
+          ]
+        ],
         [
-          "    if(d.action==='survey')modal.querySelector('.surveyDraft > summary').click();\n"
-        ]
-      ],
-      [
-        849,
-        849,
+          820,
+          820,
+          [
+            "    if(d.action==='survey')modal.querySelector('.surveyDraft > summary').click();\n"
+          ]
+        ],
         [
-          "    PcLinks.bind(eventById(id));\n"
-        ]
-      ],
-      [
-        886,
-        886,
+          849,
+          849,
+          [
+            "    PcLinks.bind(eventById(id));\n"
+          ]
+        ],
         [
-          "  if(form.id==='record'&&!SurveyDraft.mayLeave())return;\n"
-        ]
-      ],
-      [
-        892,
-        892,
+          886,
+          886,
+          [
+            "  if(form.id==='record'&&!SurveyDraft.mayLeave())return;\n"
+          ]
+        ],
         [
-          "modal.addEventListener('cancel',ev=>{if(!SurveyDraft.mayLeave())ev.preventDefault();});\n"
-        ]
-      ],
-      [
-        895,
-        896,
+          892,
+          892,
+          [
+            "modal.addEventListener('cancel',ev=>{if(!SurveyDraft.mayLeave())ev.preventDefault();});\n"
+          ]
+        ],
         [
-          "    if((ev.clientX<b.left||ev.clientX>b.right||ev.clientY<b.top||ev.clientY>b.bottom)&&SurveyDraft.mayLeave())modal.close();\n"
+          895,
+          896,
+          [
+            "    if((ev.clientX<b.left||ev.clientX>b.right||ev.clientY<b.top||ev.clientY>b.bottom)&&SurveyDraft.mayLeave())modal.close();\n"
+          ]
         ]
       ]
-    ]
-  },
+    },
+    {
+      "before": "08052780d60943a68988de1b5c5faf0261d2e882a527b07dd395638136e3c54f",
+      "after": "841e878780f622f98533e1995e6ffd6efe771b593aa07c92741151db858f06a8",
+      "edits": [
+        [
+          953,
+          954,
+          [
+            "    if(inCloud&&location.hash==='#kakao')talkSettings().catch(error);\n"
+          ]
+        ]
+      ]
+    }
+  ],
   "static/index.html": {
     "before": "fb7784ab3dd60d4964afc1a8bee1ef3ce85d3db31b1f384adcf6f9417e4414dc",
     "after": "ba450d09589c72fb25d6450a5707b7062798d55e64e916932b4beffd39c29371",
@@ -181,53 +196,68 @@
       ]
     ]
   },
-  "prepare_auth.py": {
-    "before": "ed0b87b0cb744acfdc302812d17d7b05a3d64fd4ec146ec4a93c0937e50d9ead",
-    "after": "d6593d5afee7cc2c028bf5e0fcc1f19ebf896097ae4d456f6514f6a96cf523e8",
-    "edits": [
-      [
-        46,
-        47,
+  "prepare_auth.py": [
+    {
+      "before": "ed0b87b0cb744acfdc302812d17d7b05a3d64fd4ec146ec4a93c0937e50d9ead",
+      "after": "d6593d5afee7cc2c028bf5e0fcc1f19ebf896097ae4d456f6514f6a96cf523e8",
+      "edits": [
         [
-          "    lines[i] = lines[i].replace('*BASIC', \"'pc', 'survey', 'profile', 'comment', 'web-handoff', *account_recovery.OPS, *BASIC\")\n"
-        ]
-      ],
-      [
-        58,
-        58,
+          46,
+          47,
+          [
+            "    lines[i] = lines[i].replace('*BASIC', \"'pc', 'survey', 'profile', 'comment', 'web-handoff', *account_recovery.OPS, *BASIC\")\n"
+          ]
+        ],
         [
-          "        space + \"elif op == 'pc':\\n\",\n",
-          "        space + '    from pc_link_service import handle as pc_request\\n',\n",
-          "        space + '    status, value = pc_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
-          "        space + \"elif op == 'comment':\\n\",\n",
-          "        space + '    from comment_service import handle as comment_request\\n',\n",
-          "        space + '    status, value = comment_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
-          "        space + \"elif op == 'profile':\\n\",\n",
-          "        space + '    from member_profile import handle as profile_request\\n',\n",
-          "        space + '    status, value = profile_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
-          "        space + \"elif op == 'survey':\\n\",\n",
-          "        space + '    from survey_service import handle as survey_request\\n',\n",
-          "        space + '    status, value = survey_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
-          "        space + \"elif op == 'web-handoff':\\n\",\n",
-          "        space + '    from handoff_login import handle as handoff_request\\n',\n",
-          "        space + '    status, value = handoff_request(env, fields, COOKIE, headers, authenticate, db_client, cookie)\\n',\n"
-        ]
-      ],
-      [
-        60,
-        60,
+          58,
+          58,
+          [
+            "        space + \"elif op == 'pc':\\n\",\n",
+            "        space + '    from pc_link_service import handle as pc_request\\n',\n",
+            "        space + '    status, value = pc_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
+            "        space + \"elif op == 'comment':\\n\",\n",
+            "        space + '    from comment_service import handle as comment_request\\n',\n",
+            "        space + '    status, value = comment_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
+            "        space + \"elif op == 'profile':\\n\",\n",
+            "        space + '    from member_profile import handle as profile_request\\n',\n",
+            "        space + '    status, value = profile_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
+            "        space + \"elif op == 'survey':\\n\",\n",
+            "        space + '    from survey_service import handle as survey_request\\n',\n",
+            "        space + '    status, value = survey_request(env, fields, COOKIE, headers, authenticate, db_client)\\n',\n",
+            "        space + \"elif op == 'web-handoff':\\n\",\n",
+            "        space + '    from handoff_login import handle as handoff_request\\n',\n",
+            "        space + '    status, value = handoff_request(env, fields, COOKIE, headers, authenticate, db_client, cookie)\\n',\n"
+          ]
+        ],
         [
-          "        space + \"    if op == 'data':\\n\",\n",
-          "        space + '        from pc_link_service import attach as pc_attach\\n',\n",
-          "        space + '        pc_attach(value, env, COOKIE, headers, authenticate, db_client)\\n',\n",
-          "        # Bind the optional follow-up write to this registration, even when a\n",
-          "        # different tab changes the login between register and the first load.\n",
-          "        space + \"    if op == 'register' and isinstance(value, dict) and 'error' not in value:\\n\",\n",
-          "        space + \"        value['registeredAccount'] = fields['username'].strip().lower()\\n\",\n"
+          60,
+          60,
+          [
+            "        space + \"    if op == 'data':\\n\",\n",
+            "        space + '        from pc_link_service import attach as pc_attach\\n',\n",
+            "        space + '        pc_attach(value, env, COOKIE, headers, authenticate, db_client)\\n',\n",
+            "        # Bind the optional follow-up write to this registration, even when a\n",
+            "        # different tab changes the login between register and the first load.\n",
+            "        space + \"    if op == 'register' and isinstance(value, dict) and 'error' not in value:\\n\",\n",
+            "        space + \"        value['registeredAccount'] = fields['username'].strip().lower()\\n\",\n"
+          ]
         ]
       ]
-    ]
-  },
+    },
+    {
+      "before": "d6593d5afee7cc2c028bf5e0fcc1f19ebf896097ae4d456f6514f6a96cf523e8",
+      "after": "7d45ddc7e2e0f093974f02d50e07fd95ae92b63d0fb19ef7a7ef4a09adaf6fac",
+      "edits": [
+        [
+          35,
+          36,
+          [
+            "    cloud = original('api/cloud.py', 'aae1f4c3fce504b680b913c5318ccc00eb52c6b0')\n"
+          ]
+        ]
+      ]
+    }
+  ],
   "build.mjs": {
     "before": "ae5059e0a0ae23f16c642130e4baca99442d062b7b2ba4aa2d109dca13231233",
     "after": "05e9265e9f84b3718af6ca400bbe91baa4afb86125817dde7fce48c5a3b7ab5e",
@@ -504,81 +534,230 @@
       ]
     ]
   },
-  "kakao_memo.py": {
-    "before": "1c2932981be7ea064289a8c9776ce01eed2c15e9f8d55acb50bb33d95b2687ea",
-    "after": "ec34094c9cece6501e8b5796afd8adcc6e6dda41dabfab2cdc1a1281e6314f8f",
-    "edits": [
-      [
-        13,
-        13,
+  "kakao_memo.py": [
+    {
+      "before": "1c2932981be7ea064289a8c9776ce01eed2c15e9f8d55acb50bb33d95b2687ea",
+      "after": "ec34094c9cece6501e8b5796afd8adcc6e6dda41dabfab2cdc1a1281e6314f8f",
+      "edits": [
         [
-          "import alert_rules\n"
-        ]
-      ],
-      [
-        19,
-        20,
+          13,
+          13,
+          [
+            "import alert_rules\n"
+          ]
+        ],
         [
-          "OPTIONS = alert_rules.OPTIONS\n"
-        ]
-      ],
-      [
-        34,
-        35,
+          19,
+          20,
+          [
+            "OPTIONS = alert_rules.OPTIONS\n"
+          ]
+        ],
         [
-          "                last=c.get(\"last\", \"\"), notice=c.get(\"notice\", \"\"), redirect=REDIRECT,\n",
-          "                labels=alert_rules.LABELS, **alert_rules.view(c))\n"
-        ]
-      ],
-      [
-        111,
-        131,
+          34,
+          35,
+          [
+            "                last=c.get(\"last\", \"\"), notice=c.get(\"notice\", \"\"), redirect=REDIRECT,\n",
+            "                labels=alert_rules.LABELS, **alert_rules.view(c))\n"
+          ]
+        ],
         [
-          "digest = alert_rules.digest\n"
-        ]
-      ],
-      [
-        147,
-        148,
+          111,
+          131,
+          [
+            "digest = alert_rules.digest\n"
+          ]
+        ],
         [
-          "        if not c.get(\"enabled\") or not alert_rules.due(c, at):\n"
-        ]
-      ],
-      [
-        201,
-        201,
+          147,
+          148,
+          [
+            "        if not c.get(\"enabled\") or not alert_rules.due(c, at):\n"
+          ]
+        ],
         [
-          "    if action == \"chat\":\n",
-          "        # A proposal only. The person's confirmation comes back as options, pause, resume or test.\n",
-          "        return dict(public_status(c), answer=alert_rules.understand(fields.get(\"text\", \"\"), c, bool(c.get(\"refresh\"))))\n"
-        ]
-      ],
-      [
-        215,
-        216,
+          201,
+          201,
+          [
+            "    if action == \"chat\":\n",
+            "        # A proposal only. The person's confirmation comes back as options, pause, resume or test.\n",
+            "        return dict(public_status(c), answer=alert_rules.understand(fields.get(\"text\", \"\"), c, bool(c.get(\"refresh\"))))\n"
+          ]
+        ],
         [
-          "        schedule = alert_rules.chosen(fields)\n",
-          "        c.update(schedule, choices=selected)\n"
-        ]
-      ],
-      [
-        226,
-        227,
+          215,
+          216,
+          [
+            "        schedule = alert_rules.chosen(fields)\n",
+            "        c.update(schedule, choices=selected)\n"
+          ]
+        ],
         [
-          "                c = dict(client=client, secret=secret, choices=selected, **alert_rules.view(c))\n"
-        ]
-      ],
-      [
-        242,
-        243,
+          226,
+          227,
+          [
+            "                c = dict(client=client, secret=secret, choices=selected, **alert_rules.view(c))\n"
+          ]
+        ],
         [
-          "            if fields.get(\"enable\") is True and not c.get(\"enabled\"):\n",
-          "                c.update(cursor=watermark(vault(\"summary\")), enabled=True)\n",
-          "            c[\"notice\"] = \"알림 설정을 저장했어요.\"\n"
+          242,
+          243,
+          [
+            "            if fields.get(\"enable\") is True and not c.get(\"enabled\"):\n",
+            "                c.update(cursor=watermark(vault(\"summary\")), enabled=True)\n",
+            "            c[\"notice\"] = \"알림 설정을 저장했어요.\"\n"
+          ]
         ]
       ]
-    ]
-  },
+    },
+    {
+      "before": "ec34094c9cece6501e8b5796afd8adcc6e6dda41dabfab2cdc1a1281e6314f8f",
+      "after": "61f305310165f7687248a17f0eafb9bbbe6de9483f5815439ea70448edc036c6",
+      "edits": [
+        [
+          0,
+          1,
+          [
+            "\"\"\"Kakao memo notifications for the owner and, separately, for each member account.\"\"\"\n"
+          ]
+        ],
+        [
+          20,
+          20,
+          [
+            "MEMBER_SECONDS = 60  # for all members together, within the hourly collection\n"
+          ]
+        ],
+        [
+          25,
+          26,
+          [
+            "    name = \"lucky_member_talk\" if op == \"list\" or \"who\" in kwargs else \"lucky_talk\"\n",
+            "    return db.post(\"/rest/v1/rpc/\" + name, dict(op=op, guard=os.environ[\"LUCKY_TALK_KEY\"], **kwargs))\n",
+            "\n",
+            "\n",
+            "def scope(snap):\n",
+            "    \"\"\"Whose settings a snapshot holds. The owner's calls name nobody.\"\"\"\n",
+            "    return {\"who\": snap[\"who\"]} if snap.get(\"who\") else {}\n",
+            "\n",
+            "\n",
+            "def load(who=None):\n",
+            "    \"\"\"The owner's settings, or a member's by session digest or account id.\"\"\"\n",
+            "    if not who:\n",
+            "        return vault(\"read\")\n",
+            "    snap = vault(\"read\", who=who)\n",
+            "    return dict(snap, who=snap[\"id\"])\n"
+          ]
+        ],
+        [
+          29,
+          30,
+          [
+            "    snap[\"rev\"] = vault(\"save\", **scope(snap), expected=snap[\"rev\"], changes=cfg)[\"rev\"]\n"
+          ]
+        ],
+        [
+          90,
+          91,
+          [
+            "    # A member's cookie also names the account. Another account's id cannot pass the checks below.\n",
+            "    binding, _, who = jar[BIND].value.partition(\".\")\n",
+            "    if who and not re.fullmatch(r\"[0-9a-f-]{36}\", who):\n",
+            "        return\n",
+            "    snap = load(who)\n"
+          ]
+        ],
+        [
+          95,
+          96,
+          [
+            "            hmac.compare_digest(encode_binding(binding), challenge[\"browser\"])):\n"
+          ]
+        ],
+        [
+          104,
+          105,
+          [
+            "    c.update(enabled=True, cursor=watermark(vault(\"summary\", **scope(snap))), day=\"\", slot=\"\",\n"
+          ]
+        ],
+        [
+          132,
+          133,
+          [
+            "        rows = vault(\"summary\", **scope(snap))\n"
+          ]
+        ],
+        [
+          171,
+          172,
+          [
+            "    if not os.getenv(\"LUCKY_TALK_KEY\"):\n",
+            "        return\n",
+            "    try:\n",
+            "        send(load())\n",
+            "    except Exception as exc:\n",
+            "        print(\"Lucky Desk memo unavailable\", type(exc).__name__)\n",
+            "    try:\n",
+            "        members = vault(\"list\")\n",
+            "    except Exception as exc:\n",
+            "        print(\"Lucky Desk member memos unavailable\", type(exc).__name__)\n",
+            "        return\n",
+            "    stop = time.monotonic() + MEMBER_SECONDS\n",
+            "    # Start at a different member each hour, so a slow run never skips the same people.\n",
+            "    first = now().hour % len(members) if members else 0\n",
+            "    for who in members[first:] + members[:first]:\n",
+            "        if time.monotonic() > stop:\n",
+            "            print(\"Lucky Desk member memos stopped early\")\n",
+            "            break\n"
+          ]
+        ],
+        [
+          173,
+          174,
+          [
+            "            send(load(who))\n"
+          ]
+        ],
+        [
+          175,
+          176,
+          [
+            "            print(\"Lucky Desk member memo unavailable\", type(exc).__name__)\n"
+          ]
+        ],
+        [
+          178,
+          180,
+          [
+            "def settings(fields, headers, who=None):\n",
+            "    snap = load(who)\n"
+          ]
+        ],
+        [
+          220,
+          221,
+          [
+            "            headers.append((\"Set-Cookie\", f\"{BIND}={'.'.join([binding, *scope(snap).values()])}; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Lax\"))\n"
+          ]
+        ],
+        [
+          227,
+          228,
+          [
+            "            c.update(cursor=watermark(vault(\"summary\", **scope(snap))), enabled=True, notice=\"자동 알림을 다시 켰어요.\")\n"
+          ]
+        ],
+        [
+          230,
+          231,
+          [
+            "                c.update(cursor=watermark(vault(\"summary\", **scope(snap))), enabled=True)\n"
+          ]
+        ]
+      ]
+    }
+  ],
   "web/talk.js": {
     "before": "8d0afe4a477bb97a7e34fed15ee071d2ced71cdd7ea1713837f0397e8ea5e636",
     "after": "fa88b1c8ce9cefb22b112906553af08ee669133aa44acdb71ae37779847000e2",
@@ -690,6 +869,53 @@
           "      action==='chat-options'?{action:'options',enable:true,...JSON.parse(btn.form.querySelector('[data-change]').dataset.change)}:\n",
           "      action==='connect'?{action,...talkFields(btn.form)}:{action};\n",
           "    const result=await api('kakao',body);\n"
+        ]
+      ]
+    ]
+  },
+  "api/cloud.py": {
+    "before": "0cb21d679475265b75f5d4b28bd05f5dfa58dfbb944fee060f015423cd0b4c93",
+    "after": "9cc67c7843d59027a2868ac03a22cc73e7104b6fd976a363330a3251494a54c1",
+    "edits": [
+      [
+        60,
+        61,
+        [
+          "        if state['access']=='member' and op in ('agent','refresh'):raise RemoteError(403)\n"
+        ]
+      ],
+      [
+        271,
+        273,
+        [
+          "            if state.get('access') not in ('owner','member'):raise RemoteError(403)\n",
+          "            value=kakao_memo.settings(fields,headers,remote.sid if state['access']=='member' else None)\n"
+        ]
+      ]
+    ]
+  },
+  "web/cloud.css": {
+    "before": "68475f9d12928c4369473b8cf67eab41d1a7de0e1506b224dc42df2ffec78297",
+    "after": "df9597be48d21274b1e446c40cad3ccb099580c306396b873ec3cd265af00e91",
+    "edits": [
+      [
+        5,
+        6,
+        [
+          "body.member [data-nav=agent],body.member [data-agent],body.member [data-action=refresh]{display:none!important}\n"
+        ]
+      ]
+    ]
+  },
+  "static/social.js": {
+    "before": "a784f4e241d8a72f8ca20636f8e158e259c025adaed6f5c3754550c8bc8f25b5",
+    "after": "cc755d187524634c8e00a32fca3bc734448596d0950db2907bd0fd6cb859c520",
+    "edits": [
+      [
+        46,
+        47,
+        [
+          "      <h3>카카오톡 나에게 보내기</h3><p>신규 공지와 오늘의 마감·발표 건수를 계정에 연결한 카카오톡으로 받아보세요.</p>\n"
         ]
       ]
     ]

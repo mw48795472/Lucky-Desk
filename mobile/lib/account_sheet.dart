@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'cloud.dart';
 import 'design.dart';
 
@@ -176,15 +177,14 @@ class AccountSheet extends StatelessWidget {
               ]),
               const _Section('연결'),
               _Group([
-                if (onAlerts != null)
-                  _Row(
-                    icon: Icons.notifications_outlined,
-                    tint: _blueBg,
-                    color: _blue,
-                    title: '카카오톡 알림',
-                    subtitle: '받을 알림과 시각 · 말로 설정하기',
-                    onTap: onAlerts,
-                  ),
+                _Row(
+                  icon: Icons.notifications_outlined,
+                  tint: _blueBg,
+                  color: _blue,
+                  title: '카카오톡 알림',
+                  subtitle: '받을 알림과 시각 · 말로 설정하기',
+                  onTap: onAlerts,
+                ),
                 _Row(
                   icon: Icons.computer,
                   tint: _blueBg,
