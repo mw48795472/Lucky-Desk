@@ -90,6 +90,16 @@ class UpdateWebTests(unittest.TestCase):
         self.repo['cloud_survey/web-edits.json'] = json.dumps({'vercel.json': [first, second]}).encode()
         self.assertEqual(u.edited('x', 'vercel.json', self.before), ('unknown', None))
 
+    def test_windows_line_endings_are_a_known_version(self):
+        source = u.FILES['post_search.py']
+        for committed in (b'old\nversion\n', b'current\nversion\n'):
+            self.repo[source], self.old[source] = b'current\nversion\n', b'old\nversion\n'
+            self.write('post_search.py', committed.replace(b'\n', b'\r\n'))
+            rows = {t: (s, d) for t, s, d in u.plan(self.live, 'x')}
+            self.assertEqual(rows['post_search.py'], ('update', self.repo[source]))
+        self.write('post_search.py', b'other\r\nversion\r\n')
+        self.assertEqual({t: s for t, s, _ in u.plan(self.live, 'x')}['post_search.py'], 'unknown')
+
     def test_check_only_and_existing_folder(self):
         self.write('vercel.json', self.after)
         self.assertEqual(u.main([str(self.live), str(self.deploy), '--check']), 0)
