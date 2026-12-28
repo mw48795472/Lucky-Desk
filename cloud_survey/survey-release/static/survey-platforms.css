@@ -34,3 +34,85 @@
 .pfList small{font-size:11px;color:#5b6b63}
 .pfTag{display:inline-flex;align-items:center;gap:5px;font-weight:650}
 #surveyPlatforms button{display:inline-flex;align-items:center;gap:6px}
+
+/* The Android app's look: see AppLook in survey-platforms.ts. */
+#winCard{margin:18px 0 0}
+#winCard:not([hidden])+#stats{margin-top:12px}
+#winCard[hidden],#resultDue[hidden]{display:none}
+.winCard{width:100%;display:grid;grid-template-columns:auto 66px minmax(0,1fr);gap:26px;align-items:center;padding:18px 32px;border-radius:22px;background:#0d4f3c;color:#fff;text-align:left;white-space:normal}
+.winCard:hover{color:#fff;background:#0b4635}
+.winCard small{display:block;font-size:13px;font-weight:500;color:#d9f6e8}
+.winRate>b{display:block;font-size:36px;line-height:1.15;font-weight:900}
+.winRing{width:66px;height:66px;color:#fff}
+.winRing circle{fill:none;stroke:#ffffff26;stroke-width:8}
+.winRing circle+circle{stroke:#7be0b4;stroke-linecap:round;transform:rotate(-90deg);transform-origin:center}
+.winCells{display:grid;grid-template-columns:repeat(4,1fr);border-left:1px solid #ffffff2e;padding-left:26px}
+.winCells b{font-size:19px;font-weight:800}
+#resultDue{margin-top:12px}
+#resultDue button{width:100%;justify-content:flex-start;gap:12px;padding:12px 18px;border:1px solid #f1d98c;border-radius:16px;background:#fff8e1;color:#7a5300;text-align:left}
+#resultDue span{flex:1;min-width:0}
+#resultDue small{display:block;font-size:12px}
+.people b{display:block;font-size:16px;font-weight:800}
+.people small{display:block;font-size:12px;color:#5b6b63}
+#results .row .type{align-items:center;gap:7px}
+#results .row.appRow{padding-block:10px}
+#results .rowTools{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:7px;padding:8px 0 4px 62px}
+#results .rowTools button{margin:0}
+.entryMeta .pfTag{color:#245c43}
+.resultCheck{padding:16px 20px 20px}
+.resultCheck p{font-size:13px;color:#39674e;margin:0 0 10px}
+.resultCheck label{display:flex;gap:10px;align-items:flex-start;cursor:pointer;min-width:0}
+.resultCheck input{width:18px;height:18px;flex:none;margin:2px 0;accent-color:#038055}
+.resultCheck label b,.resultCheck label small{display:block;overflow-wrap:anywhere}
+.resultCheck label small{color:#5b6b63;font-size:12px}
+.resultCheck ul{list-style:none;margin:10px 0;padding:0;display:grid;gap:8px}
+.resultCheck li{border:1px solid #dbe5e0;border-radius:14px;padding:12px}
+.rcLinks{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0 28px}
+.rcLinks a{font-size:12px;padding:5px 9px;border:1px solid #cfe3d8;border-radius:8px;color:#08754d;gap:4px}
+.resultCheck .rcStatus:empty{display:none}
+.rcBar{display:grid;grid-template-columns:1fr 1fr;gap:8px;position:sticky;bottom:0;background:#fff;padding-top:10px}
+.rcBar button{min-height:44px}
+@media(max-width:910px){
+  .winCard{gap:18px;padding:18px 22px}
+  .winCells{padding-left:18px}
+}
+@media(max-width:750px){
+  /* The app's bottom bar, within thumb reach. */
+  body{padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+  header .head{padding-bottom:12px}
+  header nav{position:fixed;z-index:15;left:0;right:0;bottom:0;margin:0;gap:0;height:calc(62px + env(safe-area-inset-bottom));padding:0 6px env(safe-area-inset-bottom);background:#fff;border-top:1px solid #dfe8e3;justify-content:space-around}
+  header nav button{flex:1;flex-direction:column;gap:3px;padding:0;font-size:12px;font-weight:600}
+  header nav button svg{display:block;width:32px;height:24px;padding:2px 0;border-radius:12px;box-sizing:content-box}
+  header nav button.active svg{background:#d9f6e8;width:48px}
+  header nav button.active:after{display:none}
+  #toast{bottom:calc(80px + env(safe-area-inset-bottom))}
+
+  #winCard{margin-top:12px}
+  .winCard{grid-template-columns:minmax(0,1fr) 66px;gap:14px 12px;padding:18px 20px 16px}
+  .winCells{grid-column:1/-1;border-left:0;border-top:1px solid #ffffff2e;padding:12px 0 0}
+  .winCells small{font-size:12px}.winCells b{font-size:17px}
+  #stats{margin-top:12px}
+
+  /* One line of filters each, scrolled sideways like the app's chips. */
+  .toolbar .tabs,#surveyPlatforms{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding-inline:16px;max-width:none}
+  .toolbar .tabs{width:calc(100% + 32px)}
+  .toolbar .tabs::-webkit-scrollbar,#surveyPlatforms::-webkit-scrollbar{display:none}
+  .toolbar .tabs button,#surveyPlatforms>*{flex:none}
+
+  #results{background:none;border:0;box-shadow:none;border-radius:0}
+  #results .row.appRow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-rows:auto;gap:10px 8px;min-height:0;padding:14px;margin-bottom:10px;background:#fff;border:1px solid #e4ece8;border-radius:20px}
+  #results .appRow .event{grid-area:1/1/2/3;padding:0;align-items:flex-start}
+  #results .appRow .desc .byline{white-space:nowrap}
+  #results .appRow .organizer{font-size:13px;font-weight:600}
+  #results .appRow .people{display:block;grid-area:1/3;text-align:right;min-width:66px}
+  #results .appRow .type{grid-area:2/1/3/3;flex-direction:row;flex-wrap:wrap;gap:6px}
+  #results .appRow .deadline{grid-area:2/3;flex-direction:row;justify-content:flex-end;align-items:center;gap:5px}
+  #results .appRow .deadline b{padding:3px 8px;border-radius:8px;background:#eef3f0;color:#4d6b60}
+  #results .appRow .deadline.urgent b{background:#fde8e6;color:#b3261e}
+  #results .appRow .rowTools{grid-area:3/1/4/-1;padding:0;margin:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  #results .appRow .rowTools button{flex:none}
+  #results .appRow .save{position:static;grid-area:4/1;justify-self:start;margin:0;width:36px;height:36px}
+  #results .appRow .rowActions{grid-area:4/2/5/4;justify-content:flex-end}
+  #results .appRow .rowActions .outline,#results .appRow .rowActions .status{height:36px;padding:0 12px;font-size:13px}
+  #results .appRow .rowActions .done{width:36px;height:36px}
+}

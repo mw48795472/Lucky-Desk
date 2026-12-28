@@ -49,6 +49,22 @@ class PlatformIconTests(unittest.TestCase):
         ]
         self.assertEqual(names(*(c[0] for c in cases)), [c[1] for c in cases])
 
+    @unittest.skipUnless(shutil.which("node"), "Requires Node.js")
+    def test_web_results_are_due_by_the_app_rule(self):
+        def event(key, state="entered", **dates):
+            return dict(dict(id=key, state=state), **dates)
+        events = [event("future", announcement="2027-01-05"), event("today", announcement="2026-12-22"),
+                  event("past", announcement="2026-12-20"), event("old", end="2026-12-08"),
+                  event("recent", end="2026-12-09"), event("open", "open", announcement="2026-12-01"),
+                  event("won", "won", announcement="2026-12-01"), event("undated")]
+        code = ("const fs=require('fs');const src=fs.readFileSync("
+                "'cloud_survey/survey-release/static/survey-platforms.js','utf8');"
+                "const A=new Function(src+';return AppLook')();"
+                "console.log(A.due(JSON.parse(process.argv[1]),'2026-12-22').map(e=>e.id).join())")
+        out = subprocess.run(["node", "-e", code, json.dumps(events)], cwd=ROOT, check=True, capture_output=True,
+                             encoding="utf-8").stdout
+        self.assertEqual(out.strip(), "old,past,today")
+
 
 if __name__ == "__main__":
     unittest.main()

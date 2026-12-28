@@ -81,6 +81,169 @@ const PlatformIcons = (() => {
     return { names, badge, list, tags };
 })();
 // </platform-icons>
+// The Android app's layout on the web: the win-rate card, results that are due,
+// and compact event cards. It works on the list the page has just drawn, so the
+// private page itself stays unchanged. Styles are in survey-platforms.css.
+const AppLook = (() => {
+    const GRACE = 14; // As in the app: days after the deadline when no result date is known.
+    const count = (value) => value.toLocaleString();
+    function shift(day, days) {
+        const at = new Date(day + 'T00:00:00Z');
+        at.setUTCDate(at.getUTCDate() + days);
+        return at.toISOString().slice(0, 10);
+    }
+    /** Entered events whose result should be out by now, oldest first. */
+    function due(events, today) {
+        const cutoff = shift(today, -GRACE);
+        const at = (e) => e.announcement || e.end || '';
+        return events.filter(e => e.state === 'entered' && (e.announcement ? e.announcement <= today : !!e.end && e.end <= cutoff))
+            .sort((a, b) => at(a).localeCompare(at(b)));
+    }
+    function section(id, before) {
+        let box = document.getElementById(id);
+        const next = document.querySelector(before);
+        if (!box && next) {
+            box = document.createElement('section');
+            box.id = id;
+            next.before(box);
+        }
+        return box;
+    }
+    function card() {
+        const s = WinInsights.summary(WinInsights.records(data.events, data.today, 0));
+        const turn = Math.round((s.rate ?? 0) * 1000) / 10;
+        const caption = s.decided ? `결과 확정 ${count(s.decided)}건 중 ${count(s.won)}건 당첨` : '결과가 확정되면 집계돼요';
+        const cells = [['총 응모', s.total], ['당첨', s.won], ['미당첨', s.lost], ['결과 대기', s.pending]];
+        return `<button type="button" class="winCard" data-look="insights" aria-label="내 당첨률 ${esc(WinInsights.percent(s.rate))}, ${caption}, 당첨 분석 보기">
+      <span class="winRate"><small>내 당첨률</small><b>${esc(WinInsights.percent(s.rate))}</b><small>${caption}</small></span>
+      <svg class="winRing" viewBox="0 0 66 66" aria-hidden="true"><circle cx="33" cy="33" r="28" pathLength="100"/><circle cx="33" cy="33" r="28" pathLength="100" stroke-dasharray="${turn} 100"${turn ? '' : ' visibility="hidden"'}/>
+        <g transform="translate(22 22)">${icon('trophy', 22)}</g></svg>
+      <span class="winCells">${cells.map(([label, n]) => `<span><small>${label}</small><b>${count(n)}건</b></span>`).join('')}</span></button>`;
+    }
+    function summary() {
+        const home = ui.view === 'home' && !ui.query;
+        const box = section('winCard', '#stats');
+        const banner = section('resultDue', '#response');
+        if (!box || !banner)
+            return;
+        box.hidden = !home;
+        const waiting = home ? due(data.events, data.today).length : 0;
+        banner.hidden = !waiting;
+        if (home)
+            box.innerHTML = card();
+        banner.innerHTML = waiting ? `<button type="button" data-look="results">${icon('trophy', 20)}<span><b>발표가 지난 응모 ${count(waiting)}건</b>
+      <small>당첨 여부 기록하기</small></span>${icon('right', 16)}</button>` : '';
+    }
+    function resultLinks(e) {
+        const out = [];
+        const result = (e.result || '').match(/https:\/\/[^\s<>"']+/)?.[0];
+        if (result)
+            out.push(['발표 안내', result]);
+        if (/^https?:\/\//.test(e.url || ''))
+            out.push(['원문 공지', e.url || '']);
+        // Only public event details go to the search page, and only on click.
+        out.push(['당첨자 발표 검색', 'https://search.naver.com/search.naver?query=' + encodeURIComponent([e.host, e.title, '당첨자 발표'].join(' '))]);
+        return out.map(([label, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}${icon('external', 13)}</a>`).join('');
+    }
+    function results() {
+        const rows = due(data.events, data.today);
+        dialog('당첨 확인', rows.length ? `<div class="resultCheck"><p>발표일이 지났거나, 발표일이 없고 마감 후 ${GRACE}일이 지난 응모예요. 발표를 확인한 뒤 기록하세요.</p>
+      <label class="rcAll"><input type="checkbox"> 전체 선택 (${rows.length}건)</label>
+      <ul>${rows.map(e => `<li><label><input type="checkbox" value="${esc(e.id)}"><span><b>${esc(e.title)}</b><small>${esc(e.host)} · ${e.announcement ? '발표 ' + esc(e.announcement) : '마감 ' + esc(e.end) + ' · 발표일 미정'}</small></span></label>
+        <div class="rcLinks">${resultLinks(e)}</div></li>`).join('')}</ul>
+      <p class="rcStatus" role="status"></p>
+      <div class="rcBar"><button type="button" class="outline" data-result="won">선택 당첨</button><button type="button" class="primary" data-result="lost">선택 미당첨</button></div></div>` :
+            '<div class="resultCheck"><p>확인할 발표가 없어요.</p></div>', 'greenDialog');
+        const root = modal.querySelector('.resultCheck');
+        const all = root?.querySelector('.rcAll input');
+        const status = root?.querySelector('.rcStatus');
+        if (!root || !all || !status)
+            return;
+        const boxes = [...root.querySelectorAll('li input')];
+        all.onchange = () => boxes.forEach(box => { box.checked = all.checked; });
+        for (const button of root.querySelectorAll('[data-result]')) {
+            button.onclick = async () => {
+                const ids = boxes.filter(box => box.checked).map(box => box.value);
+                const label = button.dataset.result === 'won' ? '당첨' : '미당첨';
+                if (!ids.length) {
+                    status.textContent = '기록할 이벤트를 선택하세요.';
+                    return;
+                }
+                if (ids.length > 1 && !confirm(`${ids.length}건을 ${label}으로 기록할까요?`))
+                    return;
+                const buttons = root.querySelectorAll('button');
+                buttons.forEach(b => { b.disabled = true; });
+                let done = 0;
+                try {
+                    for (const id of ids) {
+                        await mark(id, { state: button.dataset.result });
+                        done++;
+                    }
+                    results();
+                    toast(`${done}건을 ${label}으로 기록했어요.`);
+                }
+                catch (error) {
+                    status.textContent = `${done}건을 기록한 뒤 멈췄어요. ${error instanceof Error ? error.message : ''}`;
+                    buttons.forEach(b => { b.disabled = false; });
+                }
+            };
+        }
+    }
+    /** Icons, how many win, and AI tools on their own line. */
+    function row(line, e) {
+        const type = line.querySelector('.type');
+        if (!type || line.classList.contains('appRow'))
+            return;
+        line.classList.add('appRow');
+        type.insertAdjacentHTML('afterbegin', PlatformIcons.list(e));
+        const tools = type.querySelectorAll('.proofLaunch,.commentLaunch,.surveyLaunch');
+        if (e.saved && tools.length) {
+            const bar = document.createElement('div');
+            bar.className = 'rowTools';
+            bar.append(...tools);
+            line.append(bar);
+        }
+        else
+            tools.forEach(tool => tool.remove());
+        const people = line.querySelector('.people');
+        const winners = e.winners ? count(e.winners) + '명' : '';
+        if (people)
+            people.innerHTML = winners ? `<small>당첨</small><b>${winners}</b>` : '<small>인원 미정</small>';
+        // The expected chance stays in the details and the win analysis.
+        line.querySelector('.estimateMini')?.remove();
+    }
+    function detail() {
+        const meta = modal.querySelector('.entryMeta');
+        const id = modal.querySelector('#record')?.dataset.id;
+        const event = id ? eventById(id) : undefined;
+        if (meta && event && !meta.querySelector('.pfTag'))
+            meta.insertAdjacentHTML('beforeend', PlatformIcons.tags(event));
+    }
+    let ready = false;
+    function draw() {
+        if (!ready) {
+            ready = true;
+            document.addEventListener('click', event => {
+                const target = event.target instanceof Element ? event.target.closest('[data-look]') : null;
+                if (target?.dataset.look === 'insights')
+                    go('insights');
+                if (target?.dataset.look === 'results')
+                    results();
+            });
+            new MutationObserver(detail).observe(modal, { childList: true });
+        }
+        summary();
+        const heading = document.querySelector('#results .columns span:nth-child(4)');
+        if (heading)
+            heading.textContent = '당첨';
+        for (const line of document.querySelectorAll('#results .row[data-row]')) {
+            const event = eventById(line.dataset.row || '');
+            if (event)
+                row(line, event);
+        }
+    }
+    return { draw, due };
+})();
 // Form providers can appear inside a post from a different event platform.
 const SurveyPlatforms = (() => {
     const fixed = ['', '네이버폼', '구글폼', '댓글형', '구독 인증'];
@@ -109,16 +272,8 @@ const SurveyPlatforms = (() => {
             return rows;
         const counts = new Map();
         const count = (name) => counts.get(name) ?? 0;
-        // The list is drawn right after this returns. Add the icons once it is there.
-        queueMicrotask(() => {
-            const events = new Map(rows.map(row => [String(row.id), row]));
-            for (const line of document.querySelectorAll('#results .row[data-row]')) {
-                const event = events.get(line.dataset.row || '');
-                const cell = line.querySelector('.type');
-                if (event && cell && !cell.querySelector('.pfList'))
-                    cell.insertAdjacentHTML('afterbegin', PlatformIcons.list(event));
-            }
-        });
+        // The page draws the list right after this returns.
+        queueMicrotask(() => AppLook.draw());
         const filtered = rows.filter(row => {
             const providers = names(row);
             for (const name of providers)
