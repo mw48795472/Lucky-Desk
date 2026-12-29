@@ -6,8 +6,13 @@ import 'package:luck_bunny/main.dart';
 
 /// The Kakao settings of the web app, reduced to what the page uses.
 class Server {
-  Server({this.connected = true, this.old = false, this.member = false});
-  final bool connected, old, member;
+  Server({
+    this.connected = true,
+    this.old = false,
+    this.member = false,
+    this.refuse = false,
+  });
+  final bool connected, old, member, refuse;
   final calls = <Json>[];
   Json saved = {
     'choices': ['new', 'deadline'],
@@ -28,6 +33,7 @@ class Server {
       };
     }
     if (op == 'ask' || op != 'kakao') return {};
+    if (refuse) throw const CloudError('본인 계정으로 로그인하세요.', 403);
     calls.add(body);
     if (body['action'] == 'pause') saved['enabled'] = false;
     if (body['action'] == 'options') {
@@ -153,16 +159,31 @@ void main() {
     expect(server.calls.single, {'action': 'status'});
   });
 
-  testWidgets('members keep searching events', (t) async {
-    final server = Server(member: true);
+  testWidgets('members set their own alerts, searches stay searches', (
+    t,
+  ) async {
+    final server = Server(member: true)
+      ..answer = {'kind': 'status', 'reply': '지금 자동 알림은 켜져 있어요.'};
     await show(t, server);
-    await t.enterText(find.byType(TextField).first, '마감 알림 아침 9시만');
+    await t.enterText(find.byType(TextField).first, '이번 주 마감 커피 쿠폰');
     await t.testTextInput.receiveAction(TextInputAction.search);
     await t.pumpAndSettle();
     expect(find.byType(AlertPage), findsNothing);
-    expect(server.calls, isEmpty);
-    await t.tap(find.byKey(const Key('account')));
+    await t.enterText(find.byType(TextField).first, '알림 상태');
+    await t.testTextInput.receiveAction(TextInputAction.search);
     await t.pumpAndSettle();
-    expect(find.text('카카오톡 알림'), findsNothing);
+    expect(find.text('지금 자동 알림은 켜져 있어요.'), findsOneWidget);
+    expect(server.calls.map((c) => c['action']), ['status', 'chat']);
+  });
+
+  testWidgets('a web version without member alerts shows the reason', (
+    t,
+  ) async {
+    final server = Server(member: true, refuse: true);
+    await show(t, server);
+    await openPage(t);
+    expect(find.text('본인 계정으로 로그인하세요.'), findsOneWidget);
+    expect(find.text('다시 불러오기'), findsOneWidget);
+    expect(find.text('설정 저장'), findsNothing);
   });
 }

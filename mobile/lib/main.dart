@@ -1237,7 +1237,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
           admin: data.admin,
           onProfile: close(openProfile),
           onSettings: close(accountSettings),
-          onAlerts: data.owner && !stale ? close(openAlerts) : null,
+          onAlerts: stale ? null : close(openAlerts),
           onPc: stale ? null : close(openPcStatus),
           onAdmin: stale ? null : close(openAdmin),
           onWeb: close(openWeb),
@@ -1337,8 +1337,7 @@ class _DeskState extends State<Desk> with WidgetsBindingObserver {
     final text = ask.text.trim();
     if (text.isEmpty || asking) return;
     FocusScope.of(context).unfocus();
-    // Alerts belong to the owner's account, others always search events.
-    if (data.owner && !stale && isAlertRequest(text)) {
+    if (!stale && isAlertRequest(text)) {
       ask.clear();
       return openAlerts(text);
     }

@@ -67,6 +67,8 @@
 
 - 계정 및 설문 서비스 설치 후 `survey-release/comment_workspace.sql`을 한 번 적용한다. `POST /api/cloud?op=comment`는 `load`, `save`, `analyze`, `draft`, `prefs`, `savePrefs`를 지원한다. 댓글과 설정 저장에는 마지막으로 읽은 수정 번호가 필요하다. AI 초안은 기존 설문 서비스의 회원별 사용량 한도를 공유한다. 자동 게시 기능은 없다.
 
+- 회원별 카카오톡 알림은 `survey-release/member_alerts.sql`을 한 번 적용해야 동작한다. 관리자 알림(`lucky_private.talk`)이 먼저 설치되어 있어야 한다. 설정은 서버 전용 `LUCKY_TALK_KEY`로 암호화해 회원별로 나누고, 건수는 그 회원이 보는 이벤트와 응모 기록으로만 계산한다. 연결 해제나 계정 삭제 시 함께 지워진다. 적용 전에는 회원 화면에서 오류 안내가 나오고 관리자 알림은 그대로 동작한다. 메모리 DB 검사는 `PGLITE_ROOT=... python cloud_survey/test_member_alerts_sql.py`로 한다.
+
 - 계정 서비스 설치 후 `survey-release/member_profiles.sql`을 한 번 적용한다. `lucky_private.member_profiles`는 회원별로 분리하고, 기존 소유자의 두 로그인 방식은 같은 정보를 사용한다. 일반 회원 계정 삭제 시 회원의 연락처도 삭제된다. 두 필드를 지워도 수정 번호는 유지한다.
 - `POST /api/cloud?op=profile`은 기존 쿠키, 계정 헤더, 서버 증명을 검증한다. `{"action":"load"}`로 읽고 `{"action":"save","name":"봄토끼","phone":"01000000000","rev":0}`처럼 전체 값을 저장한다. 응답은 이름, 숫자만 있는 전화번호와 최신 수정 번호다. 충돌 응답(409)이 오면 최신 정보를 다시 읽는다. 회원가입 응답의 `registeredAccount`와 열린 계정이 일치할 때만 최초 정보를 등록한다.
 
